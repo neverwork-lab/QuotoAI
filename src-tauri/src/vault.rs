@@ -13,7 +13,6 @@ use crate::domain::AccountRecord;
 use crate::error::{AppError, Result};
 
 const KEYRING_SERVICE: &str = "com.quotoai.app";
-const LEGACY_KEYRING_SERVICE: &str = "com.aiaccountsmanager.app";
 const KEYRING_USER: &str = "vault-master-key-v1";
 const NONCE_LEN: usize = 12;
 
@@ -36,12 +35,11 @@ pub struct Vault {
 }
 
 impl Vault {
-    /// Opens or initializes the vault in `~/.quotoai` (auto-migrating legacy AppData files if present).
+    /// Opens or initializes the vault in `~/.quotoai`.
     pub fn open_default() -> Result<Self> {
         let home = dirs::home_dir()
             .ok_or_else(|| AppError::Invalid("Unable to locate home directory".into()))?;
         let dir = home.join(".quotoai");
-        migrate_legacy_appdata_dir(&dir);
         Self::open_at(dir)
     }
 
@@ -138,26 +136,8 @@ impl Vault {
     }
 }
 
-fn migrate_legacy_appdata_dir(new_dir: &Path) {
-    let Some(data_dir) = dirs::data_dir() else {
-        return;
-    };
-    let legacy = data_dir.join("ai-accounts-manager");
-    if !legacy.exists() || new_dir.join("accounts.json").exists() {
-        return;
-    }
-    let _ = fs::create_dir_all(new_dir);
-    for file in ["accounts.json", "vault.enc", ".vault.key"] {
-        let src = legacy.join(file);
-        let dst = new_dir.join(file);
-        if src.exists() && !dst.exists() {
-            let _ = fs::copy(&src, &dst);
-        }
-    }
-}
-
 fn load_or_create_master_key(dir: &Path) -> Result<[u8; 32]> {
-    // Prefer OS credential store when available; migrate from legacy service if present.
+    // Prefer OS credential store when available; fall back to local keyfile on headless environments.
     if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER) {
         if let Ok(encoded) = entry.get_password() {
             if let Ok(bytes) = STANDARD.decode(encoded.trim()) {
@@ -165,19 +145,6 @@ fn load_or_create_master_key(dir: &Path) -> Result<[u8; 32]> {
                     let mut key = [0u8; 32];
                     key.copy_from_slice(&bytes);
                     return Ok(key);
-                }
-            }
-        }
-        // Check legacy keyring entry and migrate seamlessly
-        if let Ok(legacy_entry) = keyring::Entry::new(LEGACY_KEYRING_SERVICE, KEYRING_USER) {
-            if let Ok(encoded) = legacy_entry.get_password() {
-                if let Ok(bytes) = STANDARD.decode(encoded.trim()) {
-                    if bytes.len() == 32 {
-                        let _ = entry.set_password(encoded.trim());
-                        let mut key = [0u8; 32];
-                        key.copy_from_slice(&bytes);
-                        return Ok(key);
-                    }
                 }
             }
         }
