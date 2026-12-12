@@ -591,12 +591,7 @@ export function App() {
           <div className="groups-flow-grid">
             {visibleProviders.map((provider) => {
               const theme = PROVIDER_THEMES[provider];
-              const groupAccounts = [...accounts.filter((a) => a.provider === provider)].sort(
-                (a, b) => {
-                  if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
-                  return a.name.localeCompare(b.name);
-                },
-              );
+              const groupAccounts = accounts.filter((a) => a.provider === provider);
               const count = groupAccounts.length;
               const spanClass =
                 filter !== "all" || count >= 4
