@@ -41,8 +41,15 @@ pub enum CurrencyCode {
     USD,
     CNY,
     EUR,
-    HKD,
+    GBP,
     JPY,
+    HKD,
+    TWD,
+    SGD,
+    KRW,
+    INR,
+    AUD,
+    CAD,
     CUSTOM,
 }
 

@@ -31,6 +31,7 @@ import {
   DEFAULT_BILLING,
   OAuthPendingSession,
   PLAN_OPTIONS,
+  PROVIDER_CURRENCIES,
   PROVIDER_ORDER,
   PROVIDER_THEMES,
   ProviderKind,
@@ -1043,11 +1044,11 @@ export function App() {
                     })
                   }
                 >
-                  <option value="USD">USD ($)</option>
-                  <option value="CNY">CNY (¥)</option>
-                  <option value="EUR">EUR (€)</option>
-                  <option value="HKD">HKD (HK$)</option>
-                  <option value="JPY">JPY (¥)</option>
+                  {PROVIDER_CURRENCIES[editingAccount.provider].map((code) => (
+                    <option key={code} value={code}>
+                      {code} ({CURRENCY_SYMBOLS[code]})
+                    </option>
+                  ))}
                   <option value="CUSTOM">{t("customOption")}</option>
                 </select>
                 <input
