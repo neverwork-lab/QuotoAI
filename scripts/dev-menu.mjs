@@ -17,6 +17,10 @@ const ROOT = path.resolve(__dirname, "..");
 
 const ANSI_RE = /\x1b\[[0-9;]*m/g;
 
+function npmBin() {
+  return process.platform === "win32" ? "npm.cmd" : "npm";
+}
+
 const SECTIONS = [
   {
     key: "dev",
@@ -29,20 +33,23 @@ const SECTIONS = [
         key: "1",
         label: "Tauri Desktop Dev",
         desc: "Tauri 桌面热更新开发",
-        preCmd: process.platform === "win32" ? "taskkill /F /IM ai-accounts-manager.exe >nul 2>&1" : "",
-        cmd: "npm run tauri dev",
+        preCmd:
+          process.platform === "win32"
+            ? "taskkill /F /IM ai-accounts-manager.exe >nul 2>&1"
+            : "",
+        cmd: `${npmBin()} run tauri dev`,
       },
       {
         key: "2",
         label: "Web Dev (:9990)",
         desc: "仅启动 Vite 前端开发",
-        cmd: "npm run dev",
+        cmd: `${npmBin()} run dev`,
       },
       {
         key: "3",
         label: "Web Preview",
         desc: "本地预览 dist/ 构建产物",
-        cmd: "npm run preview",
+        cmd: `${npmBin()} run preview`,
       },
     ],
   },
@@ -57,7 +64,7 @@ const SECTIONS = [
         key: "4",
         label: "Tauri Bundle",
         desc: "完整打包 exe / dmg / deb",
-        cmd: "npm run tauri build",
+        cmd: `${npmBin()} run tauri build`,
       },
       {
         key: "5",
@@ -69,7 +76,7 @@ const SECTIONS = [
         key: "6",
         label: "Frontend Build",
         desc: "TS 检查与 Vite 生产构建",
-        cmd: "npm run build",
+        cmd: `${npmBin()} run build`,
       },
     ],
   },
@@ -96,7 +103,7 @@ const SECTIONS = [
         key: "i",
         label: "Install Deps",
         desc: "安装 npm 前端依赖",
-        cmd: "npm install",
+        cmd: `${npmBin()} install`,
       },
       {
         key: "g",
@@ -256,13 +263,28 @@ function writeMenuCmdScript(cwd, cmdLine, banner, preCmd = "") {
   const dir = path.join(os.tmpdir(), "ai-accounts-manager-menu");
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `run-${process.pid}-${Date.now()}.cmd`);
+  const logFile = path.join(dir, "last-launch.log");
   const title = tabTitleFromBanner(banner);
-  const lines = ["@echo off", "chcp 65001 >nul", `cd /d ${quoteArg(cwd)}`];
+  const lines = [
+    "@echo off",
+    "chcp 65001 >nul",
+    `cd /d ${quoteArg(cwd)}`,
+    `echo [${new Date().toISOString()}] START ${cmdLine} >> ${quoteArg(logFile)}`,
+    `echo ==================================================`,
+    `echo  ${title}`,
+    `echo  CMD: ${cmdLine}`,
+    `echo ==================================================`,
+    "echo.",
+  ];
   if (title) lines.push(`title ${title}`);
   if (preCmd) lines.push(preCmd);
-  lines.push(`call ${cmdLine}`, "");
+  lines.push(`call ${cmdLine}`);
+  lines.push(`echo.`);
+  lines.push(`echo [Exit Code: %ERRORLEVEL%]`);
+  lines.push(`echo [${new Date().toISOString()}] EXIT %ERRORLEVEL% >> ${quoteArg(logFile)}`);
+  lines.push("");
   fs.writeFileSync(file, lines.join("\r\n"), "utf8");
-  return file;
+  return { file, logFile };
 }
 
 function launchInNewWindow(title, cmd, preCmd = "") {
@@ -271,7 +293,13 @@ function launchInNewWindow(title, cmd, preCmd = "") {
   if (process.platform === "win32") {
     const wt = windowsTerminalPath();
     const cmdExe = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe");
-    const scriptPath = writeMenuCmdScript(ROOT, cmd, banner, preCmd);
+    const { file: scriptPath, logFile } = writeMenuCmdScript(ROOT, cmd, banner, preCmd);
+
+    fs.appendFileSync(
+      logFile,
+      `[${new Date().toISOString()}] SPAWN wt=${wt || "NONE"} script=${scriptPath}\r\n`,
+      "utf8",
+    );
 
     if (wt) {
       const args = [
@@ -285,12 +313,16 @@ function launchInNewWindow(title, cmd, preCmd = "") {
         "/k",
         scriptPath,
       ];
-      spawn(wt, args, {
+      const child = spawn(wt, args, {
         stdio: "ignore",
         windowsHide: false,
         env: process.env,
-      }).unref();
-      return;
+      });
+      child.on("error", (err) => {
+        fs.appendFileSync(logFile, `[${new Date().toISOString()}] WT_ERR: ${err.message}\r\n`, "utf8");
+      });
+      child.unref();
+      return logFile;
     }
 
     spawn(cmdExe, ["/c", "start", "", cmdExe, "/k", scriptPath], {
@@ -298,7 +330,7 @@ function launchInNewWindow(title, cmd, preCmd = "") {
       windowsHide: false,
       env: process.env,
     }).unref();
-    return;
+    return logFile;
   }
 
   if (process.platform === "darwin") {
