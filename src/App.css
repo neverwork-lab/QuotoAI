@@ -724,6 +724,9 @@ body,
   font-weight: 600;
   border-radius: 6px;
   padding: 2px 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  align-self: flex-start;
 }
 
 .auth-actions-row {
