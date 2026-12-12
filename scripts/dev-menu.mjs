@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * AI Accounts Manager — Bilingual Interactive Dev Menu
+ * QuotoAI — Bilingual Interactive Dev Menu
  *
  * Usage: npm run c  |  yarn c  |  npm run menu
  */
@@ -35,7 +35,7 @@ const SECTIONS = [
         desc: "Tauri 桌面热更新开发",
         preCmd:
           process.platform === "win32"
-            ? "taskkill /F /IM ai-accounts-manager.exe >nul 2>&1"
+            ? "taskkill /F /IM quotoai.exe >nul 2>&1"
             : "",
         cmd: `${npmBin()} run tauri dev`,
       },
@@ -210,7 +210,7 @@ function renderMenu(statusLine = "") {
 
   output.write("\n");
   output.write(
-    `  ${bold(color("AI Accounts Manager", "36"))}  ${dim("— Dev Console · 开发控制台 (npm run c)")}\n`,
+    `  ${bold(color("QuotoAI", "36"))}  ${dim("— Dev Console · 开发控制台 (npm run c)")}\n`,
   );
   output.write(`  ${dim("─".repeat(Math.min(cols - 4, 92)))}\n\n`);
 
@@ -231,7 +231,7 @@ function renderMenu(statusLine = "") {
   output.write("\n");
 }
 
-const WT_WINDOW_NAME = "ai-accounts-manager";
+const WT_WINDOW_NAME = "quotoai";
 
 function windowsTerminalPath() {
   const res = spawnSync("where.exe", ["wt.exe"], {
@@ -260,7 +260,7 @@ function tabTitleFromBanner(banner) {
 }
 
 function writeMenuCmdScript(cwd, cmdLine, banner, preCmd = "") {
-  const dir = path.join(os.tmpdir(), "ai-accounts-manager-menu");
+  const dir = path.join(os.tmpdir(), "quotoai-menu");
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `run-${process.pid}-${Date.now()}.cmd`);
   const logFile = path.join(dir, "last-launch.log");
@@ -393,7 +393,7 @@ async function main() {
         statusLine = color(`Invalid / 无效选项: ${answer}`, "31");
         continue;
       }
-      launchInNewWindow(`AI Accounts Manager - ${item.label}`, item.cmd, item.preCmd || "");
+      launchInNewWindow(`QuotoAI - ${item.label}`, item.cmd, item.preCmd || "");
       statusLine = color(`✔ Launched / 已在新窗口启动: ${item.label}`, "32");
     }
   } finally {

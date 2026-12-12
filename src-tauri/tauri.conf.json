@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AI Accounts Manager",
+  "productName": "QuotoAI",
   "version": "0.1.0",
-  "identifier": "com.aiaccountsmanager.app",
+  "identifier": "com.quotoai.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:9990",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "AI Accounts Manager",
+        "title": "QuotoAI",
         "width": 1180,
         "height": 780,
         "minWidth": 420,

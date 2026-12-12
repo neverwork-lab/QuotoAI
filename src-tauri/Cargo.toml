@@ -1,13 +1,13 @@
 [package]
-name = "ai-accounts-manager"
+name = "quotoai"
 version = "0.1.0"
-description = "Cross-platform AI subscription account manager & quota monitor (Codex, Antigravity, Claude Code, Cursor, GitHub Copilot, Meta Muse)"
-authors = ["AI Accounts Manager Contributors"]
+description = "QuotoAI — Cross-platform Multi-AI Quota Monitor & Account Switcher"
+authors = ["QuotoAI Contributors"]
 license = "MIT"
 edition = "2024"
 
 [lib]
-name = "ai_accounts_manager_lib"
+name = "quotoai_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

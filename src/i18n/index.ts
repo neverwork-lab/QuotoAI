@@ -4,7 +4,7 @@ import { initReactI18next } from "react-i18next";
 const resources = {
   "zh-CN": {
     translation: {
-      appTitle: "AI Account Manager",
+      appTitle: "QuotoAI",
       demoMode: "演示模式",
       demoModeOn: "演示模式：开",
       demoModeOff: "演示模式：关",
@@ -100,7 +100,7 @@ const resources = {
   },
   en: {
     translation: {
-      appTitle: "AI Account Manager",
+      appTitle: "QuotoAI",
       demoMode: "Demo Mode",
       demoModeOn: "Demo: ON",
       demoModeOff: "Demo: OFF",

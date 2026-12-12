@@ -405,7 +405,7 @@ fn persist_authorized_account(
 async fn fetch_github_login(http: &reqwest::Client, token: &str) -> Option<String> {
     let resp = http
         .get("https://api.github.com/user")
-        .header("User-Agent", "ai-accounts-manager/0.1")
+        .header("User-Agent", "quotoai/0.1")
         .bearer_auth(token)
         .send()
         .await

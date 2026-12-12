@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#141923"/>
+      <stop offset="100%" stop-color="#0B0E14"/>
+    </linearGradient>
+    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="52%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <linearGradient id="tailGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+    </filter>
+  </defs>
+
+  <!-- Rounded dark squircle base -->
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#bgGrad)" stroke="#232C3B" stroke-width="10"/>
+
+  <!-- Subtle background quota track -->
+  <circle cx="248" cy="244" r="126" fill="none" stroke="#1E2634" stroke-width="34"/>
+
+  <!-- Glowing Q quota arc (~78% remaining) -->
+  <circle
+    cx="248"
+    cy="244"
+    r="126"
+    fill="none"
+    stroke="url(#ringGrad)"
+    stroke-width="34"
+    stroke-linecap="round"
+    stroke-dasharray="612 792"
+    transform="rotate(-125 248 244)"
+    filter="url(#glow)"
+  />
+
+  <!-- Inner center pulse dot -->
+  <circle cx="248" cy="244" r="24" fill="#10B981" opacity="0.22"/>
+  <circle cx="248" cy="244" r="11" fill="#34D399"/>
+
+  <!-- Q tail styled as a sleek switch/forward arrow -->
+  <path
+    d="M318 314 L388 384 M388 384 L388 334 M388 384 L338 384"
+    fill="none"
+    stroke="url(#tailGrad)"
+    stroke-width="32"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

@@ -158,7 +158,7 @@ pub async fn fetch_quota(
 
     let resp = http
         .get(COPILOT_USER_URL)
-        .header("User-Agent", "ai-accounts-manager/0.1")
+        .header("User-Agent", "quotoai/0.1")
         .bearer_auth(token)
         .send()
         .await?;

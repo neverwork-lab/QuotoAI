@@ -1,29 +1,39 @@
-# AI Accounts Manager
+<p align="center">
+  <img src="public/quotoai.svg" width="96" alt="QuotoAI Logo" />
+</p>
 
-[English](README.md) | 简体中文
+<h1 align="center">QuotoAI</h1>
 
-**跨平台 AI 订阅多账号管理与额度监控桌面客户端（支持 Codex、Google AI Plus / Antigravity 等）—— 一键查看各账号实时剩余额度、恢复时间，并安全切换账号。**
+<p align="center">
+  <strong>看清每一份额度，创作永不撞墙。</strong><br/>
+  跨平台多 AI 订阅账号额度监控与一键切换桌面客户端（支持 Codex、Antigravity、Claude Code、Cursor、GitHub Copilot、Meta Muse）。
+</p>
 
-> [!NOTE]
-> 本项目目前处于初始架构设计与核心开发阶段，欢迎提出建议与参与贡献！
+<p align="center">
+  <a href="README.md">English</a> | 简体中文
+</p>
 
 ---
 
-## 为什么做 AI Accounts Manager？
+## 品牌故事：为什么叫 QuotoAI？
 
-当你同时拥有多个 AI 编程订阅账号（例如 3–4 个 ChatGPT/Codex 账号、3–4 个 Google AI Plus / Antigravity 账号）时，每次限额耗尽都会打断工作流：
-- 你很难记住哪个账号还有多少额度、耗尽的账号几点恢复。
-- 手动切换需要反复退出登录、重新授权，或手动替换本地凭证文件。
-- 缺少一个统一的本地面板来记录各账号的订阅类型、到期时间与续费成本。
+**QuotoAI**（读作 */ˈkwoʊ.toʊ/*）由 **Quota（配额）** 与 **Auto（自动流转）** 融合而成。
 
-**AI Accounts Manager** 从第一性原理出发解决这些问题：
-- **统一额度看板**：无需切换账号，直接查询各账号的实时剩余额度（5 小时窗口、每周额度、分模型组额度）与准确恢复时间。
-- **一键安全切换**：切换前自动备份当前登录态、原子化写入目标凭证、校验身份，并在失败时自动回滚。
-- **智能账号推荐**：当前账号额度耗尽时，自动推荐剩余额度最充裕或最先重置的可用账号。
-- **系统托盘常驻**：常驻 Windows 系统托盘 / macOS 菜单栏 / Linux 托盘，点击图标即可快速查看额度并切号。
-- **订阅台账管理**：本地记录各账号订阅类型、到期时间与续费成本。
-- **本地隐私优先**：100% 本地运行，无任何遥测或云端中转服务器；凭证使用本地加密与系统凭证库（Windows 凭据管理器 / macOS Keychain / Linux Secret Service）保护。
-- **多语言与可扩展架构**：内置 `i18next` 国际化（默认支持英文与简体中文），后端采用模块化 Provider Trait 架构，方便扩展更多 AI 平台。
+在 AI 编程时代，最打断心流的往往不是写不出代码，而是正写到兴头上突然弹出“已达到 5 小时限额”。即便你同时订阅了三四个账号，手动切换也意味着反复猜测哪个还有额度、退出登录、重新授权，还要担心破坏本地状态。
+
+**QuotoAI** 诞生于一个朴素的信念：**把每一份已付费的额度看得明明白白，让切号像汽车换挡一样自然顺滑。** 就像仪表盘上的油量表，QuotoAI 在系统托盘与宽屏工作台里实时呈现各平台剩余配额，在额度见底时一键原子切换（失败自动回滚），让你的创作心流永不撞墙。
+
+---
+
+## 核心特性
+
+- **统一配额仪表盘**：无需切换账号，直接查看各账号实时剩余额度（5 小时窗口、每周额度、月度配额、分模型组额度）与准确恢复时间。
+- **一键事务型安全切换**：切换前自动备份当前登录态、原子化写入目标凭证、校验身份，并在任何异常时自动回滚。
+- **智能账号推荐**：当前活跃账号主额度耗尽时，自动推荐同平台剩余最充裕的账号一键接管。
+- **系统托盘常驻**：关闭窗口自动最小化到系统托盘（Windows 托盘 / macOS 菜单栏 / Linux 托盘），随时呼出查看并切号。
+- **订阅成本台账**：支持「预设枚举 + 自定义兜底」记录订阅方案、币种、计费周期与到期日期，自动汇总月均成本。
+- **本地加密保险库（`~/.quotoai`）**：100% 本地运行、零遥测。元数据存于 `~/.quotoai/accounts.json`，敏感 OAuth 凭证采用 **AES-256-GCM** 加密存入 `~/.quotoai/vault.enc`，主密钥托管在系统原生凭据库（Windows 凭据管理器 / macOS Keychain / Linux Secret Service）。
+- **双语国际化**：内置简体中文与英文（`i18next`），结构清晰易于扩展更多语种。
 
 ---
 
@@ -31,12 +41,12 @@
 
 | 平台 | 覆盖客户端 | 额度维度 | 授权与切换机制 |
 |---|---|---|---|
-| **OpenAI Codex** | Codex CLI (`~/.codex/auth.json`) 与 Codex Desktop | 5 小时窗口、每周额度、恢复时间 | OAuth PKCE / 设备码 / 本地导入 + 原子化凭证替换与校验 |
-| **Google Antigravity** | Antigravity IDE 与 `agy` CLI | 分模型组额度（Gemini Pro / Flash 等） | Google OAuth 回调 / 系统钥匙串 + `state.vscdb` 事务切换 |
-| **Claude Code** | Claude Code CLI 与 Claude Desktop | 5 小时窗口、每周额度 | 本地凭证导入 / OAuth + 原子化替换与校验 |
+| **OpenAI Codex** | Codex CLI (`~/.codex/auth.json`) 与 Codex Desktop | 5 小时窗口、每周额度、恢复时间 | OAuth PKCE / 本地导入 + 原子化凭证替换与校验 |
+| **Google Antigravity** | Antigravity IDE 与 `agy` CLI | 分模型组额度（Gemini Pro / Flash 等） | 系统钥匙串导入 + 事务型切换 |
+| **Claude Code** | Claude Code CLI 与 Claude Desktop | 5 小时窗口、每周额度 | 本地凭证导入 + 原子化替换与校验 |
 | **Cursor** | Cursor IDE | 快速请求与月度额度 | `state.vscdb` 凭证导入 + SQLite 事务切换 |
 | **GitHub Copilot** | GitHub Copilot CLI / IDE | 高级请求与补全额度 | GitHub OAuth 设备码授权 + 本地配置原子替换 |
-| **Meta Muse** | Muse Code CLI 与 Muse Spark | 5 小时滚动窗口与每周 Token | 本地会话导入 / OAuth + 原子化替换 |
+| **Meta Muse** | Muse Code CLI 与 Muse Spark | 5 小时滚动窗口与每周 Token | 本地会话导入 + 原子化替换 |
 
 ---
 
@@ -44,8 +54,7 @@
 
 - **桌面外壳与后端**：[Tauri v2](https://v2.tauri.app/) (Rust)
 - **前端界面**：[React 19](https://react.dev/)、[TypeScript](https://www.typescriptlang.org/)、[Vite](https://vite.dev/)
-- **状态管理与国际化**：[Zustand](https://zustand-demo.pmnd.rs/)、[i18next](https://www.i18next.com/) + `react-i18next`
-- **图标库**：[Lucide](https://lucide.dev/)
+- **国际化与图标**：[i18next](https://www.i18next.com/) + `react-i18next`、[Lucide](https://lucide.dev/)
 - **跨平台打包**：Windows (`.exe` / `.msi`)、macOS (`.dmg`)、Linux (`.AppImage` / `.deb`)
 
 ---
@@ -56,14 +65,16 @@
 
 - **Node.js** 20+ 与 **npm** 10+
 - **Rust**（通过 [rustup](https://rustup.rs/) 安装最新稳定版）
-- **Tauri v2 系统依赖**：参考 [Tauri 官方环境指南](https://v2.tauri.app/start/prerequisites/)（Windows 需 MSVC 与 WebView2；macOS 需 Xcode CLT；Linux 需 `libwebkit2gtk-4.1-dev`、`libayatana-appindicator3-dev` 等）
+- **Tauri v2 系统依赖**：参考 [Tauri 官方环境指南](https://v2.tauri.app/start/prerequisites/)
 
 ### 本地开发
 
 ```bash
-git clone https://github.com/your-username/ai-accounts-manager.git
-cd ai-accounts-manager
+git clone https://github.com/your-username/quotoai.git
+cd quotoai
 npm install
+npm run c          # 启动双语交互式开发控制台
+# 或直接运行：
 npm run tauri dev
 ```
 
@@ -90,7 +101,7 @@ npm run tauri build
 
 ## 致敬与参考开源项目
 
-本项目的诞生受到以下优秀开源项目的启发与帮助，在此一并致敬：
+QuotoAI 的诞生受到以下优秀开源项目的启发与帮助，在此一并致敬：
 
 - **[OrbitSwitch](https://github.com/shengyy/orbitswitch)**（MIT 协议）—— 提供了极佳的 Tauri + Rust 架构参考，包括 Antigravity / Codex 配额接口、事务型切号回滚与系统钥匙串存储实践。
 - **[ccswap](https://github.com/errhythm/ccswap)**（MIT 协议）—— 提供了轻量级 CLI 多账号切换与 JSON 自动化接口的设计启发。
@@ -98,7 +109,7 @@ npm run tauri build
 - **[Piaz Switch](https://github.com/Benpiaz/piaz-switch)** —— 提供了智能推荐切号、额度消耗速率与托盘交互体验的灵感。
 - **[CodexControl](https://github.com/ademisler/codexcontrol)** —— 提供了 Codex 5 小时与每周额度展示的参考灵感。
 
-*声明：AI Accounts Manager 为独立开源项目，与 OpenAI、Google 或 Anthropic 无任何官方关联。*
+*声明：QuotoAI 为独立开源项目，与 OpenAI、Google、Anthropic、Cursor、GitHub 或 Meta 无任何官方关联。*
 
 ---
 

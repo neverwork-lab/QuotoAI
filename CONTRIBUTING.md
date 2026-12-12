@@ -1,6 +1,6 @@
-# Contributing to AI Accounts Manager
+# Contributing to QuotoAI
 
-Thank you for your interest in contributing to **AI Accounts Manager**!
+Thank you for your interest in contributing to **QuotoAI**!
 
 ## Development Workflow & Branching
 

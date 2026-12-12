@@ -109,9 +109,9 @@ pub async fn wait_for_loopback_code(
     }
 
     let html = if error.is_some() || code.is_none() {
-        "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><body style='font-family:sans-serif;background:#10141c;color:#f1f5f9;display:grid;place-items:center;height:100vh'><div><h2>Authorization Failed</h2><p>You can close this tab and retry in AI Accounts Manager.</p></div></body></html>"
+        "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><body style='font-family:sans-serif;background:#10141c;color:#f1f5f9;display:grid;place-items:center;height:100vh'><div><h2>Authorization Failed</h2><p>You can close this tab and retry in QuotoAI.</p></div></body></html>"
     } else {
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><body style='font-family:sans-serif;background:#10141c;color:#f1f5f9;display:grid;place-items:center;height:100vh'><div><h2>Authorization Successful</h2><p>You can close this tab and return to AI Accounts Manager.</p></div></body></html>"
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><body style='font-family:sans-serif;background:#10141c;color:#f1f5f9;display:grid;place-items:center;height:100vh'><div><h2>Authorization Successful</h2><p>You can close this tab and return to QuotoAI.</p></div></body></html>"
     };
     let _ = socket.write_all(html.as_bytes()).await;
     let _ = socket.shutdown().await;

@@ -12,7 +12,6 @@ import {
   FolderInput,
   GitBranch,
   Globe,
-  Layers,
   Loader2,
   LogIn,
   Pencil,
@@ -449,9 +448,13 @@ export function App() {
     <div className="app-shell">
       <header className="header">
         <div className="brand">
-          <div className="brand-icon">
-            <Layers size={15} />
-          </div>
+          <img
+            src="/quotoai.svg"
+            alt="QuotoAI"
+            width={28}
+            height={28}
+            style={{ borderRadius: 7, display: "block" }}
+          />
           <span className="brand-title">{t("appTitle")}</span>
         </div>
 

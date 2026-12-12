@@ -11,7 +11,7 @@ use commands::AppState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let state = AppState::new().expect("Failed to initialize AI Accounts Manager state");
+    let state = AppState::new().expect("Failed to initialize QuotoAI state");
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
