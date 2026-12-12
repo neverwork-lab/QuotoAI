@@ -570,6 +570,13 @@ export function App() {
               gap: 12,
             }}
           >
+            <img
+              src="/quotoai.svg"
+              alt="QuotoAI"
+              width={56}
+              height={56}
+              style={{ borderRadius: 14, marginBottom: 4 }}
+            />
             <div style={{ fontSize: 16, fontWeight: 600 }}>{t("emptyTitle")}</div>
             <div style={{ fontSize: 13, color: "var(--text-muted)", maxWidth: 460 }}>
               {t("emptyDesc")}
