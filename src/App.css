@@ -11,7 +11,10 @@
   --amber: #f59e0b;
   --red: #ef4444;
   --accent: #38bdf8;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
   color-scheme: dark;
 }
 
@@ -19,6 +22,14 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
 }
 
 html,
@@ -797,12 +808,15 @@ body,
 
 .field input,
 .field select {
+  width: 100%;
+  min-width: 0;
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
   border-radius: 8px;
   padding: 8px 10px;
   font-size: 13px;
+  line-height: 1.4;
   outline: none;
 }
 
@@ -813,8 +827,14 @@ body,
 
 .billing-row {
   display: grid;
-  grid-template-columns: 108px 1fr 100px;
+  grid-template-columns: 104px minmax(0, 1fr) 96px;
   gap: 8px;
+  width: 100%;
+}
+
+.billing-row > * {
+  min-width: 0;
+  width: 100%;
 }
 
 .custom-inline-row {
