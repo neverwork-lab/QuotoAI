@@ -111,6 +111,7 @@ function getDefaultBars(provider: ProviderKind): QuotaBar[] {
 export function App() {
   const { t, i18n } = useTranslation();
   const inTauri = api.isTauriRuntime();
+  const isDev = import.meta.env.DEV;
 
   const [demoMode, setDemoMode] = useState<boolean>(false);
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
@@ -457,6 +458,22 @@ export function App() {
             style={{ borderRadius: 7, display: "block" }}
           />
           <span className="brand-title">{t("appTitle")}</span>
+          {isDev && (
+            <span
+              style={{
+                fontSize: 10,
+                fontWeight: 700,
+                letterSpacing: "0.06em",
+                padding: "2px 6px",
+                borderRadius: 5,
+                background: "rgba(245, 158, 11, 0.14)",
+                color: "#fbbf24",
+                border: "1px solid rgba(245, 158, 11, 0.35)",
+              }}
+            >
+              DEV
+            </span>
+          )}
         </div>
 
         <div className="header-actions">
@@ -478,17 +495,19 @@ export function App() {
             <Plus size={14} />
             {t("addAccount")}
           </button>
-          <button
-            className="icon-btn"
-            onClick={toggleDemoMode}
-            style={
-              demoMode
-                ? { borderColor: "rgba(245, 158, 11, 0.45)", color: "#fcd34d" }
-                : undefined
-            }
-          >
-            {demoMode ? t("demoModeOn") : t("demoModeOff")}
-          </button>
+          {isDev && (
+            <button
+              className="icon-btn"
+              onClick={toggleDemoMode}
+              style={
+                demoMode
+                  ? { borderColor: "rgba(245, 158, 11, 0.45)", color: "#fcd34d" }
+                  : undefined
+              }
+            >
+              {demoMode ? t("demoModeOn") : t("demoModeOff")}
+            </button>
+          )}
         </div>
       </header>
 
@@ -580,7 +599,7 @@ export function App() {
             />
             <div style={{ fontSize: 16, fontWeight: 600 }}>{t("emptyTitle")}</div>
             <div style={{ fontSize: 13, color: "var(--text-muted)", maxWidth: 460 }}>
-              {t("emptyDesc")}
+              {isDev ? t("emptyDesc") : t("emptyDescProd")}
             </div>
             <div style={{ display: "flex", gap: 10, marginTop: 6 }}>
               <button
@@ -593,9 +612,11 @@ export function App() {
                 <Plus size={14} />
                 {t("addAccount")}
               </button>
-              <button className="icon-btn" onClick={toggleDemoMode}>
-                {t("enableDemoBtn")}
-              </button>
+              {isDev && (
+                <button className="icon-btn" onClick={toggleDemoMode}>
+                  {t("enableDemoBtn")}
+                </button>
+              )}
             </div>
           </div>
         ) : (
