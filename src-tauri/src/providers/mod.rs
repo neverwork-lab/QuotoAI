@@ -103,16 +103,7 @@ pub async fn fetch_quota(
 ) -> Result<QuotaRefresh> {
     match provider {
         ProviderKind::Codex => codex::fetch_quota(http, secret).await,
-        ProviderKind::Antigravity => {
-            let (bars, iso, label, sec) = antigravity::fetch_quota(http, secret).await?;
-            Ok(QuotaRefresh {
-                bars,
-                reset_time_iso: iso,
-                reset_time_label: label,
-                updated_secret: sec,
-                updated_plan: None,
-            })
-        }
+        ProviderKind::Antigravity => antigravity::fetch_quota(http, secret).await,
         ProviderKind::Claude => {
             let (bars, iso, label, sec) = claude::fetch_quota(http, secret).await?;
             Ok(QuotaRefresh {

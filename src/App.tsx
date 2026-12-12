@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -42,6 +42,9 @@ import * as api from "./services/tauriApi";
 import "./App.css";
 
 type FilterTab = "all" | ProviderKind;
+
+const FOCUS_REFRESH_COOLDOWN_MS = 30_000;
+const VISIBLE_POLL_INTERVAL_MS = 3 * 60 * 1000;
 
 interface PendingUiAuth {
   provider: ProviderKind;
@@ -130,12 +133,47 @@ export function App() {
   const [editingAccount, setEditingAccount] = useState<AccountRecord | null>(null);
   const [deletingAccount, setDeletingAccount] = useState<AccountRecord | null>(null);
 
+  const refreshInFlightRef = useRef(false);
+  const lastRefreshAtRef = useRef(0);
+  const accountsCountRef = useRef(0);
+  accountsCountRef.current = accounts.length;
+
   const showToast = (msg: string, isError = false) => {
     setToast({ msg, isError });
     window.setTimeout(() => {
       setToast((prev) => (prev?.msg === msg ? null : prev));
     }, 3200);
   };
+
+  const runQuotaRefresh = useCallback(
+    async (opts: { silent: boolean; force: boolean }) => {
+      if (!inTauri || demoMode) return;
+      if (refreshInFlightRef.current) return;
+      const now = Date.now();
+      if (!opts.force && now - lastRefreshAtRef.current < FOCUS_REFRESH_COOLDOWN_MS) {
+        return;
+      }
+
+      refreshInFlightRef.current = true;
+      setRefreshing(true);
+      try {
+        const updated = await api.refreshAllQuotas();
+        lastRefreshAtRef.current = Date.now();
+        setAccounts(updated);
+        if (!opts.silent) {
+          showToast(t("refreshedToast"));
+        }
+      } catch (err) {
+        if (!opts.silent) {
+          showToast(t("errorPrefix", { msg: String(err) }), true);
+        }
+      } finally {
+        refreshInFlightRef.current = false;
+        setRefreshing(false);
+      }
+    },
+    [inTauri, demoMode, t],
+  );
 
   // Load real accounts from encrypted Rust vault on mount (auto-discovers local clients on first launch)
   useEffect(() => {
@@ -147,23 +185,59 @@ export function App() {
         if (cancelled) return;
         setAccounts(list);
         if (list.length > 0) {
-          setRefreshing(true);
-          api
-            .refreshAllQuotas()
-            .then((fresh) => {
-              if (!cancelled) setAccounts(fresh);
-            })
-            .catch(() => {})
-            .finally(() => {
-              if (!cancelled) setRefreshing(false);
-            });
+          void runQuotaRefresh({ silent: true, force: true });
         }
       })
       .catch((err) => showToast(t("errorPrefix", { msg: String(err) }), true));
     return () => {
       cancelled = true;
     };
-  }, [inTauri, demoMode]);
+  }, [inTauri, demoMode, runQuotaRefresh]);
+
+  // Auto-refresh on window focus / visibility restore (30s cooldown) + 3-min polling only while visible
+  useEffect(() => {
+    if (!inTauri || demoMode) return;
+    let pollTimer: number | null = null;
+
+    const stopPolling = () => {
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    };
+
+    const startPolling = () => {
+      if (pollTimer !== null || document.hidden) return;
+      pollTimer = window.setInterval(() => {
+        if (!document.hidden && accountsCountRef.current > 0) {
+          void runQuotaRefresh({ silent: true, force: false });
+        }
+      }, VISIBLE_POLL_INTERVAL_MS);
+    };
+
+    const onFocusOrVisible = () => {
+      if (document.hidden) {
+        stopPolling();
+        return;
+      }
+      startPolling();
+      if (accountsCountRef.current > 0) {
+        void runQuotaRefresh({ silent: true, force: false });
+      }
+    };
+
+    if (!document.hidden) {
+      startPolling();
+    }
+
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    return () => {
+      stopPolling();
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
+  }, [inTauri, demoMode, runQuotaRefresh]);
 
   // Listen for tray "Refresh All Quotas" event
   useEffect(() => {
@@ -321,10 +395,9 @@ export function App() {
   };
 
   const handleRefresh = async () => {
-    if (refreshing) return;
-    setRefreshing(true);
-
     if (demoMode || !inTauri) {
+      if (refreshing) return;
+      setRefreshing(true);
       window.setTimeout(() => {
         setRefreshing(false);
         showToast(t("refreshedToast"));
@@ -332,15 +405,7 @@ export function App() {
       return;
     }
 
-    try {
-      const updated = await api.refreshAllQuotas();
-      setAccounts(updated);
-      showToast(t("refreshedToast"));
-    } catch (err) {
-      showToast(t("errorPrefix", { msg: String(err) }), true);
-    } finally {
-      setRefreshing(false);
-    }
+    await runQuotaRefresh({ silent: false, force: true });
   };
 
   const toggleLanguage = () => {
