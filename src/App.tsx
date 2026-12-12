@@ -135,6 +135,7 @@ export function App() {
   const [filter, setFilter] = useState<FilterTab>("all");
   const [switchingId, setSwitchingId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
 
   const [showAddModal, setShowAddModal] = useState(false);
@@ -465,8 +466,8 @@ export function App() {
   };
 
   const handleScanLocal = async () => {
-    if (!inTauri || demoMode) return;
-    setRefreshing(true);
+    if (!inTauri || demoMode || scanning) return;
+    setScanning(true);
     try {
       const updated = await api.scanLocalAccounts();
       setAccounts(updated);
@@ -478,7 +479,7 @@ export function App() {
     } catch (err) {
       showToast(t("errorPrefix", { msg: String(err) }), true);
     } finally {
-      setRefreshing(false);
+      setScanning(false);
     }
   };
 
@@ -612,7 +613,7 @@ export function App() {
             <Globe size={13} />
             {i18n.language === "zh-CN" ? "EN" : "中文"}
           </button>
-          <button className="icon-btn" onClick={handleRefresh}>
+          <button className="icon-btn" onClick={handleRefresh} disabled={refreshing}>
             <RefreshCw size={13} className={refreshing ? "spin" : ""} />
             {t("refreshAll")}
           </button>
@@ -620,10 +621,10 @@ export function App() {
             <button
               className="icon-btn"
               onClick={handleScanLocal}
-              disabled={refreshing}
+              disabled={scanning}
               title={t("scanLocalBtn")}
             >
-              <FolderInput size={13} />
+              {scanning ? <Loader2 size={13} className="spin" /> : <FolderInput size={13} />}
               {t("scanLocalBtn")}
             </button>
           )}
@@ -755,8 +756,8 @@ export function App() {
                 {t("addAccount")}
               </button>
               {inTauri && (
-                <button className="icon-btn" onClick={handleScanLocal} disabled={refreshing}>
-                  <RefreshCw size={14} className={refreshing ? "spin" : ""} />
+                <button className="icon-btn" onClick={handleScanLocal} disabled={scanning}>
+                  {scanning ? <Loader2 size={14} className="spin" /> : <FolderInput size={14} />}
                   {t("scanLocalBtn")}
                 </button>
               )}
