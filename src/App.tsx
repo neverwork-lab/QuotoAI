@@ -6,7 +6,6 @@ import {
   Bot,
   CheckCircle2,
   Code2,
-  Copy,
   Cpu,
   ExternalLink,
   FolderInput,
@@ -58,6 +57,11 @@ function getBarTone(pct: number): "high" | "mid" | "zero" {
   if (pct <= 0) return "zero";
   if (pct <= 50) return "mid";
   return "high";
+}
+
+/** Providers with a real in-app login flow; the rest import the official client's active session. */
+function hasOAuth(provider: ProviderKind): boolean {
+  return provider === "codex" || provider === "copilot";
 }
 
 function isFreePlan(plan: string): boolean {
@@ -1055,30 +1059,47 @@ export function App() {
                         )}
                       </div>
                       <div className="auth-actions-row">
-                        <button
-                          className="btn-outline-brand"
-                          style={{
-                            background: theme.softBg,
-                            border: `1px solid ${theme.border}`,
-                            color: theme.badgeText,
-                          }}
-                          onClick={() =>
-                            handleStartOAuth(
-                              provider,
-                              provider === "copilot" ? "device-code" : "oauth",
-                            )
-                          }
-                        >
-                          <LogIn size={13} />
-                          {count > 0 ? t("authAddMoreBtn") : t("authLoginBtn")}
-                        </button>
-                        <button
-                          className="icon-btn"
-                          onClick={() => handleImportLocal(provider)}
-                        >
-                          <FolderInput size={12} />
-                          {t("importLocalBtn")}
-                        </button>
+                        {hasOAuth(provider) ? (
+                          <>
+                            <button
+                              className="btn-outline-brand"
+                              style={{
+                                background: theme.softBg,
+                                border: `1px solid ${theme.border}`,
+                                color: theme.badgeText,
+                              }}
+                              onClick={() =>
+                                handleStartOAuth(
+                                  provider,
+                                  provider === "copilot" ? "device-code" : "oauth",
+                                )
+                              }
+                            >
+                              <LogIn size={13} />
+                              {count > 0 ? t("authAddMoreBtn") : t("authLoginBtn")}
+                            </button>
+                            <button
+                              className="icon-btn"
+                              onClick={() => handleImportLocal(provider)}
+                            >
+                              <FolderInput size={12} />
+                              {t("importLocalBtn")}
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            className="btn-outline-brand"
+                            style={{
+                              background: theme.softBg,
+                              border: `1px solid ${theme.border}`,
+                              color: theme.badgeText,
+                            }}
+                            onClick={() => handleImportLocal(provider)}
+                          >
+                            <FolderInput size={13} />
+                            {t("importLocalBtn")}
+                          </button>
+                        )}
                         {provider === "codex" && (
                           <button
                             className="link-btn"
@@ -1087,16 +1108,10 @@ export function App() {
                             {t("deviceCodeLink")}
                           </button>
                         )}
-                        {provider === "antigravity" && (
-                          <button
-                            className="link-btn"
-                            onClick={() => showToast(t("copiedToast"))}
-                          >
-                            <Copy size={11} style={{ marginRight: 4, verticalAlign: "-1px" }} />
-                            {t("copyAuthLink")}
-                          </button>
-                        )}
                       </div>
+                      {!hasOAuth(provider) && (
+                        <div className="auth-hint">{t("importHint")}</div>
+                      )}
                     </div>
                   );
                 })}
