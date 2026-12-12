@@ -616,6 +616,17 @@ export function App() {
             <RefreshCw size={13} className={refreshing ? "spin" : ""} />
             {t("refreshAll")}
           </button>
+          {inTauri && !demoMode && (
+            <button
+              className="icon-btn"
+              onClick={handleScanLocal}
+              disabled={refreshing}
+              title={t("scanLocalBtn")}
+            >
+              <FolderInput size={13} />
+              {t("scanLocalBtn")}
+            </button>
+          )}
           <button
             className="primary-cta"
             onClick={() => {
@@ -1375,8 +1386,8 @@ export function App() {
 
       {/* Delete Confirm Modal */}
       {deletingAccount && (
-        <div className="modal-backdrop" onClick={() => setDeletingAccount(null)}>
-          <div className="modal-card" style={{ width: 380 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-backdrop">
+          <div className="modal-card" style={{ width: 380 }}>
             <div className="modal-title">{t("confirmDeleteTitle")}</div>
             <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.5 }}>
               {t("confirmDeleteDesc", { name: deletingAccount.name })}

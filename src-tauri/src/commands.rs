@@ -109,7 +109,7 @@ pub async fn scan_local_accounts(state: State<'_, AppState>) -> Result<Vec<Accou
 
 #[tauri::command]
 pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<AccountRecord>> {
-    // 1. Sync any externally switched or newly signed-in local client sessions first
+    // 1. Refresh tokens only for accounts already managed by QuotoAI (never re-import deleted accounts).
     let mut live_discovered = Vec::new();
     for provider in ALL_PROVIDERS {
         if let Ok((mut acc, mut secret)) = providers::import_local(provider) {
@@ -126,7 +126,7 @@ pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<Accoun
             .vault
             .lock()
             .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
-        let mut accounts = vault.load_accounts()?;
+        let accounts = vault.load_accounts()?;
 
         for (live_acc, live_secret) in live_discovered {
             let found = accounts.iter().position(|a| {
@@ -136,10 +136,8 @@ pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<Accoun
                         && a.email.eq_ignore_ascii_case(&live_acc.email))
             });
             if let Some(pos) = found {
-                // Keep vault token fresh if the official client refreshed or re-logged it
+                // Keep vault token fresh if the official client refreshed it externally
                 let _ = vault.set_secret(&accounts[pos].id, live_secret);
-            } else if vault.set_secret(&live_acc.id, live_secret).is_ok() {
-                accounts.push(live_acc);
             }
         }
 
