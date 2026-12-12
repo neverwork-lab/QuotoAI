@@ -15,6 +15,10 @@ export async function loadAccounts(): Promise<AccountRecord[]> {
   return invoke<AccountRecord[]>("load_accounts");
 }
 
+export async function scanLocalAccounts(): Promise<AccountRecord[]> {
+  return invoke<AccountRecord[]>("scan_local_accounts");
+}
+
 export async function refreshAllQuotas(): Promise<AccountRecord[]> {
   return invoke<AccountRecord[]>("refresh_all_quotas");
 }

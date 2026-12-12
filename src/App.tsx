@@ -137,13 +137,32 @@ export function App() {
     }, 3200);
   };
 
-  // Load real accounts from encrypted Rust vault on mount
+  // Load real accounts from encrypted Rust vault on mount (auto-discovers local clients on first launch)
   useEffect(() => {
     if (!inTauri || demoMode) return;
+    let cancelled = false;
     api
       .loadAccounts()
-      .then((list) => setAccounts(list))
+      .then((list) => {
+        if (cancelled) return;
+        setAccounts(list);
+        if (list.length > 0) {
+          setRefreshing(true);
+          api
+            .refreshAllQuotas()
+            .then((fresh) => {
+              if (!cancelled) setAccounts(fresh);
+            })
+            .catch(() => {})
+            .finally(() => {
+              if (!cancelled) setRefreshing(false);
+            });
+        }
+      })
       .catch((err) => showToast(t("errorPrefix", { msg: String(err) }), true));
+    return () => {
+      cancelled = true;
+    };
   }, [inTauri, demoMode]);
 
   // Listen for tray "Refresh All Quotas" event
@@ -353,6 +372,24 @@ export function App() {
       });
     } catch (err) {
       showToast(t("errorPrefix", { msg: String(err) }), true);
+    }
+  };
+
+  const handleScanLocal = async () => {
+    if (!inTauri || demoMode) return;
+    setRefreshing(true);
+    try {
+      const updated = await api.scanLocalAccounts();
+      setAccounts(updated);
+      if (updated.length > 0) {
+        showToast(t("scanLocalFound", { count: updated.length }));
+      } else {
+        showToast(t("scanLocalNone"));
+      }
+    } catch (err) {
+      showToast(t("errorPrefix", { msg: String(err) }), true);
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -617,6 +654,12 @@ export function App() {
                 <Plus size={14} />
                 {t("addAccount")}
               </button>
+              {inTauri && (
+                <button className="icon-btn" onClick={handleScanLocal} disabled={refreshing}>
+                  <RefreshCw size={14} className={refreshing ? "spin" : ""} />
+                  {t("scanLocalBtn")}
+                </button>
+              )}
               {isDev && (
                 <button className="icon-btn" onClick={toggleDemoMode}>
                   {t("enableDemoBtn")}

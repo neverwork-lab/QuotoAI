@@ -27,16 +27,79 @@ impl AppState {
     }
 }
 
+const ALL_PROVIDERS: [ProviderKind; 6] = [
+    ProviderKind::Codex,
+    ProviderKind::Antigravity,
+    ProviderKind::Claude,
+    ProviderKind::Cursor,
+    ProviderKind::Copilot,
+    ProviderKind::Muse,
+];
+
 #[tauri::command]
 pub fn load_accounts(state: State<'_, AppState>) -> Result<Vec<AccountRecord>> {
     let vault = state
         .vault
         .lock()
         .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
+
+    // First launch (no accounts.json yet): automatically discover already signed-in local clients.
+    if !vault.has_registry() {
+        let mut discovered = Vec::new();
+        for provider in ALL_PROVIDERS {
+            if let Ok((acc, secret)) = providers::import_local(provider) {
+                if vault.set_secret(&acc.id, secret).is_ok() {
+                    discovered.push(acc);
+                }
+            }
+        }
+        vault.save_accounts(&discovered)?;
+        return Ok(discovered);
+    }
+
     let mut accounts = vault.load_accounts()?;
     if sync_live_current_flags(&mut accounts) {
         let _ = vault.save_accounts(&accounts);
     }
+    Ok(accounts)
+}
+
+#[tauri::command]
+pub async fn scan_local_accounts(state: State<'_, AppState>) -> Result<Vec<AccountRecord>> {
+    let mut newly_found = Vec::new();
+    for provider in ALL_PROVIDERS {
+        if let Ok((mut acc, secret)) = providers::import_local(provider) {
+            if let Ok(q) = providers::fetch_quota(&state.http, provider, &secret).await {
+                acc.bars = q.bars;
+                acc.reset_time_iso = q.reset_time_iso;
+                acc.reset_time_label = q.reset_time_label;
+                if let Some(plan) = q.updated_plan {
+                    acc.plan = plan;
+                }
+            }
+            newly_found.push((acc, secret));
+        }
+    }
+
+    let vault = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
+    let mut accounts = vault.load_accounts()?;
+    for (acc, secret) in newly_found {
+        vault.set_secret(&acc.id, secret)?;
+        if let Some(pos) = accounts.iter().position(|a| a.id == acc.id) {
+            accounts[pos].bars = acc.bars;
+            accounts[pos].reset_time_iso = acc.reset_time_iso;
+            accounts[pos].reset_time_label = acc.reset_time_label;
+            accounts[pos].plan = acc.plan;
+            accounts[pos].is_current = true;
+        } else {
+            accounts.push(acc);
+        }
+    }
+    sync_live_current_flags(&mut accounts);
+    vault.save_accounts(&accounts)?;
     Ok(accounts)
 }
 

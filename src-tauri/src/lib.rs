@@ -27,6 +27,7 @@ pub fn run() {
         .on_window_event(tray::handle_window_event)
         .invoke_handler(tauri::generate_handler![
             commands::load_accounts,
+            commands::scan_local_accounts,
             commands::refresh_all_quotas,
             commands::import_local_account,
             commands::start_oauth_login,

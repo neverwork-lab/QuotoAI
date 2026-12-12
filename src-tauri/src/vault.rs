@@ -62,6 +62,10 @@ impl Vault {
         self.dir.join("vault.enc")
     }
 
+    pub fn has_registry(&self) -> bool {
+        self.registry_path().exists()
+    }
+
     pub fn load_accounts(&self) -> Result<Vec<AccountRecord>> {
         let path = self.registry_path();
         if !path.exists() {
