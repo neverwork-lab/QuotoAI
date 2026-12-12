@@ -17,6 +17,13 @@ pub fn switch_account(vault: &Vault, target_id: &str) -> Result<SwitchResult> {
         .cloned()
         .ok_or_else(|| AppError::NotFound(target_id.to_owned()))?;
 
+    if !providers::supports_switch(target.provider) {
+        return Err(AppError::Invalid(format!(
+            "In-app switching is not supported for {} yet (quota viewing only)",
+            target.provider.as_str()
+        )));
+    }
+
     let secret = vault
         .get_secret(target_id)?
         .ok_or_else(|| AppError::NotFound(format!("Secret missing for {target_id}")))?;

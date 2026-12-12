@@ -575,6 +575,44 @@ body,
   border-radius: 50%;
 }
 
+.switch-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.switch-wrap-unsupported {
+  cursor: not-allowed;
+}
+
+.switch-wrap-unsupported::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  width: max-content;
+  max-width: 240px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #1e293b;
+  color: #f1f5f9;
+  border: 1px solid #334155;
+  font-size: 11.5px;
+  line-height: 1.4;
+  white-space: normal;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(3px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  z-index: 30;
+}
+
+.switch-wrap-unsupported:hover::after {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 .switch-btn {
   flex-shrink: 0;
   font-size: 11.5px;
@@ -586,6 +624,9 @@ body,
   border: 1px solid #384050;
   cursor: pointer;
   transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .switch-btn:hover:not(:disabled) {
@@ -593,14 +634,15 @@ body,
   border-color: #5b677e;
 }
 
-.switch-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
 .switch-btn:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: wait;
+}
+
+.switch-btn.switch-btn-unsupported:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  pointer-events: none;
 }
 
 .footer-hint {

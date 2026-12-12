@@ -157,6 +157,12 @@ pub fn restart_client(provider: ProviderKind) -> bool {
     }
 }
 
+/// Providers whose credential swap has been verified against the official client.
+/// Others are quota-viewing only until their switch flow is verified end-to-end.
+pub fn supports_switch(provider: ProviderKind) -> bool {
+    matches!(provider, ProviderKind::Codex)
+}
+
 /// Whether the provider's desktop client is running (and would need a restart after a switch).
 pub fn client_running(provider: ProviderKind) -> bool {
     match provider {

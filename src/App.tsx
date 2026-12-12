@@ -64,6 +64,11 @@ function hasOAuth(provider: ProviderKind): boolean {
   return provider === "codex" || provider === "copilot";
 }
 
+/** Providers whose credentials we can safely swap in-app (verified against the official client's format). */
+function canSwitchInApp(provider: ProviderKind): boolean {
+  return provider === "codex";
+}
+
 function isFreePlan(plan: string): boolean {
   const lower = plan.trim().toLowerCase();
   return lower === "free" || lower === "free trial" || lower === "hobby" || lower === "trial";
@@ -331,7 +336,7 @@ export function App() {
     const exhaustedCurrent = scope.find(
       (a) => a.isCurrent && (a.bars[0]?.remainingPct ?? 100) === 0,
     );
-    if (!exhaustedCurrent) return null;
+    if (!exhaustedCurrent || !canSwitchInApp(exhaustedCurrent.provider)) return null;
 
     const candidates = accounts
       .filter(
@@ -379,7 +384,7 @@ export function App() {
   };
 
   const handleSwitch = async (target: AccountRecord) => {
-    if (switchingId || target.isCurrent) return;
+    if (switchingId || target.isCurrent || !canSwitchInApp(target.provider)) return;
     setSwitchingId(target.id);
 
     if (demoMode || !inTauri) {
@@ -934,13 +939,32 @@ export function App() {
                                 {t("currentAccount")}
                               </span>
                             ) : (
-                              <button
-                                className="switch-btn"
-                                disabled={switchingId === acc.id}
-                                onClick={() => handleSwitch(acc)}
+                              <span
+                                className={
+                                  canSwitchInApp(acc.provider)
+                                    ? "switch-wrap"
+                                    : "switch-wrap switch-wrap-unsupported"
+                                }
+                                data-tooltip={
+                                  canSwitchInApp(acc.provider) ? undefined : t("switchUnsupported")
+                                }
                               >
-                                {switchingId === acc.id ? (<><Loader2 size={12} className="spin" /> {t("switchingBtn")}</>) : t("switchBtn")}
-                              </button>
+                                <button
+                                  className={`switch-btn ${
+                                    canSwitchInApp(acc.provider) ? "" : "switch-btn-unsupported"
+                                  }`}
+                                  disabled={switchingId === acc.id || !canSwitchInApp(acc.provider)}
+                                  onClick={() => handleSwitch(acc)}
+                                >
+                                  {switchingId === acc.id ? (
+                                    <>
+                                      <Loader2 size={12} className="spin" /> {t("switchingBtn")}
+                                    </>
+                                  ) : (
+                                    t("switchBtn")
+                                  )}
+                                </button>
+                              </span>
                             )}
                           </div>
                         </article>
