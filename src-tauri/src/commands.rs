@@ -58,7 +58,9 @@ pub fn load_accounts(state: State<'_, AppState>) -> Result<Vec<AccountRecord>> {
     }
 
     let mut accounts = vault.load_accounts()?;
-    if sync_live_current_flags(&vault, &mut accounts) {
+    let deduped = dedup_accounts(&mut accounts);
+    let synced = sync_live_current_flags(&vault, &mut accounts);
+    if deduped || synced {
         let _ = vault.save_accounts(&accounts);
     }
     Ok(accounts)
@@ -102,6 +104,7 @@ pub async fn scan_local_accounts(state: State<'_, AppState>) -> Result<Vec<Accou
             accounts.push(acc);
         }
     }
+    dedup_accounts(&mut accounts);
     sync_live_current_flags(&vault, &mut accounts);
     vault.save_accounts(&accounts)?;
     Ok(accounts)
@@ -202,6 +205,7 @@ pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<Accoun
     for (id, sec) in updated_secrets {
         let _ = vault.set_secret(&id, sec);
     }
+    dedup_accounts(&mut updated_accounts);
     sync_live_current_flags(&vault, &mut updated_accounts);
     vault.save_accounts(&updated_accounts)?;
     Ok(updated_accounts)
@@ -242,6 +246,7 @@ pub async fn import_local_account(
     } else {
         accounts.push(account.clone());
     }
+    dedup_accounts(&mut accounts);
     vault.set_secret(&account.id, secret)?;
     vault.save_accounts(&accounts)?;
     Ok(account)
@@ -555,9 +560,30 @@ fn persist_authorized_account(
     if let Some(updated) = accounts.iter().find(|a| a.id == account.id) {
         account.is_current = updated.is_current;
     }
+    dedup_accounts(&mut accounts);
     vault.set_secret(&account.id, secret)?;
     vault.save_accounts(&accounts)?;
     Ok(())
+}
+
+/// Removes duplicate accounts sharing the same `id` or `(provider, email)` while keeping order stable.
+fn dedup_accounts(accounts: &mut Vec<AccountRecord>) -> bool {
+    let before = accounts.len();
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut seen_emails = std::collections::HashSet::new();
+    accounts.retain(|acc| {
+        if !seen_ids.insert(acc.id.clone()) {
+            return false;
+        }
+        if !acc.email.is_empty() && acc.email != "antigravity@gmail.com" {
+            let key = (acc.provider, acc.email.to_ascii_lowercase());
+            if !seen_emails.insert(key) {
+                return false;
+            }
+        }
+        true
+    });
+    accounts.len() != before
 }
 
 /// Synchronizes each account's `is_current` badge against the actual live local client credentials.
