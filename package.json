@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "menu": "node scripts/dev-menu.mjs",
+    "c": "node scripts/dev-menu.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
