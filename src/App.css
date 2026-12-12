@@ -253,11 +253,127 @@ body,
   cursor: pointer;
 }
 
-.cards-grid {
+.groups-flow-grid {
+  --grid-cols: 4;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(295px, 1fr));
+  grid-template-columns: repeat(var(--grid-cols), minmax(0, 1fr));
+  grid-auto-flow: dense;
   gap: 12px;
   align-items: stretch;
+}
+
+@media (max-width: 1240px) {
+  .groups-flow-grid {
+    --grid-cols: 3;
+  }
+}
+
+@media (max-width: 900px) {
+  .groups-flow-grid {
+    --grid-cols: 2;
+  }
+}
+
+@media (max-width: 580px) {
+  .groups-flow-grid {
+    --grid-cols: 1;
+  }
+}
+
+.provider-group-box {
+  background: rgba(255, 255, 255, 0.016);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.provider-group-box.span-1 {
+  grid-column: span 1;
+}
+.provider-group-box.span-2 {
+  grid-column: span 2;
+}
+.provider-group-box.span-3 {
+  grid-column: span 3;
+}
+.provider-group-box.span-full {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 1240px) {
+  .provider-group-box.span-3 {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 900px) {
+  .provider-group-box.span-2,
+  .provider-group-box.span-3 {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 580px) {
+  .provider-group-box.span-1,
+  .provider-group-box.span-2,
+  .provider-group-box.span-3 {
+    grid-column: 1 / -1;
+  }
+}
+
+.group-box-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px;
+}
+
+.group-box-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.group-box-count {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.group-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--inner-cols, 1), minmax(0, 1fr));
+  gap: 10px;
+  flex: 1;
+}
+
+@media (max-width: 1240px) {
+  .provider-group-box.span-3 .group-cards-grid,
+  .provider-group-box.span-full .group-cards-grid {
+    --inner-cols: 3;
+  }
+}
+
+@media (max-width: 900px) {
+  .provider-group-box.span-2 .group-cards-grid,
+  .provider-group-box.span-3 .group-cards-grid,
+  .provider-group-box.span-full .group-cards-grid {
+    --inner-cols: 2;
+  }
+}
+
+@media (max-width: 580px) {
+  .provider-group-box .group-cards-grid {
+    --inner-cols: 1 !important;
+  }
 }
 
 .provider-pill-tag {

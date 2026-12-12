@@ -217,17 +217,10 @@ export function App() {
     return counts;
   }, [accounts]);
 
-  const visibleAccounts = useMemo(() => {
-    const filtered =
-      filter === "all" ? accounts : accounts.filter((a) => a.provider === filter);
-    return [...filtered].sort((a, b) => {
-      const pa = PROVIDER_ORDER.indexOf(a.provider);
-      const pb = PROVIDER_ORDER.indexOf(b.provider);
-      if (pa !== pb) return pa - pb;
-      if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
-      return a.name.localeCompare(b.name);
-    });
-  }, [accounts, filter]);
+  const visibleProviders = useMemo(() => {
+    if (filter !== "all") return [filter];
+    return PROVIDER_ORDER.filter((p) => providerCounts[p] > 0);
+  }, [filter, providerCounts]);
 
   const recommendation = useMemo(() => {
     const scope =
@@ -561,7 +554,7 @@ export function App() {
           </div>
         )}
 
-        {visibleAccounts.length === 0 ? (
+        {visibleProviders.length === 0 ? (
           <div
             style={{
               border: "1px dashed var(--border-subtle)",
@@ -595,165 +588,207 @@ export function App() {
             </div>
           </div>
         ) : (
-          <div className="cards-grid">
-            {visibleAccounts.map((acc) => {
-              const theme = PROVIDER_THEMES[acc.provider];
-              const resetText = acc.resetTimeLabel || t("unknownReset");
+          <div className="groups-flow-grid">
+            {visibleProviders.map((provider) => {
+              const theme = PROVIDER_THEMES[provider];
+              const groupAccounts = [...accounts.filter((a) => a.provider === provider)].sort(
+                (a, b) => {
+                  if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+                  return a.name.localeCompare(b.name);
+                },
+              );
+              const count = groupAccounts.length;
+              const spanClass =
+                filter !== "all" || count >= 4
+                  ? "span-full"
+                  : count === 3
+                    ? "span-3"
+                    : count === 2
+                      ? "span-2"
+                      : "span-1";
+              const innerCols = filter !== "all" ? Math.min(4, Math.max(1, count)) : Math.min(4, count);
 
               return (
-                <article
-                  key={acc.id}
-                  className={`account-card ${acc.isCurrent ? "is-current" : ""}`}
-                  style={
-                    acc.isCurrent
-                      ? {
-                          background: `linear-gradient(180deg, ${theme.softBg} 0%, #161b24 100%)`,
-                          borderColor: theme.border,
-                        }
-                      : undefined
-                  }
+                <section
+                  key={provider}
+                  className={`provider-group-box ${spanClass}`}
+                  style={{
+                    borderColor: theme.softBg.replace(/[\d.]+\)$/, "0.32)"),
+                  }}
                 >
-                  {acc.isCurrent && (
-                    <div
-                      className="card-accent-stripe"
-                      style={{ background: theme.accent }}
-                    />
-                  )}
+                  <div className="group-box-header">
+                    <div className="group-box-title">
+                      <span style={{ color: theme.badgeText, display: "inline-flex" }}>
+                        <ProviderIcon provider={provider} size={13} />
+                      </span>
+                      <span>{t(`providerTitle_${provider}`)}</span>
+                      <span
+                        className="group-box-count"
+                        style={{ background: theme.softBg, color: theme.badgeText }}
+                      >
+                        {count}
+                      </span>
+                    </div>
+                  </div>
 
-                  <div>
-                    <div className="card-header">
-                      <div className="card-title-group">
-                        <div
-                          className="provider-badge"
-                          style={{ background: theme.softBg, color: theme.badgeText }}
+                  <div
+                    className="group-cards-grid"
+                    style={{ "--inner-cols": innerCols } as React.CSSProperties}
+                  >
+                    {groupAccounts.map((acc) => {
+                      const resetText = acc.resetTimeLabel || t("unknownReset");
+
+                      return (
+                        <article
+                          key={acc.id}
+                          className={`account-card ${acc.isCurrent ? "is-current" : ""}`}
+                          style={
+                            acc.isCurrent
+                              ? {
+                                  background: `linear-gradient(180deg, ${theme.softBg} 0%, #161b24 100%)`,
+                                  borderColor: theme.border,
+                                }
+                              : undefined
+                          }
                         >
-                          <ProviderIcon provider={acc.provider} size={14} />
-                        </div>
-                        <div>
-                          <div className="account-name">
-                            {acc.name}
-                            <span
-                              className="provider-pill-tag"
-                              style={{ background: theme.softBg, color: theme.badgeText }}
-                            >
-                              {t(`tab_${acc.provider}`)}
-                            </span>
-                            {acc.stale && (
+                          {acc.isCurrent && (
+                            <div
+                              className="card-accent-stripe"
+                              style={{ background: theme.accent }}
+                            />
+                          )}
+
+                          <div>
+                            <div className="card-header">
+                              <div className="card-title-group">
+                                <div
+                                  className="provider-badge"
+                                  style={{ background: theme.softBg, color: theme.badgeText }}
+                                >
+                                  <ProviderIcon provider={acc.provider} size={14} />
+                                </div>
+                                <div>
+                                  <div className="account-name">
+                                    <span>{acc.name}</span>
+                                    {acc.stale && (
+                                      <span
+                                        title={acc.lastError}
+                                        style={{
+                                          fontSize: 10,
+                                          padding: "1px 5px",
+                                          borderRadius: 4,
+                                          background: "rgba(245, 158, 11, 0.15)",
+                                          color: "#fbbf24",
+                                        }}
+                                      >
+                                        {t("staleBadge")}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="account-meta">
+                                    <span>{acc.plan}</span>
+                                    <span>·</span>
+                                    <span>
+                                      {acc.billing.currency === "CUSTOM"
+                                        ? acc.billing.customCurrencySymbol || "$"
+                                        : CURRENCY_SYMBOLS[acc.billing.currency]}
+                                      {acc.billing.amount}
+                                      {acc.billing.cycle === "one_time"
+                                        ? ` (${t("cycle_one_time")})`
+                                        : acc.billing.cycle === "custom"
+                                          ? `/${acc.billing.customCycleLabel || "?"}`
+                                          : `/${t(`cycle_${acc.billing.cycle}`)}`}
+                                    </span>
+                                    <span>·</span>
+                                    <span>{t("expiresOn", { date: acc.renewalDate })}</span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="card-header-actions">
+                                <button
+                                  className="card-icon-btn"
+                                  title={t("editAccount")}
+                                  onClick={() => setEditingAccount({ ...acc })}
+                                >
+                                  <Pencil size={13} />
+                                </button>
+                                <button
+                                  className="card-icon-btn danger"
+                                  title={t("deleteAccount")}
+                                  onClick={() => setDeletingAccount(acc)}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
+                            </div>
+
+                            {acc.bars.map((bar) => {
+                              const tone = getBarTone(bar.remainingPct);
+                              const barColor =
+                                tone === "zero"
+                                  ? "var(--red)"
+                                  : tone === "mid"
+                                    ? "var(--amber)"
+                                    : theme.accent;
+                              return (
+                                <div key={bar.labelKey} className="quota-row">
+                                  <div className="quota-label-line">
+                                    <span className="quota-name">{t(bar.labelKey)}</span>
+                                    <span className={`quota-pct ${tone}`}>
+                                      {t("remainingPct", { pct: bar.remainingPct })}
+                                    </span>
+                                  </div>
+                                  <div className="progress-track">
+                                    <div
+                                      className="progress-fill"
+                                      style={{
+                                        width: `${bar.remainingPct}%`,
+                                        background: barColor,
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          <div className="card-footer">
+                            <div className="reset-line">
+                              {t("resetTimeLabel")}
+                              {resetText}
+                            </div>
+
+                            {acc.isCurrent ? (
                               <span
-                                title={acc.lastError}
+                                className="active-pill"
                                 style={{
-                                  marginLeft: 6,
-                                  fontSize: 10,
-                                  padding: "1px 5px",
-                                  borderRadius: 4,
-                                  background: "rgba(245, 158, 11, 0.15)",
-                                  color: "#fbbf24",
+                                  background: theme.softBg,
+                                  color: theme.badgeText,
+                                  border: `1px solid ${theme.border}`,
                                 }}
                               >
-                                {t("staleBadge")}
+                                <span
+                                  className="active-dot"
+                                  style={{ background: theme.accent }}
+                                />
+                                {t("currentAccount")}
                               </span>
+                            ) : (
+                              <button
+                                className="switch-btn"
+                                disabled={switchingId === acc.id}
+                                onClick={() => handleSwitch(acc)}
+                              >
+                                {switchingId === acc.id ? t("switchingBtn") : t("switchBtn")}
+                              </button>
                             )}
                           </div>
-                          <div className="account-meta">
-                            <span>{acc.plan}</span>
-                            <span>·</span>
-                            <span>
-                              {acc.billing.currency === "CUSTOM"
-                                ? acc.billing.customCurrencySymbol || "$"
-                                : CURRENCY_SYMBOLS[acc.billing.currency]}
-                              {acc.billing.amount}
-                              {acc.billing.cycle === "one_time"
-                                ? ` (${t("cycle_one_time")})`
-                                : acc.billing.cycle === "custom"
-                                  ? `/${acc.billing.customCycleLabel || "?"}`
-                                  : `/${t(`cycle_${acc.billing.cycle}`)}`}
-                            </span>
-                            <span>·</span>
-                            <span>{t("expiresOn", { date: acc.renewalDate })}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="card-header-actions">
-                        <button
-                          className="card-icon-btn"
-                          title={t("editAccount")}
-                          onClick={() => setEditingAccount({ ...acc })}
-                        >
-                          <Pencil size={13} />
-                        </button>
-                        <button
-                          className="card-icon-btn danger"
-                          title={t("deleteAccount")}
-                          onClick={() => setDeletingAccount(acc)}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    </div>
-
-                    {acc.bars.map((bar) => {
-                      const tone = getBarTone(bar.remainingPct);
-                      const barColor =
-                        tone === "zero"
-                          ? "var(--red)"
-                          : tone === "mid"
-                            ? "var(--amber)"
-                            : theme.accent;
-                      return (
-                        <div key={bar.labelKey} className="quota-row">
-                          <div className="quota-label-line">
-                            <span className="quota-name">{t(bar.labelKey)}</span>
-                            <span className={`quota-pct ${tone}`}>
-                              {t("remainingPct", { pct: bar.remainingPct })}
-                            </span>
-                          </div>
-                          <div className="progress-track">
-                            <div
-                              className="progress-fill"
-                              style={{
-                                width: `${bar.remainingPct}%`,
-                                background: barColor,
-                              }}
-                            />
-                          </div>
-                        </div>
+                        </article>
                       );
                     })}
                   </div>
-
-                  <div className="card-footer">
-                    <div className="reset-line">
-                      {t("resetTimeLabel")}
-                      {resetText}
-                    </div>
-
-                    {acc.isCurrent ? (
-                      <span
-                        className="active-pill"
-                        style={{
-                          background: theme.softBg,
-                          color: theme.badgeText,
-                          border: `1px solid ${theme.border}`,
-                        }}
-                      >
-                        <span
-                          className="active-dot"
-                          style={{ background: theme.accent }}
-                        />
-                        {t("currentAccount")}
-                      </span>
-                    ) : (
-                      <button
-                        className="switch-btn"
-                        disabled={switchingId === acc.id}
-                        onClick={() => handleSwitch(acc)}
-                      >
-                        {switchingId === acc.id ? t("switchingBtn") : t("switchBtn")}
-                      </button>
-                    )}
-                  </div>
-                </article>
+                </section>
               );
             })}
           </div>
