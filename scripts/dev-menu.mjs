@@ -29,7 +29,10 @@ const SECTIONS = [
         key: "1",
         label: "Tauri Desktop Dev",
         desc: "Tauri 桌面热更新开发",
-        cmd: "npm run tauri dev",
+        cmd:
+          process.platform === "win32"
+            ? "taskkill /F /IM ai-accounts-manager.exe >nul 2>&1 & npm run tauri dev"
+            : "npm run tauri dev",
       },
       {
         key: "2",
