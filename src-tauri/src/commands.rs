@@ -64,13 +64,16 @@ pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<Accoun
         };
 
         match providers::fetch_quota(&state.http, acc.provider, &secret).await {
-            Ok((bars, iso, label, maybe_new_secret)) => {
-                acc.bars = bars;
-                acc.reset_time_iso = iso;
-                acc.reset_time_label = label;
+            Ok(q) => {
+                acc.bars = q.bars;
+                acc.reset_time_iso = q.reset_time_iso;
+                acc.reset_time_label = q.reset_time_label;
+                if let Some(plan) = q.updated_plan {
+                    acc.plan = plan;
+                }
                 acc.stale = false;
                 acc.last_error = None;
-                if let Some(new_secret) = maybe_new_secret {
+                if let Some(new_secret) = q.updated_secret {
                     updated_secrets.push((acc.id.clone(), new_secret));
                 }
             }
@@ -101,10 +104,13 @@ pub async fn import_local_account(
     let (mut account, secret) = providers::import_local(provider)?;
 
     // Best-effort immediate quota fetch
-    if let Ok((bars, iso, label, _)) = providers::fetch_quota(&state.http, provider, &secret).await {
-        account.bars = bars;
-        account.reset_time_iso = iso;
-        account.reset_time_label = label;
+    if let Ok(q) = providers::fetch_quota(&state.http, provider, &secret).await {
+        account.bars = q.bars;
+        account.reset_time_iso = q.reset_time_iso;
+        account.reset_time_label = q.reset_time_label;
+        if let Some(plan) = q.updated_plan {
+            account.plan = plan;
+        }
     }
 
     let vault = state
@@ -181,12 +187,12 @@ pub async fn start_oauth_login(
                                 .unwrap_or_else(|| "copilot-user".into());
                             let (mut acc, sec) =
                                 providers::copilot::build_account(&username, &token, false);
-                            if let Ok((bars, iso, label, _)) =
+                            if let Ok(q) =
                                 providers::fetch_quota(&http, ProviderKind::Copilot, &sec).await
                             {
-                                acc.bars = bars;
-                                acc.reset_time_iso = iso;
-                                acc.reset_time_label = label;
+                                acc.bars = q.bars;
+                                acc.reset_time_iso = q.reset_time_iso;
+                                acc.reset_time_label = q.reset_time_label;
                             }
                             if let Some(st) = app_handle.try_state::<AppState>() {
                                 let _ = persist_authorized_account(&st, &mut acc, sec);
@@ -260,12 +266,15 @@ pub async fn start_oauth_login(
                             .await
                         {
                             Ok((mut acc, sec)) => {
-                                if let Ok((bars, iso, label, _)) =
+                                if let Ok(q) =
                                     providers::fetch_quota(&http, ProviderKind::Codex, &sec).await
                                 {
-                                    acc.bars = bars;
-                                    acc.reset_time_iso = iso;
-                                    acc.reset_time_label = label;
+                                    acc.bars = q.bars;
+                                    acc.reset_time_iso = q.reset_time_iso;
+                                    acc.reset_time_label = q.reset_time_label;
+                                    if let Some(plan) = q.updated_plan {
+                                        acc.plan = plan;
+                                    }
                                 }
                                 if let Some(st) = app_handle.try_state::<AppState>() {
                                     let _ = persist_authorized_account(&st, &mut acc, sec);

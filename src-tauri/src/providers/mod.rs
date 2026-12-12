@@ -76,18 +76,71 @@ pub fn import_local(
     }
 }
 
+pub struct QuotaRefresh {
+    pub bars: Vec<QuotaBar>,
+    pub reset_time_iso: Option<String>,
+    pub reset_time_label: String,
+    pub updated_secret: Option<Value>,
+    pub updated_plan: Option<String>,
+}
+
 pub async fn fetch_quota(
     http: &reqwest::Client,
     provider: ProviderKind,
     secret: &Value,
-) -> Result<(Vec<QuotaBar>, Option<String>, String, Option<Value>)> {
+) -> Result<QuotaRefresh> {
     match provider {
         ProviderKind::Codex => codex::fetch_quota(http, secret).await,
-        ProviderKind::Antigravity => antigravity::fetch_quota(http, secret).await,
-        ProviderKind::Claude => claude::fetch_quota(http, secret).await,
-        ProviderKind::Cursor => cursor::fetch_quota(http, secret).await,
-        ProviderKind::Copilot => copilot::fetch_quota(http, secret).await,
-        ProviderKind::Muse => muse::fetch_quota(http, secret).await,
+        ProviderKind::Antigravity => {
+            let (bars, iso, label, sec) = antigravity::fetch_quota(http, secret).await?;
+            Ok(QuotaRefresh {
+                bars,
+                reset_time_iso: iso,
+                reset_time_label: label,
+                updated_secret: sec,
+                updated_plan: None,
+            })
+        }
+        ProviderKind::Claude => {
+            let (bars, iso, label, sec) = claude::fetch_quota(http, secret).await?;
+            Ok(QuotaRefresh {
+                bars,
+                reset_time_iso: iso,
+                reset_time_label: label,
+                updated_secret: sec,
+                updated_plan: None,
+            })
+        }
+        ProviderKind::Cursor => {
+            let (bars, iso, label, sec) = cursor::fetch_quota(http, secret).await?;
+            Ok(QuotaRefresh {
+                bars,
+                reset_time_iso: iso,
+                reset_time_label: label,
+                updated_secret: sec,
+                updated_plan: None,
+            })
+        }
+        ProviderKind::Copilot => {
+            let (bars, iso, label, sec) = copilot::fetch_quota(http, secret).await?;
+            Ok(QuotaRefresh {
+                bars,
+                reset_time_iso: iso,
+                reset_time_label: label,
+                updated_secret: sec,
+                updated_plan: None,
+            })
+        }
+        ProviderKind::Muse => {
+            let (bars, iso, label, sec) = muse::fetch_quota(http, secret).await?;
+            Ok(QuotaRefresh {
+                bars,
+                reset_time_iso: iso,
+                reset_time_label: label,
+                updated_secret: sec,
+                updated_plan: None,
+            })
+        }
     }
 }
 

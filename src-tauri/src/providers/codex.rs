@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::domain::{AccountRecord, BillingCycle, BillingInfo, CurrencyCode, ProviderKind, QuotaBar};
 use crate::error::{AppError, Result};
-use crate::providers::{SwitchBackup, decode_jwt_claims, format_reset_timestamp};
+use crate::providers::{QuotaRefresh, SwitchBackup, decode_jwt_claims, format_reset_timestamp};
 
 pub const CODEX_OAUTH_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 const WHAM_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
@@ -131,7 +131,7 @@ pub fn account_from_credential(credential: &Value, is_current: bool) -> Result<(
 pub async fn fetch_quota(
     http: &reqwest::Client,
     secret: &Value,
-) -> Result<(Vec<QuotaBar>, Option<String>, String, Option<Value>)> {
+) -> Result<QuotaRefresh> {
     let mut updated_secret: Option<Value> = None;
     let access_token = secret["tokens"]["access_token"]
         .as_str()
@@ -144,18 +144,22 @@ pub async fn fetch_quota(
 
     let resp = req.send().await?;
     if resp.status().as_u16() == 401 {
-        // Attempt token refresh if refresh_token is present
         if let Some(refresh_token) = secret["tokens"]["refresh_token"].as_str() {
             if let Ok(new_secret) = refresh_access_token(http, secret, refresh_token).await {
                 let new_access = new_secret["tokens"]["access_token"]
                     .as_str()
                     .ok_or_else(|| AppError::AuthExpired("codex".into()))?;
-                let retry = http.get(WHAM_USAGE_URL).bearer_auth(new_access).send().await?;
+                let mut retry_req = http.get(WHAM_USAGE_URL).bearer_auth(new_access);
+                if let Some(account_id) = new_secret["tokens"]["account_id"].as_str() {
+                    retry_req = retry_req.header("ChatGPT-Account-Id", account_id);
+                }
+                let retry = retry_req.send().await?;
                 if retry.status().is_success() {
                     let body: Value = retry.json().await?;
                     updated_secret = Some(new_secret);
-                    let (bars, iso, label) = parse_wham_usage(&body);
-                    return Ok((bars, iso, label, updated_secret));
+                    let mut parsed = parse_wham_usage(&body);
+                    parsed.updated_secret = updated_secret;
+                    return Ok(parsed);
                 }
             }
         }
@@ -170,8 +174,7 @@ pub async fn fetch_quota(
     }
 
     let body: Value = resp.json().await?;
-    let (bars, iso, label) = parse_wham_usage(&body);
-    Ok((bars, iso, label, updated_secret))
+    Ok(parse_wham_usage(&body))
 }
 
 async fn refresh_access_token(
@@ -181,11 +184,11 @@ async fn refresh_access_token(
 ) -> Result<Value> {
     let resp = http
         .post(OPENAI_TOKEN_URL)
-        .form(&[
-            ("grant_type", "refresh_token"),
-            ("client_id", CODEX_OAUTH_CLIENT_ID),
-            ("refresh_token", refresh_token),
-        ])
+        .json(&serde_json::json!({
+            "grant_type": "refresh_token",
+            "client_id": CODEX_OAUTH_CLIENT_ID,
+            "refresh_token": refresh_token
+        }))
         .send()
         .await?;
     if !resp.status().is_success() {
@@ -204,51 +207,85 @@ async fn refresh_access_token(
             obj.insert("id_token".into(), Value::String(it.into()));
         }
     }
+    merged["last_refresh"] = Value::String(chrono::Utc::now().to_rfc3339());
     Ok(merged)
 }
 
-pub fn parse_wham_usage(body: &Value) -> (Vec<QuotaBar>, Option<String>, String) {
-    let primary = &body["rate_limit"]["primary_window"];
-    let secondary = &body["rate_limit"]["secondary_window"];
+fn extract_reset_ts(win: &Value) -> Option<i64> {
+    win["reset_at"]
+        .as_i64()
+        .or_else(|| win["resets_at"].as_i64())
+        .or_else(|| {
+            win["resets_at"]
+                .as_str()
+                .or_else(|| win["reset_at"].as_str())
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                .map(|dt| dt.timestamp())
+        })
+}
+
+fn parse_window_bar(win: &Value, has_multiple: bool, default_key: &str) -> Option<QuotaBar> {
+    let used = win["used_percent"].as_f64().filter(|n| n.is_finite())?;
+    let remaining_pct = (100.0 - used).round().clamp(0.0, 100.0) as u8;
+    let label_key = match win["limit_window_seconds"].as_u64().map(|s| s / 60) {
+        Some(300) if has_multiple => "window5h".into(),
+        Some(10080) if has_multiple => "windowWeekly".into(),
+        Some(300) => "window5h".into(),
+        Some(10080) => "windowWeekly".into(),
+        _ if !has_multiple => "windowPrimary".into(),
+        _ => default_key.into(),
+    };
+    Some(QuotaBar {
+        label_key,
+        remaining_pct,
+    })
+}
+
+pub fn parse_wham_usage(body: &Value) -> QuotaRefresh {
+    let rate_limit = &body["rate_limit"];
+    let primary = &rate_limit["primary_window"];
+    let secondary = &rate_limit["secondary_window"];
+
+    let has_primary = primary["used_percent"].as_f64().is_some_and(f64::is_finite);
+    let has_secondary = secondary["used_percent"]
+        .as_f64()
+        .is_some_and(f64::is_finite);
+    let has_multiple = has_primary && has_secondary;
 
     let mut bars = Vec::new();
-    let has_secondary = secondary.is_object();
+    if let Some(bar) = parse_window_bar(primary, has_multiple, "window5h") {
+        bars.push(bar);
+    }
+    if let Some(bar) = parse_window_bar(secondary, has_multiple, "windowWeekly") {
+        bars.push(bar);
+    }
 
-    if primary.is_object() {
-        let used = primary["used_percent"].as_u64().unwrap_or(0).min(100) as u8;
-        let label_key = if !has_secondary {
-            "windowPrimary"
-        } else if let Some(secs) = primary["limit_window_seconds"].as_u64() {
-            if secs <= 21_600 {
-                "window5h"
-            } else if secs >= 500_000 {
-                "windowWeekly"
-            } else {
-                "windowPrimary"
+    // Include additional model-specific pools (e.g. Pro / Team extra limits) if present
+    if let Some(extras) = body["additional_rate_limits"].as_array() {
+        for bucket in extras {
+            let name = bucket["limit_name"]
+                .as_str()
+                .or_else(|| bucket["limit_id"].as_str())
+                .unwrap_or("Extra");
+            let sub_primary = &bucket["rate_limit"]["primary_window"];
+            if let Some(mut bar) = parse_window_bar(sub_primary, false, name) {
+                bar.label_key = name.to_owned();
+                bars.push(bar);
             }
-        } else {
-            "window5h"
-        };
-        bars.push(QuotaBar {
-            label_key: label_key.into(),
-            remaining_pct: 100u8.saturating_sub(used),
-        });
+        }
     }
 
-    if has_secondary {
-        let used = secondary["used_percent"].as_u64().unwrap_or(0).min(100) as u8;
-        bars.push(QuotaBar {
-            label_key: "windowWeekly".into(),
-            remaining_pct: 100u8.saturating_sub(used),
-        });
+    let reset_ts = extract_reset_ts(primary).or_else(|| extract_reset_ts(secondary));
+    let (reset_time_iso, reset_time_label) = format_reset_timestamp(reset_ts);
+    let updated_plan = body["plan_type"].as_str().map(capitalize_plan);
+
+    QuotaRefresh {
+        bars,
+        reset_time_iso,
+        reset_time_label,
+        updated_secret: None,
+        updated_plan,
     }
-
-    let reset_ts = primary["reset_at"]
-        .as_i64()
-        .or_else(|| secondary["reset_at"].as_i64());
-    let (iso, label) = format_reset_timestamp(reset_ts);
-
-    (bars, iso, label)
 }
 
 pub fn apply_switch(secret: &Value) -> Result<SwitchBackup> {
@@ -298,30 +335,47 @@ mod tests {
     #[test]
     fn parses_wham_usage_response() {
         let body = serde_json::json!({
+            "plan_type": "plus",
             "rate_limit": {
-                "primary_window": { "used_percent": 100, "reset_at": 1797050000 },
-                "secondary_window": { "used_percent": 64, "reset_at": 1797400000 }
+                "primary_window": { "used_percent": 100, "limit_window_seconds": 18000, "reset_at": 1797050000 },
+                "secondary_window": { "used_percent": 64, "limit_window_seconds": 604800, "reset_at": 1797400000 }
             }
         });
-        let (bars, iso, label) = parse_wham_usage(&body);
-        assert_eq!(bars.len(), 2);
-        assert_eq!(bars[0].remaining_pct, 0);
-        assert_eq!(bars[1].remaining_pct, 36);
-        assert!(iso.is_some());
-        assert!(!label.is_empty());
+        let res = parse_wham_usage(&body);
+        assert_eq!(res.updated_plan.as_deref(), Some("Plus"));
+        assert_eq!(res.bars.len(), 2);
+        assert_eq!(res.bars[0].label_key, "window5h");
+        assert_eq!(res.bars[0].remaining_pct, 0);
+        assert_eq!(res.bars[1].label_key, "windowWeekly");
+        assert_eq!(res.bars[1].remaining_pct, 36);
+        assert!(res.reset_time_iso.is_some());
+        assert!(!res.reset_time_label.is_empty());
     }
 
     #[test]
     fn parses_free_account_single_window_without_fabricating_weekly() {
         let body = serde_json::json!({
+            "plan_type": "free",
             "rate_limit": {
                 "primary_window": { "used_percent": 30, "reset_at": 1797050000 },
                 "secondary_window": null
             }
         });
-        let (bars, _, _) = parse_wham_usage(&body);
-        assert_eq!(bars.len(), 1);
-        assert_eq!(bars[0].label_key, "windowPrimary");
-        assert_eq!(bars[0].remaining_pct, 70);
+        let res = parse_wham_usage(&body);
+        assert_eq!(res.updated_plan.as_deref(), Some("Free"));
+        assert_eq!(res.bars.len(), 1);
+        assert_eq!(res.bars[0].label_key, "windowPrimary");
+        assert_eq!(res.bars[0].remaining_pct, 70);
+    }
+
+    #[test]
+    fn null_used_percent_is_skipped_not_fabricated() {
+        let body = serde_json::json!({
+            "rate_limit": {
+                "primary_window": { "used_percent": null }
+            }
+        });
+        let res = parse_wham_usage(&body);
+        assert!(res.bars.is_empty());
     }
 }
