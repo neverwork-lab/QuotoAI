@@ -36,7 +36,7 @@ const SECTIONS = [
       },
       {
         key: "2",
-        label: "Web Dev (:1420)",
+        label: "Web Dev (:9990)",
         desc: "仅启动 Vite 前端开发",
         cmd: "npm run dev",
       },
