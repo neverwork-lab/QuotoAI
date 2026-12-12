@@ -14,10 +14,14 @@ pub fn run() {
     let state = AppState::new().expect("Failed to initialize AI Accounts Manager state");
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::reveal_main_window(app);
+        }))
         .plugin(tauri_plugin_opener::init())
         .manage(state)
         .setup(|app| {
             tray::setup_tray(app.handle())?;
+            tray::reveal_main_window(app.handle());
             Ok(())
         })
         .on_window_event(tray::handle_window_event)

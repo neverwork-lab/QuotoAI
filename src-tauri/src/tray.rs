@@ -49,7 +49,7 @@ pub fn handle_window_event<R: Runtime>(window: &tauri::Window<R>, event: &Window
     }
 }
 
-fn reveal_main_window<R: Runtime>(app: &AppHandle<R>) {
+pub fn reveal_main_window<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
