@@ -109,9 +109,9 @@ pub async fn wait_for_loopback_code(
     }
 
     let html = if error.is_some() || code.is_none() {
-        "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><body style='font-family:sans-serif;background:#10141c;color:#f1f5f9;display:grid;place-items:center;height:100vh'><div><h2>Authorization Failed</h2><p>You can close this tab and retry in QuotoAI.</p></div></body></html>"
+        callback_response(false)
     } else {
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><body style='font-family:sans-serif;background:#10141c;color:#f1f5f9;display:grid;place-items:center;height:100vh'><div><h2>Authorization Successful</h2><p>You can close this tab and return to QuotoAI.</p></div></body></html>"
+        callback_response(true)
     };
     let _ = socket.write_all(html.as_bytes()).await;
     let _ = socket.shutdown().await;
@@ -138,4 +138,44 @@ mod tests {
         assert!(!verifier.contains('='));
         assert!(!challenge.contains('='));
     }
+}
+
+
+/// Bilingual (EN on top, 中文 below) callback page with a "Close" button.
+fn callback_response(success: bool) -> String {
+    let (status, icon, color, title_en, title_zh, desc_en, desc_zh) = if success {
+        (
+            "200 OK",
+            "&#10003;",
+            "#10b981",
+            "Authorization Successful",
+            "授权成功",
+            "You can close this tab and return to QuotoAI.",
+            "现在可以关闭此页面，返回 QuotoAI。",
+        )
+    } else {
+        (
+            "400 Bad Request",
+            "&#10005;",
+            "#ef4444",
+            "Authorization Failed",
+            "授权失败",
+            "Please close this tab and retry in QuotoAI.",
+            "请关闭此页面，回到 QuotoAI 重试。",
+        )
+    };
+    let body = format!(
+        "<!doctype html><html><head><meta charset='utf-8'><title>QuotoAI</title></head>\
+<body style=\"margin:0;font-family:'Segoe UI',system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;background:#10141c;color:#f1f5f9;display:grid;place-items:center;height:100vh\">\
+<div style='text-align:center;max-width:420px;padding:0 24px'>\
+<div style='width:56px;height:56px;border-radius:50%;margin:0 auto 18px;background:{color}22;color:{color};font-size:28px;line-height:56px'>{icon}</div>\
+<h2 style='margin:0 0 4px;font-size:22px'>{title_en}</h2>\
+<div style='color:#94a3b8;font-size:14px;margin-bottom:14px'>{title_zh}</div>\
+<p style='margin:0;font-size:14px'>{desc_en}</p>\
+<p style='margin:4px 0 22px;font-size:13px;color:#94a3b8'>{desc_zh}</p>\
+<button id='c' onclick=\"window.close();setTimeout(function(){{document.getElementById('h').style.display='block'}},300)\" style='cursor:pointer;border:0;border-radius:8px;padding:9px 22px;font-size:14px;font-weight:600;background:#f1f5f9;color:#10141c'>Close Page · 关闭页面</button>\
+<p id='h' style='display:none;margin-top:14px;font-size:12px;color:#94a3b8'>Your browser blocked auto-close — press Ctrl+W.<br>浏览器限制自动关闭，请按 Ctrl+W 手动关闭。</p>\
+</div></body></html>"
+    );
+    format!("HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n{body}")
 }
