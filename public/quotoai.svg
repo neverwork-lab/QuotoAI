@@ -1,55 +1,81 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
     <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#141923"/>
-      <stop offset="100%" stop-color="#0B0E14"/>
+      <stop offset="0%" stop-color="#1A2130"/>
+      <stop offset="100%" stop-color="#0D1119"/>
     </linearGradient>
-    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#34D399"/>
-      <stop offset="52%" stop-color="#38BDF8"/>
-      <stop offset="100%" stop-color="#8B5CF6"/>
+    <linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3B475E"/>
+      <stop offset="100%" stop-color="#1E2534"/>
     </linearGradient>
-    <linearGradient id="tailGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+    <linearGradient id="greenArc" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="100%" stop-color="#34D399"/>
+    </linearGradient>
+    <linearGradient id="blueArc" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#38BDF8"/>
-      <stop offset="100%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#0284C7"/>
     </linearGradient>
-    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+    <linearGradient id="orangeArc" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FB923C"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+    <linearGradient id="redTail" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FB7185"/>
+      <stop offset="100%" stop-color="#EF4444"/>
+    </linearGradient>
+    <filter id="softGlow" filterUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
       <feGaussianBlur stdDeviation="8" result="blur"/>
-      <feComposite in="SourceGraphic" in2="blur" operator="over"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
     </filter>
   </defs>
 
-  <!-- Rounded dark squircle base -->
-  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#bgGrad)" stroke="#232C3B" stroke-width="10"/>
+  <!-- Squircle app container (transparent outer corners) -->
+  <rect x="20" y="20" width="472" height="472" rx="116" fill="url(#bgGrad)" stroke="url(#borderGrad)" stroke-width="8"/>
 
-  <!-- Subtle background quota track -->
-  <circle cx="248" cy="244" r="126" fill="none" stroke="#1E2634" stroke-width="34"/>
-
-  <!-- Glowing Q quota arc (~78% remaining) -->
-  <circle
-    cx="248"
-    cy="244"
-    r="126"
+  <!-- Ring center (250, 246), radius 124, stroke 38 -->
+  <!-- 1. Top-Left Emerald Green Arc (156° to 256°) -->
+  <path
+    d="M 136.7 296.4 A 124 124 0 0 1 220.0 125.7"
     fill="none"
-    stroke="url(#ringGrad)"
-    stroke-width="34"
+    stroke="url(#greenArc)"
+    stroke-width="38"
     stroke-linecap="round"
-    stroke-dasharray="612 792"
-    transform="rotate(-125 248 244)"
-    filter="url(#glow)"
+    filter="url(#softGlow)"
   />
 
-  <!-- Inner center pulse dot -->
-  <circle cx="248" cy="244" r="24" fill="#10B981" opacity="0.22"/>
-  <circle cx="248" cy="244" r="11" fill="#34D399"/>
-
-  <!-- Q tail styled as a sleek switch/forward arrow -->
+  <!-- 2. Top-Right Sky Blue Arc (284° to 20°) -->
   <path
-    d="M318 314 L388 384 M388 384 L388 334 M388 384 L338 384"
+    d="M 280.0 125.7 A 124 124 0 0 1 366.5 288.4"
     fill="none"
-    stroke="url(#tailGrad)"
-    stroke-width="32"
+    stroke="url(#blueArc)"
+    stroke-width="38"
     stroke-linecap="round"
-    stroke-linejoin="round"
+    filter="url(#softGlow)"
+  />
+
+  <!-- 3. Bottom Amber Orange Arc (70° to 132°) -->
+  <path
+    d="M 292.4 362.5 A 124 124 0 0 1 167.0 338.1"
+    fill="none"
+    stroke="url(#orangeArc)"
+    stroke-width="38"
+    stroke-linecap="round"
+    filter="url(#softGlow)"
+  />
+
+  <!-- 4. Bottom-Right Coral Red Q Tail (clean rounded pill, NO arrow) -->
+  <line
+    x1="306"
+    y1="302"
+    x2="384"
+    y2="380"
+    stroke="url(#redTail)"
+    stroke-width="40"
+    stroke-linecap="round"
+    filter="url(#softGlow)"
   />
 </svg>
