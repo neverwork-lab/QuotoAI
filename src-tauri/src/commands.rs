@@ -105,12 +105,35 @@ pub async fn scan_local_accounts(state: State<'_, AppState>) -> Result<Vec<Accou
 
 #[tauri::command]
 pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<AccountRecord>> {
+    // 1. Sync any externally switched or newly signed-in local client sessions first
+    let mut live_discovered = Vec::new();
+    for provider in ALL_PROVIDERS {
+        if let Ok((acc, secret)) = providers::import_local(provider) {
+            live_discovered.push((acc, secret));
+        }
+    }
+
     let accounts_and_secrets = {
         let vault = state
             .vault
             .lock()
             .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
-        let accounts = vault.load_accounts()?;
+        let mut accounts = vault.load_accounts()?;
+
+        for (live_acc, live_secret) in live_discovered {
+            if let Some(existing) = accounts.iter().find(|a| {
+                a.id == live_acc.id
+                    || (a.provider == live_acc.provider
+                        && !live_acc.email.is_empty()
+                        && a.email.eq_ignore_ascii_case(&live_acc.email))
+            }) {
+                // Keep vault token fresh if the official client refreshed or re-logged it
+                let _ = vault.set_secret(&existing.id, live_secret);
+            } else if vault.set_secret(&live_acc.id, live_secret).is_ok() {
+                accounts.push(live_acc);
+            }
+        }
+
         let mut pairs = Vec::with_capacity(accounts.len());
         for acc in accounts {
             let secret = vault.get_secret(&acc.id)?;

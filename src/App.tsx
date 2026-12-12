@@ -221,9 +221,7 @@ export function App() {
         return;
       }
       startPolling();
-      if (accountsCountRef.current > 0) {
-        void runQuotaRefresh({ silent: true, force: false });
-      }
+      void runQuotaRefresh({ silent: true, force: false });
     };
 
     if (!document.hidden) {
