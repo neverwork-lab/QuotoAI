@@ -58,7 +58,7 @@ pub fn load_accounts(state: State<'_, AppState>) -> Result<Vec<AccountRecord>> {
     }
 
     let mut accounts = vault.load_accounts()?;
-    if sync_live_current_flags(&mut accounts) {
+    if sync_live_current_flags(&vault, &mut accounts) {
         let _ = vault.save_accounts(&accounts);
     }
     Ok(accounts)
@@ -68,7 +68,11 @@ pub fn load_accounts(state: State<'_, AppState>) -> Result<Vec<AccountRecord>> {
 pub async fn scan_local_accounts(state: State<'_, AppState>) -> Result<Vec<AccountRecord>> {
     let mut newly_found = Vec::new();
     for provider in ALL_PROVIDERS {
-        if let Ok((mut acc, secret)) = providers::import_local(provider) {
+        if let Ok((mut acc, mut secret)) = providers::import_local(provider) {
+            if provider == ProviderKind::Antigravity {
+                providers::antigravity::resolve_userinfo(&state.http, &mut acc, &mut secret)
+                    .await;
+            }
             if let Ok(q) = providers::fetch_quota(&state.http, provider, &secret).await {
                 acc.bars = q.bars;
                 acc.reset_time_iso = q.reset_time_iso;
@@ -98,7 +102,7 @@ pub async fn scan_local_accounts(state: State<'_, AppState>) -> Result<Vec<Accou
             accounts.push(acc);
         }
     }
-    sync_live_current_flags(&mut accounts);
+    sync_live_current_flags(&vault, &mut accounts);
     vault.save_accounts(&accounts)?;
     Ok(accounts)
 }
@@ -108,7 +112,11 @@ pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<Accoun
     // 1. Sync any externally switched or newly signed-in local client sessions first
     let mut live_discovered = Vec::new();
     for provider in ALL_PROVIDERS {
-        if let Ok((acc, secret)) = providers::import_local(provider) {
+        if let Ok((mut acc, mut secret)) = providers::import_local(provider) {
+            if provider == ProviderKind::Antigravity {
+                providers::antigravity::resolve_userinfo(&state.http, &mut acc, &mut secret)
+                    .await;
+            }
             live_discovered.push((acc, secret));
         }
     }
@@ -126,20 +134,10 @@ pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<Accoun
                     || (a.provider == live_acc.provider
                         && !live_acc.email.is_empty()
                         && a.email.eq_ignore_ascii_case(&live_acc.email))
-                    // Heal legacy placeholder identities created before email resolution worked
-                    || (a.provider == live_acc.provider
-                        && a.email == "antigravity@gmail.com"
-                        && live_acc.email != "antigravity@gmail.com")
             });
             if let Some(pos) = found {
                 // Keep vault token fresh if the official client refreshed or re-logged it
                 let _ = vault.set_secret(&accounts[pos].id, live_secret);
-                if accounts[pos].email == "antigravity@gmail.com"
-                    && live_acc.email != "antigravity@gmail.com"
-                {
-                    accounts[pos].email = live_acc.email.clone();
-                    accounts[pos].name = live_acc.name.clone();
-                }
             } else if vault.set_secret(&live_acc.id, live_secret).is_ok() {
                 accounts.push(live_acc);
             }
@@ -155,14 +153,23 @@ pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<Accoun
 
     let mut updated_accounts = Vec::with_capacity(accounts_and_secrets.len());
     let mut updated_secrets = Vec::new();
+    let mut replaced_ids = Vec::new();
 
     for (mut acc, secret_opt) in accounts_and_secrets {
-        let Some(secret) = secret_opt else {
+        let Some(mut secret) = secret_opt else {
             acc.stale = true;
             acc.last_error = Some("Missing stored credential".into());
             updated_accounts.push(acc);
             continue;
         };
+
+        if acc.provider == ProviderKind::Antigravity && acc.email == "antigravity@gmail.com" {
+            let old_id = acc.id.clone();
+            providers::antigravity::resolve_userinfo(&state.http, &mut acc, &mut secret).await;
+            if acc.id != old_id {
+                replaced_ids.push((old_id, acc.id.clone(), secret.clone()));
+            }
+        }
 
         match fetch_quota_with_retry(&state.http, acc.provider, &secret).await {
             Ok(q) => {
@@ -186,15 +193,18 @@ pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<Accoun
         updated_accounts.push(acc);
     }
 
-    sync_live_current_flags(&mut updated_accounts);
-
     let vault = state
         .vault
         .lock()
         .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
+    for (old_id, new_id, sec) in replaced_ids {
+        let _ = vault.set_secret(&new_id, sec);
+        let _ = vault.delete_secret(&old_id);
+    }
     for (id, sec) in updated_secrets {
         let _ = vault.set_secret(&id, sec);
     }
+    sync_live_current_flags(&vault, &mut updated_accounts);
     vault.save_accounts(&updated_accounts)?;
     Ok(updated_accounts)
 }
@@ -204,7 +214,10 @@ pub async fn import_local_account(
     provider: ProviderKind,
     state: State<'_, AppState>,
 ) -> Result<AccountRecord> {
-    let (mut account, secret) = providers::import_local(provider)?;
+    let (mut account, mut secret) = providers::import_local(provider)?;
+    if provider == ProviderKind::Antigravity {
+        providers::antigravity::resolve_userinfo(&state.http, &mut account, &mut secret).await;
+    }
 
     // Best-effort immediate quota fetch
     if let Ok(q) = providers::fetch_quota(&state.http, provider, &secret).await {
@@ -540,7 +553,7 @@ fn persist_authorized_account(
     } else {
         accounts.push(account.clone());
     }
-    sync_live_current_flags(&mut accounts);
+    sync_live_current_flags(&vault, &mut accounts);
     if let Some(updated) = accounts.iter().find(|a| a.id == account.id) {
         account.is_current = updated.is_current;
     }
@@ -550,7 +563,7 @@ fn persist_authorized_account(
 }
 
 /// Synchronizes each account's `is_current` badge against the actual live local client credentials.
-fn sync_live_current_flags(accounts: &mut [AccountRecord]) -> bool {
+fn sync_live_current_flags(vault: &Vault, accounts: &mut [AccountRecord]) -> bool {
     let mut changed = false;
     for provider in [
         ProviderKind::Codex,
@@ -565,11 +578,27 @@ fn sync_live_current_flags(accounts: &mut [AccountRecord]) -> bool {
             continue;
         }
         let live = providers::detect_live_identity(provider);
+        let live_ag_refresh = if provider == ProviderKind::Antigravity {
+            providers::antigravity::live_refresh_token()
+        } else {
+            None
+        };
         for acc in accounts.iter_mut().filter(|a| a.provider == provider) {
             let should_be_current = match &live {
                 Some(l) => {
-                    acc.id == l.id
-                        || (!l.email.is_empty() && acc.email.eq_ignore_ascii_case(&l.email))
+                    let id_or_email = acc.id == l.id
+                        || (!l.email.is_empty()
+                            && l.email != "antigravity@gmail.com"
+                            && acc.email.eq_ignore_ascii_case(&l.email));
+                    let token_match = live_ag_refresh.as_deref().is_some_and(|rt| {
+                        vault
+                            .get_secret(&acc.id)
+                            .ok()
+                            .flatten()
+                            .and_then(|s| s["token"]["refresh_token"].as_str().map(|v| v == rt))
+                            .unwrap_or(false)
+                    });
+                    id_or_email || token_match
                 }
                 None => false,
             };

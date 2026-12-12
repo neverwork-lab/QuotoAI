@@ -173,6 +173,60 @@ pub fn account_from_bundle(bundle: &Value, is_current: bool) -> Result<(AccountR
     Ok((account, bundle.clone()))
 }
 
+/// Resolves the real Google account email & display name via `/oauth2/v3/userinfo` when the
+/// keyring bundle omits `id_token` and `id_token_email` (e.g. newer Antigravity builds).
+pub async fn resolve_userinfo(
+    http: &reqwest::Client,
+    acc: &mut AccountRecord,
+    secret: &mut Value,
+) {
+    if acc.email != "antigravity@gmail.com" && acc.name != "antigravity" {
+        return;
+    }
+    let Some(access_token) = secret["token"]["access_token"].as_str() else {
+        return;
+    };
+    let Ok(resp) = http
+        .get("https://www.googleapis.com/oauth2/v3/userinfo")
+        .bearer_auth(access_token)
+        .send()
+        .await
+    else {
+        return;
+    };
+    if !resp.status().is_success() {
+        return;
+    }
+    let Ok(info) = resp.json::<Value>().await else {
+        return;
+    };
+    if let Some(email) = info["email"].as_str().filter(|e| e.contains('@')) {
+        acc.email = email.to_owned();
+        acc.name = email.split('@').next().unwrap_or("Antigravity").to_owned();
+        acc.id = format!(
+            "antigravity-{}",
+            email
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .take(16)
+                .collect::<String>()
+        );
+        if let Some(obj) = secret.as_object_mut() {
+            obj.insert("id_token_email".into(), Value::String(email.to_owned()));
+        }
+    }
+}
+
+/// Returns the live Antigravity refresh_token from OS keyring / fallback file for offline matching.
+pub fn live_refresh_token() -> Option<String> {
+    let raw = read_live_raw().ok()?;
+    let bundle = decode_keyring_value(&raw).ok()?;
+    bundle["token"]["refresh_token"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
 pub async fn fetch_quota(
     http: &reqwest::Client,
     secret: &Value,
@@ -232,13 +286,12 @@ async fn fetch_plan(http: &reqwest::Client, access_token: &str) -> Option<String
         .filter(|v| !v.is_null())
         .or_else(|| body.get("currentTier").filter(|v| !v.is_null()))?;
     let id = tier["id"].as_str().unwrap_or("").to_ascii_lowercase();
-    let name = tier["name"].as_str().unwrap_or("").trim();
     if id.contains("ultra") {
-        Some(if name.is_empty() { "AI Ultra".into() } else { name.to_owned() })
+        Some("AI Ultra".into())
     } else if id.contains("plus") {
-        Some(if name.is_empty() { "AI Plus".into() } else { name.to_owned() })
+        Some("AI Plus".into())
     } else if id.contains("pro") {
-        Some(if name.is_empty() { "AI Pro".into() } else { name.to_owned() })
+        Some("AI Pro".into())
     } else {
         Some("Free".into())
     }
