@@ -21,26 +21,26 @@ const SECTIONS = [
   {
     key: "dev",
     icon: "🚀",
-    title: "开发",
-    hint: "Develop · Hot Reload",
+    title: "Develop",
+    hint: "开发 · 热更新",
     color: "32",
     items: [
       {
         key: "1",
-        label: "Tauri 桌面开发",
-        desc: "Tauri Dev (tauri dev)",
+        label: "Tauri Desktop Dev",
+        desc: "Tauri 桌面热更新开发",
         cmd: "npm run tauri dev",
       },
       {
         key: "2",
-        label: "Web 前端开发",
-        desc: "Web Dev (Vite :1420)",
+        label: "Web Dev (:1420)",
+        desc: "仅启动 Vite 前端开发",
         cmd: "npm run dev",
       },
       {
         key: "3",
-        label: "Web 构建预览",
-        desc: "Web Preview (dist/)",
+        label: "Web Preview",
+        desc: "本地预览 dist/ 构建产物",
         cmd: "npm run preview",
       },
     ],
@@ -48,26 +48,26 @@ const SECTIONS = [
   {
     key: "build",
     icon: "🔨",
-    title: "构建",
-    hint: "Build · Artifacts",
+    title: "Build",
+    hint: "构建 · 打包产物",
     color: "33",
     items: [
       {
         key: "4",
-        label: "Tauri 完整打包",
-        desc: "Tauri Bundle (exe/dmg/deb)",
+        label: "Tauri Bundle",
+        desc: "完整打包 exe / dmg / deb",
         cmd: "npm run tauri build",
       },
       {
         key: "5",
         label: "Rust Release",
-        desc: "Release Binary (--release)",
+        desc: "编译优化版可执行文件",
         cmd: "cargo build --manifest-path src-tauri/Cargo.toml --release",
       },
       {
         key: "6",
-        label: "前端生产构建",
-        desc: "Frontend Build (tsc + vite)",
+        label: "Frontend Build",
+        desc: "TS 检查与 Vite 生产构建",
         cmd: "npm run build",
       },
     ],
@@ -75,32 +75,32 @@ const SECTIONS = [
   {
     key: "tools",
     icon: "🧰",
-    title: "测试与工具",
-    hint: "Tools · QA & Git",
+    title: "Test & Tools",
+    hint: "测试与工具",
     color: "35",
     items: [
       {
         key: "t",
-        label: "Rust 单元测试",
-        desc: "Cargo Test (unit tests)",
+        label: "Rust Unit Tests",
+        desc: "运行 cargo test 单元测试",
         cmd: "cargo test --manifest-path src-tauri/Cargo.toml",
       },
       {
         key: "c",
-        label: "Cargo 快速检查",
-        desc: "Cargo Check (compile check)",
+        label: "Cargo Check",
+        desc: "Rust 快速编译检查",
         cmd: "cargo check --manifest-path src-tauri/Cargo.toml",
       },
       {
         key: "i",
-        label: "安装前端依赖",
-        desc: "Install Deps (npm install)",
+        label: "Install Deps",
+        desc: "安装 npm 前端依赖",
         cmd: "npm install",
       },
       {
         key: "g",
-        label: "Git 仓库状态",
-        desc: "Git Status (git status -sb)",
+        label: "Git Status",
+        desc: "查看当前分支与改动",
         cmd: "git status -sb",
       },
     ],
@@ -202,7 +202,7 @@ function renderMenu(statusLine = "") {
 
   output.write("\n");
   output.write(
-    `  ${bold(color("AI Accounts Manager", "36"))}  ${dim("— 开发控制台 · Dev Console (npm run c)")}\n`,
+    `  ${bold(color("AI Accounts Manager", "36"))}  ${dim("— Dev Console · 开发控制台 (npm run c)")}\n`,
   );
   output.write(`  ${dim("─".repeat(Math.min(cols - 4, 92)))}\n\n`);
 
@@ -215,8 +215,8 @@ function renderMenu(statusLine = "") {
   }
 
   output.write(`\n  ${dim("─".repeat(Math.min(cols - 4, 92)))}\n`);
-  output.write(`  ${dim("输入编号在新窗口执行 (q / Ctrl+C 退出)")}\n`);
   output.write(`  ${dim("Enter key to launch in new window (q / Ctrl+C to quit)")}\n`);
+  output.write(`  ${dim("输入编号在新窗口执行命令 (q / Ctrl+C 退出)")}\n`);
   if (statusLine) {
     output.write(`  ${statusLine}\n`);
   }
@@ -302,7 +302,7 @@ async function main() {
     while (true) {
       renderMenu(statusLine);
       statusLine = "";
-      const answer = (await rl.question(color("  选择 / Select > ", "1;36")))
+      const answer = (await rl.question(color("  Select / 选择 > ", "1;36")))
         .trim()
         .toLowerCase();
       if (!answer || answer === "q" || answer === "exit") {
@@ -310,11 +310,11 @@ async function main() {
       }
       const item = allItems().find((it) => it.key === answer);
       if (!item) {
-        statusLine = color(`无效选项 / Invalid: ${answer}`, "31");
+        statusLine = color(`Invalid / 无效选项: ${answer}`, "31");
         continue;
       }
       launchInNewWindow(`AI Accounts Manager - ${item.label}`, item.cmd);
-      statusLine = color(`✔ 已在新窗口启动 / Launched: ${item.label}`, "32");
+      statusLine = color(`✔ Launched / 已在新窗口启动: ${item.label}`, "32");
     }
   } finally {
     rl.close();
