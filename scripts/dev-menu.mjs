@@ -21,26 +21,26 @@ const SECTIONS = [
   {
     key: "dev",
     icon: "🚀",
-    title: "开发 / Develop",
-    hint: "热更新 / Hot Reload",
+    title: "开发",
+    hint: "Develop · Hot Reload",
     color: "32",
     items: [
       {
         key: "1",
-        label: "Tauri 桌面开发 / Tauri Dev",
-        desc: "Vite + Tauri 全栈热更新 / Fullstack",
+        label: "Tauri 桌面开发",
+        desc: "Tauri Dev (tauri dev)",
         cmd: "npm run tauri dev",
       },
       {
         key: "2",
-        label: "Web 前端开发 / Web Dev",
-        desc: "仅启动 Vite (:1420) / Vite only",
+        label: "Web 前端开发",
+        desc: "Web Dev (Vite :1420)",
         cmd: "npm run dev",
       },
       {
         key: "3",
-        label: "Web 构建预览 / Web Preview",
-        desc: "本地预览 dist/ / Preview dist",
+        label: "Web 构建预览",
+        desc: "Web Preview (dist/)",
         cmd: "npm run preview",
       },
     ],
@@ -48,26 +48,26 @@ const SECTIONS = [
   {
     key: "build",
     icon: "🔨",
-    title: "构建 / Build",
-    hint: "打包产物 / Artifacts",
+    title: "构建",
+    hint: "Build · Artifacts",
     color: "33",
     items: [
       {
         key: "4",
-        label: "Tauri 完整打包 / Bundle",
-        desc: "生成 exe / dmg / deb 安装包",
+        label: "Tauri 完整打包",
+        desc: "Tauri Bundle (exe/dmg/deb)",
         cmd: "npm run tauri build",
       },
       {
         key: "5",
-        label: "Rust Release / 编译二进制",
-        desc: "cargo build --release",
+        label: "Rust Release",
+        desc: "Release Binary (--release)",
         cmd: "cargo build --manifest-path src-tauri/Cargo.toml --release",
       },
       {
         key: "6",
-        label: "前端构建 / Frontend Build",
-        desc: "tsc + vite build",
+        label: "前端生产构建",
+        desc: "Frontend Build (tsc + vite)",
         cmd: "npm run build",
       },
     ],
@@ -75,32 +75,32 @@ const SECTIONS = [
   {
     key: "tools",
     icon: "🧰",
-    title: "测试与工具 / Tools",
-    hint: "质检维护 / QA & Maintenance",
+    title: "测试与工具",
+    hint: "Tools · QA & Git",
     color: "35",
     items: [
       {
         key: "t",
-        label: "Rust 单元测试 / Cargo Test",
-        desc: "cargo test 自动化用例 / Run tests",
+        label: "Rust 单元测试",
+        desc: "Cargo Test (unit tests)",
         cmd: "cargo test --manifest-path src-tauri/Cargo.toml",
       },
       {
         key: "c",
-        label: "Cargo 检查 / Cargo Check",
-        desc: "快速编译检查 / Type & borrow check",
+        label: "Cargo 快速检查",
+        desc: "Cargo Check (compile check)",
         cmd: "cargo check --manifest-path src-tauri/Cargo.toml",
       },
       {
         key: "i",
-        label: "安装依赖 / Install Deps",
-        desc: "运行 npm install",
+        label: "安装前端依赖",
+        desc: "Install Deps (npm install)",
         cmd: "npm install",
       },
       {
         key: "g",
-        label: "Git 状态 / Git Status",
-        desc: "查看分支与改动 / Branch & diff",
+        label: "Git 仓库状态",
+        desc: "Git Status (git status -sb)",
         cmd: "git status -sb",
       },
     ],
@@ -202,9 +202,9 @@ function renderMenu(statusLine = "") {
 
   output.write("\n");
   output.write(
-    `  ${bold(color("AI Accounts Manager", "36"))}  ${dim("— 开发控制台 / Dev Console (npm run c / yarn c)")}\n`,
+    `  ${bold(color("AI Accounts Manager", "36"))}  ${dim("— 开发控制台 · Dev Console (npm run c)")}\n`,
   );
-  output.write(`  ${dim("─".repeat(Math.min(cols - 4, 100)))}\n\n`);
+  output.write(`  ${dim("─".repeat(Math.min(cols - 4, 92)))}\n\n`);
 
   const columns = SECTIONS.map((s) => buildColumnLines(s, colWidth));
   const maxRows = Math.max(...columns.map((c) => c.length));
@@ -214,8 +214,9 @@ function renderMenu(statusLine = "") {
     output.write(`  ${row}\n`);
   }
 
-  output.write(`\n  ${dim("─".repeat(Math.min(cols - 4, 100)))}\n`);
-  output.write(`  ${dim("输入编号在新窗口执行 / Enter key to run in new window (q / Ctrl+C 退出)")}\n`);
+  output.write(`\n  ${dim("─".repeat(Math.min(cols - 4, 92)))}\n`);
+  output.write(`  ${dim("输入编号在新窗口执行 (q / Ctrl+C 退出)")}\n`);
+  output.write(`  ${dim("Enter key to launch in new window (q / Ctrl+C to quit)")}\n`);
   if (statusLine) {
     output.write(`  ${statusLine}\n`);
   }
