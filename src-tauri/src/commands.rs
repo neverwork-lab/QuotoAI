@@ -121,14 +121,25 @@ pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<Accoun
         let mut accounts = vault.load_accounts()?;
 
         for (live_acc, live_secret) in live_discovered {
-            if let Some(existing) = accounts.iter().find(|a| {
+            let found = accounts.iter().position(|a| {
                 a.id == live_acc.id
                     || (a.provider == live_acc.provider
                         && !live_acc.email.is_empty()
                         && a.email.eq_ignore_ascii_case(&live_acc.email))
-            }) {
+                    // Heal legacy placeholder identities created before email resolution worked
+                    || (a.provider == live_acc.provider
+                        && a.email == "antigravity@gmail.com"
+                        && live_acc.email != "antigravity@gmail.com")
+            });
+            if let Some(pos) = found {
                 // Keep vault token fresh if the official client refreshed or re-logged it
-                let _ = vault.set_secret(&existing.id, live_secret);
+                let _ = vault.set_secret(&accounts[pos].id, live_secret);
+                if accounts[pos].email == "antigravity@gmail.com"
+                    && live_acc.email != "antigravity@gmail.com"
+                {
+                    accounts[pos].email = live_acc.email.clone();
+                    accounts[pos].name = live_acc.name.clone();
+                }
             } else if vault.set_secret(&live_acc.id, live_secret).is_ok() {
                 accounts.push(live_acc);
             }

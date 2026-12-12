@@ -16,7 +16,32 @@ const CLOUDCODE_QUOTA_URL: &str =
     "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary";
 const CLOUDCODE_PLAN_URL: &str =
     "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist";
-const CLOUDCODE_UA: &str = "QuotoAI/0.1.0 (antigravity/hub/1.0.0)";
+/// Fallback when the installed Antigravity version cannot be read.
+/// The Cloud Code backend silently drops the Gemini quota group for stale client versions,
+/// so the User-Agent must carry the real installed version (same approach as OrbitSwitch, MIT).
+const FALLBACK_HUB_VERSION: &str = "44.9.1";
+
+fn installed_version() -> Option<String> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(local) = dirs::data_local_dir() {
+        candidates.push(local.join("Programs").join("antigravity").join("version"));
+    }
+    candidates.push(PathBuf::from("/Applications/Antigravity.app/Contents/Resources/version"));
+    candidates.push(PathBuf::from("/opt/Antigravity/version"));
+    candidates.push(PathBuf::from("/usr/share/antigravity/version"));
+    candidates
+        .into_iter()
+        .filter_map(|p| fs::read_to_string(p).ok())
+        .map(|s| s.trim().to_owned())
+        .find(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit() || c == '.'))
+}
+
+fn cloudcode_ua() -> String {
+    format!(
+        "QuotoAI/0.1.0 (antigravity/hub/{})",
+        installed_version().unwrap_or_else(|| FALLBACK_HUB_VERSION.into())
+    )
+}
 
 fn keyring_entry() -> Result<keyring::Entry> {
     #[cfg(target_os = "windows")]
@@ -92,7 +117,11 @@ pub fn import_local() -> Result<(AccountRecord, Value)> {
 }
 
 pub fn account_from_bundle(bundle: &Value, is_current: bool) -> Result<(AccountRecord, Value)> {
-    let mut email = "antigravity@gmail.com".to_owned();
+    let mut email = bundle["id_token_email"]
+        .as_str()
+        .filter(|e| e.contains('@'))
+        .unwrap_or("antigravity@gmail.com")
+        .to_owned();
     if let Some(id_token) = bundle["id_token"].as_str() {
         if let Ok(claims) = decode_jwt_claims(id_token) {
             if let Some(e) = claims["email"].as_str() {
@@ -154,7 +183,7 @@ pub async fn fetch_quota(
 
     let resp = http
         .post(CLOUDCODE_QUOTA_URL)
-        .header("User-Agent", CLOUDCODE_UA)
+        .header("User-Agent", cloudcode_ua())
         .bearer_auth(access_token)
         .json(&serde_json::json!({}))
         .send()
@@ -188,7 +217,7 @@ pub async fn fetch_quota(
 async fn fetch_plan(http: &reqwest::Client, access_token: &str) -> Option<String> {
     let resp = http
         .post(CLOUDCODE_PLAN_URL)
-        .header("User-Agent", CLOUDCODE_UA)
+        .header("User-Agent", cloudcode_ua())
         .bearer_auth(access_token)
         .json(&serde_json::json!({ "metadata": { "ideType": "ANTIGRAVITY" } }))
         .send()
@@ -223,37 +252,33 @@ pub fn parse_cloudcode_quota(body: &Value) -> (Vec<QuotaBar>, Option<String>, St
     for g in &groups {
         let raw_name = g["displayName"].as_str().unwrap_or("").trim();
         let lower = raw_name.to_ascii_lowercase();
-        let label_key = if lower == "gemini models" {
-            "Gemini".to_owned()
+        let (key5h, key_weekly) = if lower == "gemini models" {
+            ("agGemini5h".to_owned(), "agGeminiWeekly".to_owned())
         } else if lower == "claude and gpt models" {
-            "Claude / GPT".to_owned()
-        } else if lower.contains("pro") {
-            "geminiPro".to_owned()
-        } else if lower.contains("flash") {
-            "geminiFlash".to_owned()
-        } else if !raw_name.is_empty() {
-            raw_name.to_owned()
+            ("agClaude5h".to_owned(), "agClaudeWeekly".to_owned())
         } else {
-            "windowPrimary".to_owned()
+            (format!("{raw_name} 5h"), format!("{raw_name} weekly"))
         };
 
-        if let Some(buckets) = g["buckets"].as_array() {
-            // Prefer 5h window first, otherwise first bucket
-            let chosen = buckets
+        let Some(buckets) = g["buckets"].as_array() else {
+            continue;
+        };
+        // 5-hour window first, then weekly; unknown windows are skipped.
+        for (window, key) in [("5h", key5h), ("weekly", key_weekly)] {
+            if let Some(bucket) = buckets
                 .iter()
-                .find(|b| b["window"].as_str() == Some("5h"))
-                .or_else(|| buckets.first());
-            if let Some(bucket) = chosen {
+                .find(|b| b["window"].as_str() == Some(window))
+            {
+                // proto3 JSON omits zero values, so a missing fraction means exhausted.
                 let frac = bucket["remainingFraction"]
                     .as_f64()
                     .unwrap_or(0.0)
                     .clamp(0.0, 1.0);
-                let pct = (frac * 100.0).round() as u8;
                 bars.push(QuotaBar {
-                    label_key,
-                    remaining_pct: pct,
+                    label_key: key,
+                    remaining_pct: (frac * 100.0).round() as u8,
                 });
-                if reset_iso.is_none() {
+                if window == "5h" && reset_iso.is_none() {
                     reset_iso = bucket["resetTime"].as_str().map(ToOwned::to_owned);
                 }
             }
@@ -331,18 +356,30 @@ mod tests {
         let quota_json = serde_json::json!({
             "groups": [
                 {
-                    "displayName": "Gemini Pro",
-                    "buckets": [{ "window": "5h", "remainingFraction": 0.0, "resetTime": "2026-12-12T05:00:00Z" }]
+                    "displayName": "Gemini Models",
+                    "buckets": [
+                        { "window": "weekly", "remainingFraction": 0.00827215, "resetTime": "2026-12-15T05:00:00Z" },
+                        { "window": "5h", "remainingFraction": 0.55549395, "resetTime": "2026-12-12T05:00:00Z" }
+                    ]
                 },
                 {
-                    "displayName": "Gemini Flash",
-                    "buckets": [{ "window": "5h", "remainingFraction": 0.45, "resetTime": "2026-12-12T05:00:00Z" }]
+                    "displayName": "Claude and GPT models",
+                    "buckets": [
+                        { "window": "weekly", "remainingFraction": 0.5 },
+                        { "window": "5h" }
+                    ]
                 }
             ]
         });
         let (bars, iso, _) = parse_cloudcode_quota(&quota_json);
-        assert_eq!(bars[0].remaining_pct, 0);
-        assert_eq!(bars[1].remaining_pct, 45);
+        assert_eq!(bars.len(), 4);
+        assert_eq!(bars[0].label_key, "agGemini5h");
+        assert_eq!(bars[0].remaining_pct, 56);
+        assert_eq!(bars[1].label_key, "agGeminiWeekly");
+        assert_eq!(bars[1].remaining_pct, 1);
+        assert_eq!(bars[2].label_key, "agClaude5h");
+        assert_eq!(bars[2].remaining_pct, 0);
+        assert_eq!(bars[3].remaining_pct, 50);
         assert!(iso.is_some());
     }
 }
