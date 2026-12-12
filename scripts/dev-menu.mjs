@@ -223,57 +223,91 @@ function renderMenu(statusLine = "") {
   output.write("\n");
 }
 
-function launchInNewWindow(title, cmd) {
-  if (process.platform === "win32") {
-    const tmpFile = path.join(
-      os.tmpdir(),
-      `aam-task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.cmd`,
-    );
-    const script = [
-      "@echo off",
-      "chcp 65001 >nul",
-      `title ${title}`,
-      `pushd "${ROOT}"`,
-      `echo [AI Accounts Manager] ${cmd}`,
-      "echo.",
-      `call ${cmd}`,
-      "echo.",
-      "pause",
-      `del "%~f0" >nul 2>&1`,
-    ].join("\r\n");
-    fs.writeFileSync(tmpFile, script, "utf8");
+const WT_WINDOW_NAME = "ai-accounts-manager";
 
-    const hasWt =
-      spawnSync("where.exe", ["wt.exe"], { stdio: "ignore", windowsHide: true }).status === 0;
-    if (hasWt) {
-      const child = spawn(
-        "wt.exe",
-        ["-w", "0", "new-tab", "--title", title, "cmd.exe", "/c", tmpFile],
-        { detached: true, stdio: "ignore" },
-      );
-      child.unref();
-    } else {
-      const child = spawn("cmd.exe", ["/c", "start", title, "cmd.exe", "/c", tmpFile], {
-        detached: true,
+function windowsTerminalPath() {
+  const candidate = path.join(
+    process.env.LOCALAPPDATA || "",
+    "Microsoft",
+    "WindowsApps",
+    "wt.exe",
+  );
+  return fs.existsSync(candidate) ? candidate : null;
+}
+
+function quoteArg(a) {
+  if (/[\s"]/.test(a)) return `"${a.replace(/"/g, '\\"')}"`;
+  return a;
+}
+
+function tabTitleFromBanner(banner) {
+  let title = String(banner || "")
+    .replace(/"/g, "'")
+    .replace(/[\r\n]/g, " ")
+    .trim();
+  if (title.length > 80) title = `${title.slice(0, 77)}...`;
+  return title;
+}
+
+function writeMenuCmdScript(cwd, cmdLine, banner) {
+  const dir = path.join(os.tmpdir(), "ai-accounts-manager-menu");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `run-${process.pid}-${Date.now()}.cmd`);
+  const title = tabTitleFromBanner(banner);
+  const lines = ["@echo off", "chcp 65001 >nul", `cd /d ${quoteArg(cwd)}`];
+  if (title) lines.push(`title ${title}`);
+  lines.push(cmdLine, "");
+  fs.writeFileSync(file, lines.join("\r\n"), "utf8");
+  return file;
+}
+
+function launchInNewWindow(title, cmd) {
+  const banner = tabTitleFromBanner(title);
+
+  if (process.platform === "win32") {
+    const wt = windowsTerminalPath();
+    const cmdExe = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe");
+    const scriptPath = writeMenuCmdScript(ROOT, cmd, banner);
+
+    if (wt) {
+      const args = [
+        "-w",
+        WT_WINDOW_NAME,
+        "nt",
+        "--title",
+        banner,
+        "--suppressApplicationTitle",
+        cmdExe,
+        "/k",
+        scriptPath,
+      ];
+      spawn(wt, args, {
         stdio: "ignore",
-      });
-      child.unref();
+        windowsHide: false,
+        env: process.env,
+      }).unref();
+      return;
     }
+
+    spawn(cmdExe, ["/c", "start", "", cmdExe, "/k", scriptPath], {
+      stdio: "ignore",
+      windowsHide: false,
+      env: process.env,
+    }).unref();
     return;
   }
 
   if (process.platform === "darwin") {
     const escaped = `cd '${ROOT.replace(/'/g, "'\\''")}' && ${cmd}`;
-    const child = spawn(
+    spawn(
       "osascript",
       ["-e", `tell application "Terminal" to do script "${escaped}"`],
-      { detached: true, stdio: "ignore" },
-    );
-    child.unref();
+      { detached: true, stdio: "ignore", env: process.env },
+    ).unref();
     return;
   }
 
-  const linuxCmd = `cd "${ROOT}" && ${cmd}; echo; read -p "Press Enter to close..."`;
+  const linuxCmd = `cd ${quoteArg(ROOT)} && ${cmd}; exec bash`;
   const terms = [
     ["x-terminal-emulator", ["-e", "bash", "-lc", linuxCmd]],
     ["gnome-terminal", ["--", "bash", "-lc", linuxCmd]],
@@ -282,8 +316,7 @@ function launchInNewWindow(title, cmd) {
   ];
   for (const [bin, args] of terms) {
     if (spawnSync("which", [bin], { stdio: "ignore" }).status === 0) {
-      const child = spawn(bin, args, { detached: true, stdio: "ignore" });
-      child.unref();
+      spawn(bin, args, { detached: true, stdio: "ignore", env: process.env }).unref();
       return;
     }
   }
