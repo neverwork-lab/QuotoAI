@@ -17,108 +17,92 @@ const ROOT = path.resolve(__dirname, "..");
 
 const ANSI_RE = /\x1b\[[0-9;]*m/g;
 
-function detectDefaultLang() {
-  const envLang = (process.env.LC_ALL || process.env.LANG || "").toLowerCase();
-  if (envLang.startsWith("zh")) return "zh-CN";
-  if (envLang.startsWith("en")) return "en";
-  try {
-    const sysLocale = Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase();
-    return sysLocale.startsWith("zh") ? "zh-CN" : "en";
-  } catch {
-    return "zh-CN";
-  }
-}
-
-let currentLang = detectDefaultLang();
-
-const I18N = {
-  "zh-CN": {
-    subtitle: "开发控制台 (npm run c / yarn c)",
-    promptHint: "输入编号在新窗口执行命令；输入 l 切换中英文，q 或 Ctrl+C 退出",
-    selectPrompt: "  请选择 > ",
-    invalidOption: "无效选项",
-    pressEnter: "按回车继续...",
-    launched: "已在新窗口启动",
-    langLabel: "中文 / EN",
-    sections: {
-      dev: { title: "开发", hint: "热更新" },
-      build: { title: "构建", hint: "打包产物" },
-      tools: { title: "测试与工具", hint: "质检 / 维护" },
-    },
-    items: {
-      "1": { label: "Tauri 桌面开发", desc: "Vite + Tauri 全栈热更新" },
-      "2": { label: "Web 前端开发", desc: "仅启动 Vite (:1420)" },
-      "3": { label: "Web 构建预览", desc: "本地预览 dist/" },
-      "4": { label: "Tauri 完整打包", desc: "生成 exe / dmg / deb 安装包" },
-      "5": { label: "Rust Release", desc: "编译优化版独立可执行文件" },
-      "6": { label: "前端生产构建", desc: "tsc 类型检查 + vite build" },
-      t: { label: "Rust 单元测试", desc: "运行 cargo test 自动化用例" },
-      c: { label: "Cargo 快速检查", desc: "cargo check 语法与类型检查" },
-      i: { label: "安装前端依赖", desc: "运行 npm install" },
-      g: { label: "Git 仓库状态", desc: "查看当前分支与改动" },
-      l: { label: "切换语言 (EN)", desc: "Switch menu to English" },
-    },
-  },
-  en: {
-    subtitle: "Dev Console (npm run c / yarn c)",
-    promptHint: "Enter key to launch in a new window; press l to switch language, q or Ctrl+C to quit",
-    selectPrompt: "  Select > ",
-    invalidOption: "Invalid option",
-    pressEnter: "Press Enter to continue...",
-    launched: "Launched in new window",
-    langLabel: "EN / 中文",
-    sections: {
-      dev: { title: "Develop", hint: "Hot Reload" },
-      build: { title: "Build", hint: "Artifacts" },
-      tools: { title: "Test & Tools", hint: "QA / Maintenance" },
-    },
-    items: {
-      "1": { label: "Tauri Desktop Dev", desc: "Vite + Tauri fullstack dev" },
-      "2": { label: "Web Frontend Dev", desc: "Vite dev server (:1420)" },
-      "3": { label: "Web Preview", desc: "Preview built dist/" },
-      "4": { label: "Tauri Bundle", desc: "Build exe / dmg / deb installer" },
-      "5": { label: "Rust Release", desc: "Compile optimized release binary" },
-      "6": { label: "Frontend Build", desc: "tsc typecheck + vite build" },
-      t: { label: "Rust Unit Tests", desc: "Run cargo test suite" },
-      c: { label: "Cargo Check", desc: "Fast Rust compile check" },
-      i: { label: "Install Deps", desc: "Run npm install" },
-      g: { label: "Git Status", desc: "Show branch & working tree" },
-      l: { label: "Language (中文)", desc: "切换菜单为简体中文" },
-    },
-  },
-};
-
 const SECTIONS = [
   {
     key: "dev",
     icon: "🚀",
+    title: "开发 / Develop",
+    hint: "热更新 / Hot Reload",
     color: "32",
     items: [
-      { key: "1", cmd: "npm run tauri dev" },
-      { key: "2", cmd: "npm run dev" },
-      { key: "3", cmd: "npm run preview" },
+      {
+        key: "1",
+        label: "Tauri 桌面开发 / Tauri Dev",
+        desc: "Vite + Tauri 全栈热更新 / Fullstack",
+        cmd: "npm run tauri dev",
+      },
+      {
+        key: "2",
+        label: "Web 前端开发 / Web Dev",
+        desc: "仅启动 Vite (:1420) / Vite only",
+        cmd: "npm run dev",
+      },
+      {
+        key: "3",
+        label: "Web 构建预览 / Web Preview",
+        desc: "本地预览 dist/ / Preview dist",
+        cmd: "npm run preview",
+      },
     ],
   },
   {
     key: "build",
     icon: "🔨",
+    title: "构建 / Build",
+    hint: "打包产物 / Artifacts",
     color: "33",
     items: [
-      { key: "4", cmd: "npm run tauri build" },
-      { key: "5", cmd: "cargo build --manifest-path src-tauri/Cargo.toml --release" },
-      { key: "6", cmd: "npm run build" },
+      {
+        key: "4",
+        label: "Tauri 完整打包 / Bundle",
+        desc: "生成 exe / dmg / deb 安装包",
+        cmd: "npm run tauri build",
+      },
+      {
+        key: "5",
+        label: "Rust Release / 编译二进制",
+        desc: "cargo build --release",
+        cmd: "cargo build --manifest-path src-tauri/Cargo.toml --release",
+      },
+      {
+        key: "6",
+        label: "前端构建 / Frontend Build",
+        desc: "tsc + vite build",
+        cmd: "npm run build",
+      },
     ],
   },
   {
     key: "tools",
     icon: "🧰",
+    title: "测试与工具 / Tools",
+    hint: "质检维护 / QA & Maintenance",
     color: "35",
     items: [
-      { key: "t", cmd: "cargo test --manifest-path src-tauri/Cargo.toml" },
-      { key: "c", cmd: "cargo check --manifest-path src-tauri/Cargo.toml" },
-      { key: "i", cmd: "npm install" },
-      { key: "g", cmd: "git status -sb" },
-      { key: "l", action: "toggle-lang" },
+      {
+        key: "t",
+        label: "Rust 单元测试 / Cargo Test",
+        desc: "cargo test 自动化用例 / Run tests",
+        cmd: "cargo test --manifest-path src-tauri/Cargo.toml",
+      },
+      {
+        key: "c",
+        label: "Cargo 检查 / Cargo Check",
+        desc: "快速编译检查 / Type & borrow check",
+        cmd: "cargo check --manifest-path src-tauri/Cargo.toml",
+      },
+      {
+        key: "i",
+        label: "安装依赖 / Install Deps",
+        desc: "运行 npm install",
+        cmd: "npm install",
+      },
+      {
+        key: "g",
+        label: "Git 状态 / Git Status",
+        desc: "查看分支与改动 / Branch & diff",
+        cmd: "git status -sb",
+      },
     ],
   },
 ];
@@ -195,19 +179,17 @@ function clearScreen() {
   }
 }
 
-function buildColumnLines(section, colWidth, msg) {
-  const secText = msg.sections[section.key];
+function buildColumnLines(section, colWidth) {
   const lines = [
-    color(`${section.icon} ${secText.title}`, `1;${section.color}`),
-    secText.hint ? dim(secText.hint) : "",
-    dim("─".repeat(Math.min(colWidth, 24))),
+    color(`${section.icon} ${section.title}`, `1;${section.color}`),
+    section.hint ? dim(section.hint) : "",
+    dim("─".repeat(Math.min(colWidth, 26))),
   ];
   for (const it of section.items) {
-    const itemText = msg.items[it.key];
     const badge = color(`[${it.key}]`, `1;${section.color}`);
-    lines.push(truncateDisplay(`${badge} ${bold(itemText.label)}`, colWidth));
-    if (itemText.desc) {
-      lines.push(dim(truncateDisplay(`  ${itemText.desc}`, colWidth)));
+    lines.push(truncateDisplay(`${badge} ${bold(it.label)}`, colWidth));
+    if (it.desc) {
+      lines.push(dim(truncateDisplay(`  ${it.desc}`, colWidth)));
     }
   }
   return lines;
@@ -215,17 +197,16 @@ function buildColumnLines(section, colWidth, msg) {
 
 function renderMenu(statusLine = "") {
   clearScreen();
-  const msg = I18N[currentLang];
-  const cols = Math.max(output.columns || 100, 84);
+  const cols = Math.max(output.columns || 110, 90);
   const colWidth = Math.floor((cols - 8) / 3);
 
   output.write("\n");
   output.write(
-    `  ${bold(color("AI Accounts Manager", "36"))}  ${dim(`— ${msg.subtitle}`)}  ${color(`[${msg.langLabel}]`, "36")}\n`,
+    `  ${bold(color("AI Accounts Manager", "36"))}  ${dim("— 开发控制台 / Dev Console (npm run c / yarn c)")}\n`,
   );
-  output.write(`  ${dim("─".repeat(Math.min(cols - 4, 90)))}\n\n`);
+  output.write(`  ${dim("─".repeat(Math.min(cols - 4, 100)))}\n\n`);
 
-  const columns = SECTIONS.map((s) => buildColumnLines(s, colWidth, msg));
+  const columns = SECTIONS.map((s) => buildColumnLines(s, colWidth));
   const maxRows = Math.max(...columns.map((c) => c.length));
 
   for (let r = 0; r < maxRows; r++) {
@@ -233,18 +214,16 @@ function renderMenu(statusLine = "") {
     output.write(`  ${row}\n`);
   }
 
-  output.write(`\n  ${dim("─".repeat(Math.min(cols - 4, 90)))}\n`);
-  output.write(`  ${dim(msg.promptHint)}\n`);
+  output.write(`\n  ${dim("─".repeat(Math.min(cols - 4, 100)))}\n`);
+  output.write(`  ${dim("输入编号在新窗口执行 / Enter key to run in new window (q / Ctrl+C 退出)")}\n`);
   if (statusLine) {
     output.write(`  ${statusLine}\n`);
   }
   output.write("\n");
 }
 
-/** Spawns the command in a detached new terminal window so the menu remains clean. */
 function launchInNewWindow(title, cmd) {
   if (process.platform === "win32") {
-    // Write a temp .cmd wrapper to safely handle paths containing spaces
     const tmpFile = path.join(
       os.tmpdir(),
       `aam-task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.cmd`,
@@ -263,12 +242,14 @@ function launchInNewWindow(title, cmd) {
     ].join("\r\n");
     fs.writeFileSync(tmpFile, script, "utf8");
 
-    const hasWt = spawnSync("where.exe", ["wt.exe"], { stdio: "ignore", windowsHide: true }).status === 0;
+    const hasWt =
+      spawnSync("where.exe", ["wt.exe"], { stdio: "ignore", windowsHide: true }).status === 0;
     if (hasWt) {
-      const child = spawn("wt.exe", ["-w", "0", "new-tab", "--title", title, "cmd.exe", "/c", tmpFile], {
-        detached: true,
-        stdio: "ignore",
-      });
+      const child = spawn(
+        "wt.exe",
+        ["-w", "0", "new-tab", "--title", title, "cmd.exe", "/c", tmpFile],
+        { detached: true, stdio: "ignore" },
+      );
       child.unref();
     } else {
       const child = spawn("cmd.exe", ["/c", "start", title, "cmd.exe", "/c", tmpFile], {
@@ -282,15 +263,15 @@ function launchInNewWindow(title, cmd) {
 
   if (process.platform === "darwin") {
     const escaped = `cd '${ROOT.replace(/'/g, "'\\''")}' && ${cmd}`;
-    const child = spawn("osascript", ["-e", `tell application "Terminal" to do script "${escaped}"`], {
-      detached: true,
-      stdio: "ignore",
-    });
+    const child = spawn(
+      "osascript",
+      ["-e", `tell application "Terminal" to do script "${escaped}"`],
+      { detached: true, stdio: "ignore" },
+    );
     child.unref();
     return;
   }
 
-  // Linux fallback terminals
   const linuxCmd = `cd "${ROOT}" && ${cmd}; echo; read -p "Press Enter to close..."`;
   const terms = [
     ["x-terminal-emulator", ["-e", "bash", "-lc", linuxCmd]],
@@ -305,7 +286,6 @@ function launchInNewWindow(title, cmd) {
       return;
     }
   }
-  // Last-resort inline fallback if no terminal emulator is found
   spawnSync(cmd, { cwd: ROOT, stdio: "inherit", shell: true });
 }
 
@@ -321,23 +301,19 @@ async function main() {
     while (true) {
       renderMenu(statusLine);
       statusLine = "";
-      const msg = I18N[currentLang];
-      const answer = (await rl.question(color(msg.selectPrompt, "1;36"))).trim().toLowerCase();
+      const answer = (await rl.question(color("  选择 / Select > ", "1;36")))
+        .trim()
+        .toLowerCase();
       if (!answer || answer === "q" || answer === "exit") {
         break;
       }
       const item = allItems().find((it) => it.key === answer);
       if (!item) {
-        statusLine = color(`${msg.invalidOption}: ${answer}`, "31");
+        statusLine = color(`无效选项 / Invalid: ${answer}`, "31");
         continue;
       }
-      if (item.action === "toggle-lang") {
-        currentLang = currentLang === "zh-CN" ? "en" : "zh-CN";
-        continue;
-      }
-      const itemLabel = msg.items[item.key].label;
-      launchInNewWindow(`AI Accounts Manager - ${itemLabel}`, item.cmd);
-      statusLine = color(`✔ ${msg.launched}: ${itemLabel} (${item.cmd})`, "32");
+      launchInNewWindow(`AI Accounts Manager - ${item.label}`, item.cmd);
+      statusLine = color(`✔ 已在新窗口启动 / Launched: ${item.label}`, "32");
     }
   } finally {
     rl.close();
