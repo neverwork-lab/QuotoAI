@@ -285,10 +285,9 @@ function launchInNewWindow(title, cmd, preCmd = "") {
         "/k",
         scriptPath,
       ];
-      spawn("cmd.exe", ["/c", wt, ...args], {
+      spawn(wt, args, {
         stdio: "ignore",
-        windowsHide: true,
-        detached: true,
+        windowsHide: false,
         env: process.env,
       }).unref();
       return;
