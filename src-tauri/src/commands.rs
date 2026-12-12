@@ -197,6 +197,7 @@ pub async fn start_oauth_login(
                                     s.account = Some(acc);
                                 })
                                 .await;
+                            crate::tray::reveal_main_window(&app_handle);
                             return;
                         }
                         Ok(None) => continue,
@@ -275,6 +276,7 @@ pub async fn start_oauth_login(
                                         s.account = Some(acc);
                                     })
                                     .await;
+                                crate::tray::reveal_main_window(&app_handle);
                             }
                             Err(err) => {
                                 sessions
