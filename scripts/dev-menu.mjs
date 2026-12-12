@@ -287,6 +287,16 @@ function writeMenuCmdScript(cwd, cmdLine, banner, preCmd = "") {
   return { file, logFile };
 }
 
+function psSingleQuote(s) {
+  return `'${String(s).replace(/'/g, "''")}'`;
+}
+
+function psArgToken(s) {
+  const str = String(s);
+  const inner = /[\s"]/.test(str) ? `"${str.replace(/"/g, '\\"')}"` : str;
+  return psSingleQuote(inner);
+}
+
 function launchInNewWindow(title, cmd, preCmd = "") {
   const banner = tabTitleFromBanner(title);
 
@@ -302,7 +312,7 @@ function launchInNewWindow(title, cmd, preCmd = "") {
     );
 
     if (wt) {
-      const args = [
+      const wtArgs = [
         "-w",
         WT_WINDOW_NAME,
         "nt",
@@ -313,13 +323,27 @@ function launchInNewWindow(title, cmd, preCmd = "") {
         "/k",
         scriptPath,
       ];
-      const child = spawn(wt, args, {
-        stdio: "ignore",
-        windowsHide: false,
-        env: process.env,
-      });
+      // Use PowerShell Start-Process (ShellExecuteEx) so wt.exe activates reliably
+      // even when launched from IDE integrated terminals (Antigravity / VS Code / Cursor).
+      const psCmd = `Start-Process -FilePath ${psSingleQuote(wt)} -ArgumentList @(${wtArgs
+        .map(psArgToken)
+        .join(",")})`;
+      const child = spawn(
+        "powershell.exe",
+        ["-NoProfile", "-WindowStyle", "Hidden", "-Command", psCmd],
+        {
+          stdio: "ignore",
+          windowsHide: true,
+          detached: true,
+          env: process.env,
+        },
+      );
       child.on("error", (err) => {
-        fs.appendFileSync(logFile, `[${new Date().toISOString()}] WT_ERR: ${err.message}\r\n`, "utf8");
+        fs.appendFileSync(
+          logFile,
+          `[${new Date().toISOString()}] WT_PS_ERR: ${err.message}\r\n`,
+          "utf8",
+        );
       });
       child.unref();
       return logFile;
