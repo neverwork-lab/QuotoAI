@@ -226,13 +226,15 @@ function renderMenu(statusLine = "") {
 const WT_WINDOW_NAME = "ai-accounts-manager";
 
 function windowsTerminalPath() {
-  const candidate = path.join(
-    process.env.LOCALAPPDATA || "",
-    "Microsoft",
-    "WindowsApps",
-    "wt.exe",
-  );
-  return fs.existsSync(candidate) ? candidate : null;
+  const res = spawnSync("where.exe", ["wt.exe"], {
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  if (res.status === 0 && res.stdout) {
+    const first = res.stdout.split(/\r?\n/).map((s) => s.trim()).find(Boolean);
+    if (first) return first;
+  }
+  return null;
 }
 
 function quoteArg(a) {
@@ -281,9 +283,10 @@ function launchInNewWindow(title, cmd) {
         "/k",
         scriptPath,
       ];
-      spawn(wt, args, {
+      spawn("cmd.exe", ["/c", wt, ...args], {
         stdio: "ignore",
-        windowsHide: false,
+        windowsHide: true,
+        detached: true,
         env: process.env,
       }).unref();
       return;
