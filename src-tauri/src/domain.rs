@@ -38,6 +38,7 @@ impl ProviderKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum CurrencyCode {
+    NONE,
     USD,
     CNY,
     EUR,
@@ -50,6 +51,15 @@ pub enum CurrencyCode {
     INR,
     AUD,
     CAD,
+    TRY,
+    BRL,
+    PLN,
+    MXN,
+    IDR,
+    VND,
+    PHP,
+    THB,
+    NGN,
     CUSTOM,
 }
 

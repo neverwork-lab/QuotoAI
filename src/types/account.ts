@@ -7,6 +7,7 @@ export type ProviderKind =
   | "muse";
 
 export type CurrencyCode =
+  | "NONE"
   | "USD"
   | "CNY"
   | "EUR"
@@ -19,6 +20,15 @@ export type CurrencyCode =
   | "INR"
   | "AUD"
   | "CAD"
+  | "TRY"
+  | "BRL"
+  | "PLN"
+  | "MXN"
+  | "IDR"
+  | "VND"
+  | "PHP"
+  | "THB"
+  | "NGN"
   | "CUSTOM";
 export type BillingCycle = "monthly" | "quarterly" | "yearly" | "one_time" | "custom";
 
@@ -115,15 +125,68 @@ export const CURRENCY_SYMBOLS: Record<string, string> = {
   INR: "₹",
   AUD: "A$",
   CAD: "C$",
+  TRY: "₺",
+  BRL: "R$",
+  PLN: "zł",
+  MXN: "MX$",
+  IDR: "Rp",
+  VND: "₫",
+  PHP: "₱",
+  THB: "฿",
+  NGN: "₦",
 };
 
-export const PROVIDER_CURRENCIES: Record<ProviderKind, Exclude<CurrencyCode, "CUSTOM">[]> = {
-  codex: ["USD", "EUR", "GBP", "JPY", "INR", "AUD", "CAD", "SGD", "HKD", "KRW", "CNY"],
-  antigravity: ["USD", "EUR", "GBP", "JPY", "TWD", "HKD", "SGD", "KRW", "INR", "AUD", "CAD", "CNY"],
-  claude: ["USD", "EUR", "GBP", "JPY", "AUD", "CAD", "SGD", "HKD", "CNY"],
+export const PROVIDER_CURRENCIES: Record<
+  ProviderKind,
+  Exclude<CurrencyCode, "NONE" | "CUSTOM">[]
+> = {
+  codex: [
+    "USD",
+    "CNY",
+    "EUR",
+    "GBP",
+    "JPY",
+    "TRY",
+    "INR",
+    "NGN",
+    "BRL",
+    "AUD",
+    "CAD",
+    "SGD",
+    "HKD",
+    "TWD",
+    "KRW",
+    "PLN",
+    "MXN",
+    "IDR",
+    "VND",
+    "PHP",
+    "THB",
+  ],
+  antigravity: [
+    "USD",
+    "CNY",
+    "EUR",
+    "GBP",
+    "JPY",
+    "TRY",
+    "INR",
+    "TWD",
+    "HKD",
+    "SGD",
+    "KRW",
+    "BRL",
+    "AUD",
+    "CAD",
+    "THB",
+    "PHP",
+    "IDR",
+    "VND",
+  ],
+  claude: ["USD", "CNY", "EUR", "GBP", "JPY", "AUD", "CAD", "SGD", "HKD", "INR", "BRL"],
   cursor: ["USD", "CNY", "EUR", "GBP"],
-  copilot: ["USD", "EUR", "GBP", "CNY"],
-  muse: ["USD", "EUR", "GBP", "CAD", "AUD", "CNY"],
+  copilot: ["USD", "CNY", "EUR", "GBP"],
+  muse: ["USD", "CNY", "EUR", "GBP", "CAD", "AUD"],
 };
 
 export interface BillingInfo {

@@ -692,21 +692,32 @@ export function App() {
                                     )}
                                   </div>
                                   <div className="account-meta">
-                                    <span>{acc.plan}</span>
-                                    <span>·</span>
-                                    <span>
-                                      {acc.billing.currency === "CUSTOM"
-                                        ? acc.billing.customCurrencySymbol || "$"
-                                        : CURRENCY_SYMBOLS[acc.billing.currency]}
-                                      {acc.billing.amount}
-                                      {acc.billing.cycle === "one_time"
-                                        ? ` (${t("cycle_one_time")})`
-                                        : acc.billing.cycle === "custom"
-                                          ? `/${acc.billing.customCycleLabel || "?"}`
-                                          : `/${t(`cycle_${acc.billing.cycle}`)}`}
-                                    </span>
-                                    <span>·</span>
-                                    <span>{t("expiresOn", { date: acc.renewalDate })}</span>
+                                    {(() => {
+                                      const parts: string[] = [];
+                                      if (acc.plan) parts.push(acc.plan);
+                                      if (acc.billing.currency !== "NONE") {
+                                        const sym =
+                                          acc.billing.currency === "CUSTOM"
+                                            ? acc.billing.customCurrencySymbol || "$"
+                                            : CURRENCY_SYMBOLS[acc.billing.currency] || "";
+                                        const cycleStr =
+                                          acc.billing.cycle === "one_time"
+                                            ? ` (${t("cycle_one_time")})`
+                                            : acc.billing.cycle === "custom"
+                                              ? `/${acc.billing.customCycleLabel || "?"}`
+                                              : `/${t(`cycle_${acc.billing.cycle}`)}`;
+                                        parts.push(`${sym}${acc.billing.amount}${cycleStr}`);
+                                      }
+                                      if (acc.renewalDate) {
+                                        parts.push(t("expiresOn", { date: acc.renewalDate }));
+                                      }
+                                      return parts.map((text, idx) => (
+                                        <span key={idx}>
+                                          {idx > 0 ? "· " : ""}
+                                          {text}
+                                        </span>
+                                      ));
+                                    })()}
                                   </div>
                                 </div>
                               </div>
@@ -1031,7 +1042,14 @@ export function App() {
 
             <div className="field">
               <label>{t("costLabel")}</label>
-              <div className="billing-row">
+              <div
+                className="billing-row"
+                style={
+                  editingAccount.billing.currency === "NONE"
+                    ? { gridTemplateColumns: "1fr" }
+                    : undefined
+                }
+              >
                 <select
                   value={editingAccount.billing.currency}
                   onChange={(e) =>
@@ -1044,6 +1062,7 @@ export function App() {
                     })
                   }
                 >
+                  <option value="NONE">{t("notSetOption")}</option>
                   {PROVIDER_CURRENCIES[editingAccount.provider].map((code) => (
                     <option key={code} value={code}>
                       {code} ({CURRENCY_SYMBOLS[code]})
@@ -1051,42 +1070,47 @@ export function App() {
                   ))}
                   <option value="CUSTOM">{t("customOption")}</option>
                 </select>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={editingAccount.billing.amount}
-                  onChange={(e) =>
-                    setEditingAccount({
-                      ...editingAccount,
-                      billing: {
-                        ...editingAccount.billing,
-                        amount: Math.max(0, Number(e.target.value) || 0),
-                      },
-                    })
-                  }
-                />
-                <select
-                  value={editingAccount.billing.cycle}
-                  onChange={(e) =>
-                    setEditingAccount({
-                      ...editingAccount,
-                      billing: {
-                        ...editingAccount.billing,
-                        cycle: e.target.value as BillingCycle,
-                      },
-                    })
-                  }
-                >
-                  <option value="monthly">/{t("cycle_monthly")}</option>
-                  <option value="quarterly">/{t("cycle_quarterly")}</option>
-                  <option value="yearly">/{t("cycle_yearly")}</option>
-                  <option value="one_time">{t("cycle_one_time")}</option>
-                  <option value="custom">{t("customOption")}</option>
-                </select>
+                {editingAccount.billing.currency !== "NONE" && (
+                  <>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={editingAccount.billing.amount}
+                      onChange={(e) =>
+                        setEditingAccount({
+                          ...editingAccount,
+                          billing: {
+                            ...editingAccount.billing,
+                            amount: Math.max(0, Number(e.target.value) || 0),
+                          },
+                        })
+                      }
+                    />
+                    <select
+                      value={editingAccount.billing.cycle}
+                      onChange={(e) =>
+                        setEditingAccount({
+                          ...editingAccount,
+                          billing: {
+                            ...editingAccount.billing,
+                            cycle: e.target.value as BillingCycle,
+                          },
+                        })
+                      }
+                    >
+                      <option value="monthly">/{t("cycle_monthly")}</option>
+                      <option value="quarterly">/{t("cycle_quarterly")}</option>
+                      <option value="yearly">/{t("cycle_yearly")}</option>
+                      <option value="one_time">{t("cycle_one_time")}</option>
+                      <option value="custom">{t("customOption")}</option>
+                    </select>
+                  </>
+                )}
               </div>
-              {(editingAccount.billing.currency === "CUSTOM" ||
-                editingAccount.billing.cycle === "custom") && (
+              {editingAccount.billing.currency !== "NONE" &&
+                (editingAccount.billing.currency === "CUSTOM" ||
+                  editingAccount.billing.cycle === "custom") && (
                 <div className="custom-inline-row">
                   {editingAccount.billing.currency === "CUSTOM" ? (
                     <input
