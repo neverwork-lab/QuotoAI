@@ -1,17 +1,12 @@
 [package]
 name = "ai-accounts-manager"
 version = "0.1.0"
-description = "Cross-platform AI subscription account manager & quota monitor (Codex, Google AI Plus / Antigravity, etc.)"
+description = "Cross-platform AI subscription account manager & quota monitor (Codex, Antigravity, Claude Code, Cursor, GitHub Copilot, Meta Muse)"
 authors = ["AI Accounts Manager Contributors"]
 license = "MIT"
 edition = "2024"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [lib]
-# The `_lib` suffix may seem redundant but it is necessary
-# to make the lib name unique and wouldn't conflict with the bin name.
-# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "ai_accounts_manager_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
@@ -23,9 +18,25 @@ tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros", "rt-multi-thread", "process"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "form", "native-tls", "http2", "charset", "system-proxy"] }
+base64 = "0.23"
+sha2 = "0.11"
+getrandom = "0.4"
+aes-gcm = "0.10"
+keyring = "3"
+dirs = "7"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+thiserror = "2"
+url = "2.5"
+uuid = { version = "1", features = ["v4"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
+log = "0.4"
 
+[dev-dependencies]
+tempfile = "3"
 
-# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1
 lto = true

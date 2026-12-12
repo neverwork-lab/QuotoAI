@@ -1,0 +1,413 @@
+use std::sync::Mutex;
+
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_opener::OpenerExt;
+
+use crate::domain::{
+    AccountMetaPatch, AccountRecord, OAuthPendingSession, ProviderKind, SwitchResult,
+};
+use crate::error::{AppError, Result};
+use crate::oauth::{self, OAuthSessionManager};
+use crate::providers;
+use crate::vault::Vault;
+
+pub struct AppState {
+    pub vault: Mutex<Vault>,
+    pub http: reqwest::Client,
+    pub oauth_sessions: OAuthSessionManager,
+}
+
+impl AppState {
+    pub fn new() -> Result<Self> {
+        Ok(Self {
+            vault: Mutex::new(Vault::open_default()?),
+            http: providers::build_http_client()?,
+            oauth_sessions: OAuthSessionManager::default(),
+        })
+    }
+}
+
+#[tauri::command]
+pub fn load_accounts(state: State<'_, AppState>) -> Result<Vec<AccountRecord>> {
+    let vault = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
+    vault.load_accounts()
+}
+
+#[tauri::command]
+pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<AccountRecord>> {
+    let accounts_and_secrets = {
+        let vault = state
+            .vault
+            .lock()
+            .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
+        let accounts = vault.load_accounts()?;
+        let mut pairs = Vec::with_capacity(accounts.len());
+        for acc in accounts {
+            let secret = vault.get_secret(&acc.id)?;
+            pairs.push((acc, secret));
+        }
+        pairs
+    };
+
+    let mut updated_accounts = Vec::with_capacity(accounts_and_secrets.len());
+    let mut updated_secrets = Vec::new();
+
+    for (mut acc, secret_opt) in accounts_and_secrets {
+        let Some(secret) = secret_opt else {
+            acc.stale = true;
+            acc.last_error = Some("Missing stored credential".into());
+            updated_accounts.push(acc);
+            continue;
+        };
+
+        match providers::fetch_quota(&state.http, acc.provider, &secret).await {
+            Ok((bars, iso, label, maybe_new_secret)) => {
+                acc.bars = bars;
+                acc.reset_time_iso = iso;
+                acc.reset_time_label = label;
+                acc.stale = false;
+                acc.last_error = None;
+                if let Some(new_secret) = maybe_new_secret {
+                    updated_secrets.push((acc.id.clone(), new_secret));
+                }
+            }
+            Err(err) => {
+                acc.stale = true;
+                acc.last_error = Some(err.to_string());
+            }
+        }
+        updated_accounts.push(acc);
+    }
+
+    let vault = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
+    for (id, sec) in updated_secrets {
+        let _ = vault.set_secret(&id, sec);
+    }
+    vault.save_accounts(&updated_accounts)?;
+    Ok(updated_accounts)
+}
+
+#[tauri::command]
+pub async fn import_local_account(
+    provider: ProviderKind,
+    state: State<'_, AppState>,
+) -> Result<AccountRecord> {
+    let (mut account, secret) = providers::import_local(provider)?;
+
+    // Best-effort immediate quota fetch
+    if let Ok((bars, iso, label, _)) = providers::fetch_quota(&state.http, provider, &secret).await {
+        account.bars = bars;
+        account.reset_time_iso = iso;
+        account.reset_time_label = label;
+    }
+
+    let vault = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
+    let mut accounts = vault.load_accounts()?;
+    for existing in &mut accounts {
+        if existing.provider == provider {
+            existing.is_current = existing.id == account.id;
+        }
+    }
+    if let Some(pos) = accounts.iter().position(|a| a.id == account.id) {
+        accounts[pos] = account.clone();
+    } else {
+        accounts.push(account.clone());
+    }
+    vault.set_secret(&account.id, secret)?;
+    vault.save_accounts(&accounts)?;
+    Ok(account)
+}
+
+#[tauri::command]
+pub async fn start_oauth_login(
+    app: AppHandle,
+    provider: ProviderKind,
+    mode: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<OAuthPendingSession> {
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let requested_mode = mode.unwrap_or_else(|| {
+        if provider == ProviderKind::Copilot {
+            "device-code".into()
+        } else {
+            "oauth".into()
+        }
+    });
+
+    match provider {
+        ProviderKind::Copilot => {
+            let (device_code, user_code, verification_uri, interval) =
+                providers::copilot::start_device_flow(&state.http).await?;
+            let session = OAuthPendingSession {
+                session_id: session_id.clone(),
+                provider,
+                mode: "device-code".into(),
+                auth_url: verification_uri.clone(),
+                user_code: Some(user_code),
+                status: "pending".into(),
+                error: None,
+                account: None,
+            };
+            state.oauth_sessions.insert(session.clone()).await;
+            let _ = app.opener().open_url(&verification_uri, None::<&str>);
+
+            let http = state.http.clone();
+            let sessions = state.oauth_sessions.clone();
+            let app_handle = app.clone();
+            let sid = session_id.clone();
+
+            tauri::async_runtime::spawn(async move {
+                let wait_secs = interval.max(5);
+                for _ in 0..60 {
+                    tokio::time::sleep(std::time::Duration::from_secs(wait_secs)).await;
+                    if let Some(cur) = sessions.get(&sid).await {
+                        if cur.status != "pending" {
+                            return;
+                        }
+                    }
+                    match providers::copilot::poll_device_token(&http, &device_code).await {
+                        Ok(Some(token)) => {
+                            let username = fetch_github_login(&http, &token)
+                                .await
+                                .unwrap_or_else(|| "copilot-user".into());
+                            let (mut acc, sec) =
+                                providers::copilot::build_account(&username, &token, false);
+                            if let Ok((bars, iso, label, _)) =
+                                providers::fetch_quota(&http, ProviderKind::Copilot, &sec).await
+                            {
+                                acc.bars = bars;
+                                acc.reset_time_iso = iso;
+                                acc.reset_time_label = label;
+                            }
+                            if let Some(st) = app_handle.try_state::<AppState>() {
+                                let _ = persist_authorized_account(&st, &mut acc, sec);
+                            }
+                            sessions
+                                .update(&sid, |s| {
+                                    s.status = "completed".into();
+                                    s.account = Some(acc);
+                                })
+                                .await;
+                            return;
+                        }
+                        Ok(None) => continue,
+                        Err(err) => {
+                            sessions
+                                .update(&sid, |s| {
+                                    s.status = "failed".into();
+                                    s.error = Some(err.to_string());
+                                })
+                                .await;
+                            return;
+                        }
+                    }
+                }
+                sessions
+                    .update(&sid, |s| {
+                        s.status = "failed".into();
+                        s.error = Some("Device flow timed out".into());
+                    })
+                    .await;
+            });
+
+            Ok(session)
+        }
+        ProviderKind::Codex => {
+            if requested_mode == "device-code" {
+                return Err(AppError::OAuth(
+                    "Codex device code requires OpenAI CLI enrollment; please use OAuth Loopback or Import Active Session.".into(),
+                ));
+            }
+            let (listener, port) = oauth::bind_loopback_listener(Some(1455)).await?;
+            let redirect_uri = format!("http://localhost:{port}/auth/callback");
+            let (verifier, challenge) = oauth::generate_pkce()?;
+            let oauth_state = oauth::generate_state()?;
+            let auth_url =
+                providers::codex::build_oauth_authorize_url(&redirect_uri, &oauth_state, &challenge);
+
+            let session = OAuthPendingSession {
+                session_id: session_id.clone(),
+                provider,
+                mode: "oauth".into(),
+                auth_url: auth_url.clone(),
+                user_code: None,
+                status: "pending".into(),
+                error: None,
+                account: None,
+            };
+            state.oauth_sessions.insert(session.clone()).await;
+            let _ = app.opener().open_url(&auth_url, None::<&str>);
+
+            let http = state.http.clone();
+            let sessions = state.oauth_sessions.clone();
+            let app_handle = app.clone();
+            let sid = session_id.clone();
+
+            tauri::async_runtime::spawn(async move {
+                match oauth::wait_for_loopback_code(listener, &oauth_state).await {
+                    Ok(code) => {
+                        match providers::codex::exchange_code(&http, &code, &redirect_uri, &verifier)
+                            .await
+                        {
+                            Ok((mut acc, sec)) => {
+                                if let Ok((bars, iso, label, _)) =
+                                    providers::fetch_quota(&http, ProviderKind::Codex, &sec).await
+                                {
+                                    acc.bars = bars;
+                                    acc.reset_time_iso = iso;
+                                    acc.reset_time_label = label;
+                                }
+                                if let Some(st) = app_handle.try_state::<AppState>() {
+                                    let _ = persist_authorized_account(&st, &mut acc, sec);
+                                }
+                                sessions
+                                    .update(&sid, |s| {
+                                        s.status = "completed".into();
+                                        s.account = Some(acc);
+                                    })
+                                    .await;
+                            }
+                            Err(err) => {
+                                sessions
+                                    .update(&sid, |s| {
+                                        s.status = "failed".into();
+                                        s.error = Some(err.to_string());
+                                    })
+                                    .await;
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        sessions
+                            .update(&sid, |s| {
+                                s.status = "failed".into();
+                                s.error = Some(err.to_string());
+                            })
+                            .await;
+                    }
+                }
+            });
+
+            Ok(session)
+        }
+        _ => Err(AppError::OAuth(format!(
+            "For {}, please sign in via the official client once and click 'Import Active Session' to capture its encrypted credentials.",
+            provider.as_str()
+        ))),
+    }
+}
+
+#[tauri::command]
+pub async fn poll_oauth_login(
+    session_id: String,
+    state: State<'_, AppState>,
+) -> Result<OAuthPendingSession> {
+    state
+        .oauth_sessions
+        .get(&session_id)
+        .await
+        .ok_or_else(|| AppError::NotFound(format!("OAuth session {session_id}")))
+}
+
+#[tauri::command]
+pub async fn cancel_oauth_login(
+    session_id: String,
+    state: State<'_, AppState>,
+) -> Result<()> {
+    state.oauth_sessions.cancel(&session_id).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn switch_account(account_id: String, state: State<'_, AppState>) -> Result<SwitchResult> {
+    let vault = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
+    crate::switcher::switch_account(&vault, &account_id)
+}
+
+#[tauri::command]
+pub fn update_account_meta(
+    patch: AccountMetaPatch,
+    state: State<'_, AppState>,
+) -> Result<AccountRecord> {
+    let vault = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
+    let mut accounts = vault.load_accounts()?;
+    let idx = accounts
+        .iter()
+        .position(|a| a.id == patch.id)
+        .ok_or_else(|| AppError::NotFound(patch.id.clone()))?;
+
+    accounts[idx].name = patch.name;
+    accounts[idx].email = patch.email;
+    accounts[idx].plan = patch.plan;
+    accounts[idx].billing = patch.billing;
+    accounts[idx].renewal_date = patch.renewal_date;
+    let updated = accounts[idx].clone();
+    vault.save_accounts(&accounts)?;
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn delete_account(account_id: String, state: State<'_, AppState>) -> Result<()> {
+    let vault = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
+    let mut accounts = vault.load_accounts()?;
+    accounts.retain(|a| a.id != account_id);
+    vault.save_accounts(&accounts)?;
+    vault.delete_secret(&account_id)?;
+    Ok(())
+}
+
+fn persist_authorized_account(
+    state: &AppState,
+    account: &mut AccountRecord,
+    secret: serde_json::Value,
+) -> Result<()> {
+    let vault = state
+        .vault
+        .lock()
+        .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
+    let mut accounts = vault.load_accounts()?;
+    let has_current = accounts
+        .iter()
+        .any(|a| a.provider == account.provider && a.is_current);
+    if !has_current {
+        account.is_current = true;
+    }
+    if let Some(pos) = accounts.iter().position(|a| a.id == account.id) {
+        accounts[pos] = account.clone();
+    } else {
+        accounts.push(account.clone());
+    }
+    vault.set_secret(&account.id, secret)?;
+    vault.save_accounts(&accounts)?;
+    Ok(())
+}
+
+async fn fetch_github_login(http: &reqwest::Client, token: &str) -> Option<String> {
+    let resp = http
+        .get("https://api.github.com/user")
+        .header("User-Agent", "ai-accounts-manager/0.1")
+        .bearer_auth(token)
+        .send()
+        .await
+        .ok()?;
+    let val: serde_json::Value = resp.json().await.ok()?;
+    val["login"].as_str().map(ToOwned::to_owned)
+}

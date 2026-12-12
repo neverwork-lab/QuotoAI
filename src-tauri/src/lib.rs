@@ -1,14 +1,37 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
+pub mod commands;
+pub mod domain;
+pub mod error;
+pub mod oauth;
+pub mod providers;
+pub mod switcher;
+pub mod tray;
+pub mod vault;
+
+use commands::AppState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let state = AppState::new().expect("Failed to initialize AI Accounts Manager state");
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .manage(state)
+        .setup(|app| {
+            tray::setup_tray(app.handle())?;
+            Ok(())
+        })
+        .on_window_event(tray::handle_window_event)
+        .invoke_handler(tauri::generate_handler![
+            commands::load_accounts,
+            commands::refresh_all_quotas,
+            commands::import_local_account,
+            commands::start_oauth_login,
+            commands::poll_oauth_login,
+            commands::cancel_oauth_login,
+            commands::switch_account,
+            commands::update_account_meta,
+            commands::delete_account,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
