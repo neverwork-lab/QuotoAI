@@ -112,10 +112,8 @@ export function App() {
   const { t, i18n } = useTranslation();
   const inTauri = api.isTauriRuntime();
 
-  const [demoMode, setDemoMode] = useState<boolean>(!inTauri);
-  const [accounts, setAccounts] = useState<AccountRecord[]>(() =>
-    inTauri ? [] : DEMO_ACCOUNTS,
-  );
+  const [demoMode, setDemoMode] = useState<boolean>(false);
+  const [accounts, setAccounts] = useState<AccountRecord[]>([]);
   const [filter, setFilter] = useState<FilterTab>("all");
   const [switchingId, setSwitchingId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -801,7 +799,7 @@ export function App() {
             setShowAddModal(false);
           }}
         >
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card auth-wide" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div className="modal-title">{t("modalTitle")}</div>
               <button
@@ -854,10 +852,7 @@ export function App() {
                 </div>
               </div>
             ) : (
-              <div
-                className="auth-provider-list"
-                style={{ maxHeight: "62vh", overflowY: "auto", paddingRight: 4 }}
-              >
+              <div className="auth-provider-grid">
                 {PROVIDER_ORDER.map((provider) => {
                   const count = providerCounts[provider];
                   const theme = PROVIDER_THEMES[provider];
