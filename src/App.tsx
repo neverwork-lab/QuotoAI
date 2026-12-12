@@ -59,7 +59,7 @@ function getBarTone(pct: number): "high" | "mid" | "zero" {
 
 function isFreePlan(plan: string): boolean {
   const lower = plan.trim().toLowerCase();
-  return lower === "free" || lower === "hobby";
+  return lower === "free" || lower === "free trial" || lower === "hobby" || lower === "trial";
 }
 
 function isAccountAvailable(acc: AccountRecord): boolean {

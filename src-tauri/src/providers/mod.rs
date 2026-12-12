@@ -123,16 +123,7 @@ pub async fn fetch_quota(
                 updated_plan: None,
             })
         }
-        ProviderKind::Cursor => {
-            let (bars, iso, label, sec) = cursor::fetch_quota(http, secret).await?;
-            Ok(QuotaRefresh {
-                bars,
-                reset_time_iso: iso,
-                reset_time_label: label,
-                updated_secret: sec,
-                updated_plan: None,
-            })
-        }
+        ProviderKind::Cursor => cursor::fetch_quota(http, secret).await,
         ProviderKind::Copilot => {
             let (bars, iso, label, sec) = copilot::fetch_quota(http, secret).await?;
             Ok(QuotaRefresh {

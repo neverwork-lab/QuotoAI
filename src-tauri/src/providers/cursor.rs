@@ -5,9 +5,9 @@ use serde_json::Value;
 
 use crate::domain::{AccountRecord, BillingCycle, BillingInfo, CurrencyCode, ProviderKind, QuotaBar};
 use crate::error::{AppError, Result};
-use crate::providers::SwitchBackup;
+use crate::providers::{QuotaRefresh, SwitchBackup, decode_jwt_claims, format_reset_timestamp};
 
-const CURSOR_USAGE_URL: &str = "https://www.cursor.com/api/usage";
+const CURSOR_USAGE_SUMMARY_URL: &str = "https://cursor.com/api/usage-summary";
 const KEYS: &[&str] = &[
     "cursorAuth/accessToken",
     "cursorAuth/refreshToken",
@@ -85,30 +85,20 @@ pub fn import_from_db(db_path: &Path) -> Result<(AccountRecord, Value)> {
         provider: ProviderKind::Cursor,
         name: email_str.split('@').next().unwrap_or("Cursor").to_owned(),
         email: email_str,
-        plan: "Pro".into(),
+        plan: "Free".into(),
         billing: BillingInfo {
-            currency: CurrencyCode::USD,
+            currency: CurrencyCode::NONE,
             custom_currency_symbol: None,
-            amount: 20.0,
+            amount: 0.0,
             cycle: BillingCycle::Monthly,
             custom_cycle_label: None,
         },
-        renewal_date: chrono::Local::now()
-            .date_naive()
-            .checked_add_days(chrono::Days::new(30))
-            .map(|d| d.format("%Y-%m-%d").to_string())
-            .unwrap_or_else(|| "2027-01-30".into()),
+        renewal_date: String::new(),
         is_current: true,
-        bars: vec![
-            QuotaBar {
-                label_key: "fastRequests".into(),
-                remaining_pct: 100,
-            },
-            QuotaBar {
-                label_key: "monthlyQuota".into(),
-                remaining_pct: 100,
-            },
-        ],
+        bars: vec![QuotaBar {
+            label_key: "totalUsage".into(),
+            remaining_pct: 100,
+        }],
         reset_time_iso: None,
         reset_time_label: String::new(),
         stale: false,
@@ -118,17 +108,33 @@ pub fn import_from_db(db_path: &Path) -> Result<(AccountRecord, Value)> {
     Ok((account, secret))
 }
 
+fn build_session_cookie(access_token: &str) -> Option<String> {
+    let claims = decode_jwt_claims(access_token).ok()?;
+    let sub = claims["sub"].as_str()?;
+    let uid = sub.rsplit('|').next().unwrap_or(sub);
+    if uid.is_empty() {
+        return None;
+    }
+    let raw = format!("{uid}::{access_token}");
+    let encoded: String = url::form_urlencoded::byte_serialize(raw.as_bytes()).collect();
+    Some(format!("WorkosCursorSessionToken={encoded}"))
+}
+
 pub async fn fetch_quota(
     http: &reqwest::Client,
     secret: &Value,
-) -> Result<(Vec<QuotaBar>, Option<String>, String, Option<Value>)> {
+) -> Result<QuotaRefresh> {
     let access_token = secret["accessToken"]
         .as_str()
         .ok_or_else(|| AppError::AuthExpired("cursor".into()))?;
 
+    let cookie = build_session_cookie(access_token)
+        .ok_or_else(|| AppError::AuthExpired("cursor".into()))?;
+
     let resp = http
-        .get(CURSOR_USAGE_URL)
-        .bearer_auth(access_token)
+        .get(CURSOR_USAGE_SUMMARY_URL)
+        .header("Cookie", cookie)
+        .header("User-Agent", "Mozilla/5.0")
         .send()
         .await?;
 
@@ -137,37 +143,82 @@ pub async fn fetch_quota(
     }
     if !resp.status().is_success() {
         return Err(AppError::ProviderHttp {
-            endpoint: "cursor/api/usage".into(),
+            endpoint: "cursor/api/usage-summary".into(),
             status: resp.status().as_u16(),
         });
     }
 
     let body: Value = resp.json().await?;
-    let (bars, iso, label) = parse_cursor_usage(&body);
-    Ok((bars, iso, label, None))
+    Ok(parse_cursor_usage(&body))
 }
 
-pub fn parse_cursor_usage(body: &Value) -> (Vec<QuotaBar>, Option<String>, String) {
-    let gpt4 = &body["gpt-4"];
-    let used = gpt4["numRequests"].as_f64().unwrap_or(0.0);
-    let max = gpt4["maxRequestUsage"].as_f64().unwrap_or(500.0).max(1.0);
-    let rem_fast = (100.0 - (used / max) * 100.0).round().clamp(0.0, 100.0) as u8;
+fn map_membership_type(raw: &str) -> String {
+    match raw.to_ascii_lowercase().as_str() {
+        "free" => "Free".into(),
+        "free_trial" | "trial" => "Free Trial".into(),
+        "pro" => "Pro".into(),
+        "pro_plus" => "Pro+".into(),
+        "ultra" => "Ultra".into(),
+        "business" => "Business".into(),
+        "team" => "Team".into(),
+        "enterprise" => "Enterprise".into(),
+        other => {
+            let mut chars = other.chars();
+            match chars.next() {
+                None => "Free".into(),
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+            }
+        }
+    }
+}
 
-    let reset_iso = body["startOfMonth"].as_str().map(ToOwned::to_owned);
-    (
-        vec![
-            QuotaBar {
-                label_key: "fastRequests".into(),
-                remaining_pct: rem_fast,
-            },
-            QuotaBar {
+pub fn parse_cursor_usage(body: &Value) -> QuotaRefresh {
+    let plan = &body["individualUsage"]["plan"];
+    let mut bars = Vec::new();
+
+    if let Some(auto_used) = plan["autoPercentUsed"].as_f64().filter(|n| n.is_finite()) {
+        bars.push(QuotaBar {
+            label_key: "autoUsage".into(),
+            remaining_pct: (100.0 - auto_used).round().clamp(0.0, 100.0) as u8,
+        });
+    }
+
+    if let Some(total_used) = plan["totalPercentUsed"].as_f64().filter(|n| n.is_finite()) {
+        bars.push(QuotaBar {
+            label_key: "totalUsage".into(),
+            remaining_pct: (100.0 - total_used).round().clamp(0.0, 100.0) as u8,
+        });
+    } else if let (Some(used), Some(limit)) = (plan["used"].as_f64(), plan["limit"].as_f64()) {
+        if limit > 0.0 {
+            let rem = (100.0 - (used / limit) * 100.0).round().clamp(0.0, 100.0) as u8;
+            bars.push(QuotaBar {
                 label_key: "monthlyQuota".into(),
-                remaining_pct: rem_fast,
-            },
-        ],
-        reset_iso,
-        String::new(),
-    )
+                remaining_pct: rem,
+            });
+        }
+    } else if let Some(used) = body["gpt-4"]["numRequests"].as_f64() {
+        let max = body["gpt-4"]["maxRequestUsage"].as_f64().unwrap_or(500.0).max(1.0);
+        let rem = (100.0 - (used / max) * 100.0).round().clamp(0.0, 100.0) as u8;
+        bars.push(QuotaBar {
+            label_key: "fastRequests".into(),
+            remaining_pct: rem,
+        });
+    }
+
+    let reset_ts = body["billingCycleEnd"]
+        .as_str()
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|dt| dt.timestamp());
+    let (reset_time_iso, reset_time_label) = format_reset_timestamp(reset_ts);
+    let updated_plan = body["membershipType"].as_str().map(map_membership_type);
+
+    QuotaRefresh {
+        bars,
+        reset_time_iso,
+        reset_time_label,
+        updated_secret: None,
+        updated_plan,
+    }
 }
 
 pub fn apply_switch(secret: &Value) -> Result<SwitchBackup> {
@@ -298,5 +349,29 @@ mod tests {
         }
         let (acc, _) = import_from_db(&db_path).unwrap();
         assert_eq!(acc.email, "old@cursor.sh");
+    }
+
+    #[test]
+    fn parses_cursor_usage_summary_for_free_auto_account() {
+        let body = serde_json::json!({
+            "billingCycleEnd": "2027-01-10T10:29:22.312Z",
+            "membershipType": "free",
+            "individualUsage": {
+                "plan": {
+                    "autoPercentUsed": 15,
+                    "apiPercentUsed": 0,
+                    "totalPercentUsed": 7.5
+                }
+            }
+        });
+        let q = parse_cursor_usage(&body);
+        assert_eq!(q.updated_plan.as_deref(), Some("Free"));
+        assert_eq!(q.bars.len(), 2);
+        assert_eq!(q.bars[0].label_key, "autoUsage");
+        assert_eq!(q.bars[0].remaining_pct, 85);
+        assert_eq!(q.bars[1].label_key, "totalUsage");
+        assert_eq!(q.bars[1].remaining_pct, 93);
+        assert!(q.reset_time_iso.is_some());
+        assert!(!q.reset_time_label.is_empty());
     }
 }
