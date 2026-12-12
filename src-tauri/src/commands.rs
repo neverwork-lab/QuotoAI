@@ -164,7 +164,7 @@ pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<Accoun
             continue;
         };
 
-        match providers::fetch_quota(&state.http, acc.provider, &secret).await {
+        match fetch_quota_with_retry(&state.http, acc.provider, &secret).await {
             Ok(q) => {
                 acc.bars = q.bars;
                 acc.reset_time_iso = q.reset_time_iso;
@@ -458,12 +458,27 @@ pub async fn cancel_oauth_login(
 }
 
 #[tauri::command]
-pub fn switch_account(account_id: String, state: State<'_, AppState>) -> Result<SwitchResult> {
-    let vault = state
-        .vault
-        .lock()
-        .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
-    crate::switcher::switch_account(&vault, &account_id)
+pub async fn switch_account(
+    account_id: String,
+    state: State<'_, AppState>,
+) -> Result<SwitchResult> {
+    let mut result = {
+        let vault = state
+            .vault
+            .lock()
+            .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
+        crate::switcher::switch_account(&vault, &account_id)?
+    };
+
+    // Desktop clients cache the session in memory: restart so the new account is really used.
+    let provider = result.provider;
+    let restarted = tokio::task::spawn_blocking(move || providers::restart_client(provider))
+        .await
+        .unwrap_or(false);
+    if restarted {
+        result.message.push_str(" (client restarted)");
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -572,4 +587,22 @@ async fn fetch_github_login(http: &reqwest::Client, token: &str) -> Option<Strin
         .ok()?;
     let val: serde_json::Value = resp.json().await.ok()?;
     val["login"].as_str().map(ToOwned::to_owned)
+}
+
+/// Retries transient transport failures so a flaky network never leaves cards in a failed state.
+async fn fetch_quota_with_retry(
+    http: &reqwest::Client,
+    provider: ProviderKind,
+    secret: &serde_json::Value,
+) -> Result<providers::QuotaRefresh> {
+    let mut attempt = 0;
+    loop {
+        match providers::fetch_quota(http, provider, secret).await {
+            Err(AppError::Http(_)) if attempt < 2 => {
+                attempt += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(800 * attempt)).await;
+            }
+            other => return other,
+        }
+    }
 }

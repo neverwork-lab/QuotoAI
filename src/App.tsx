@@ -808,20 +808,6 @@ export function App() {
                                 <div>
                                   <div className="account-name">
                                     <span>{acc.name}</span>
-                                    {acc.stale && (
-                                      <span
-                                        title={acc.lastError}
-                                        style={{
-                                          fontSize: 10,
-                                          padding: "1px 5px",
-                                          borderRadius: 4,
-                                          background: "rgba(245, 158, 11, 0.15)",
-                                          color: "#fbbf24",
-                                        }}
-                                      >
-                                        {t("staleBadge")}
-                                      </span>
-                                    )}
                                   </div>
                                   <div className="account-meta">
                                     {(() => {
@@ -932,7 +918,7 @@ export function App() {
                                 disabled={switchingId === acc.id}
                                 onClick={() => handleSwitch(acc)}
                               >
-                                {switchingId === acc.id ? t("switchingBtn") : t("switchBtn")}
+                                {switchingId === acc.id ? (<><Loader2 size={12} className="spin" /> {t("switchingBtn")}</>) : t("switchBtn")}
                               </button>
                             )}
                           </div>

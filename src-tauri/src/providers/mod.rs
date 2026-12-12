@@ -149,6 +149,14 @@ pub fn apply_switch(provider: ProviderKind, secret: &Value) -> Result<SwitchBack
     }
 }
 
+/// Restarts the provider's desktop client (if running) so a switched credential takes effect.
+pub fn restart_client(provider: ProviderKind) -> bool {
+    match provider {
+        ProviderKind::Codex => codex::restart_desktop(),
+        _ => false,
+    }
+}
+
 pub fn verify_switch(provider: ProviderKind, secret: &Value) -> Result<bool> {
     match provider {
         ProviderKind::Codex => codex::verify_switch(secret),

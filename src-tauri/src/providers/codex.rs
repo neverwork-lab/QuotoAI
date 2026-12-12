@@ -322,6 +322,71 @@ pub fn apply_switch(secret: &Value) -> Result<SwitchBackup> {
     })
 }
 
+/// Codex Desktop (Microsoft Store build) keeps its session in memory, so rewriting
+/// `~/.codex/auth.json` alone does not change the running app. Restart it so the new
+/// account takes effect. Returns `true` if the desktop app was running and relaunched.
+#[cfg(windows)]
+pub fn restart_desktop() -> bool {
+    use std::os::windows::process::CommandExt;
+    use sysinfo::{ProcessesToUpdate, System};
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const STORE_APP_ID: &str = r"shell:AppsFolder\OpenAI.Codex_2p2nqsd0c76g0!App";
+
+    fn store_pids() -> Vec<u32> {
+        let mut sys = System::new();
+        sys.refresh_processes(ProcessesToUpdate::All, true);
+        sys.processes()
+            .iter()
+            .filter(|(_, p)| {
+                p.exe().is_some_and(|e| {
+                    e.to_string_lossy()
+                        .to_ascii_lowercase()
+                        .contains("\\windowsapps\\openai.codex_")
+                })
+            })
+            .map(|(pid, _)| pid.as_u32())
+            .collect()
+    }
+
+    let pids = store_pids();
+    if pids.is_empty() {
+        return false;
+    }
+
+    let kill = |force: bool| {
+        for pid in store_pids() {
+            let mut cmd = std::process::Command::new("taskkill");
+            cmd.args(["/PID", &pid.to_string(), "/T"]);
+            if force {
+                cmd.arg("/F");
+            }
+            let _ = cmd.creation_flags(CREATE_NO_WINDOW).status();
+        }
+    };
+
+    kill(false);
+    let mut waited = 0;
+    while waited < 40 && !store_pids().is_empty() {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        waited += 1;
+    }
+    if !store_pids().is_empty() {
+        kill(true);
+        std::thread::sleep(std::time::Duration::from_millis(800));
+    }
+
+    std::process::Command::new("explorer.exe")
+        .arg(STORE_APP_ID)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .is_ok()
+}
+
+#[cfg(not(windows))]
+pub fn restart_desktop() -> bool {
+    false
+}
 pub fn verify_switch(secret: &Value) -> Result<bool> {
     let target = auth_json_path()?;
     if !target.exists() {
