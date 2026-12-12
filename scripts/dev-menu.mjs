@@ -29,10 +29,8 @@ const SECTIONS = [
         key: "1",
         label: "Tauri Desktop Dev",
         desc: "Tauri 桌面热更新开发",
-        cmd:
-          process.platform === "win32"
-            ? "taskkill /F /IM ai-accounts-manager.exe >nul 2>&1 & npm run tauri dev"
-            : "npm run tauri dev",
+        preCmd: process.platform === "win32" ? "taskkill /F /IM ai-accounts-manager.exe >nul 2>&1" : "",
+        cmd: "npm run tauri dev",
       },
       {
         key: "2",
@@ -254,25 +252,26 @@ function tabTitleFromBanner(banner) {
   return title;
 }
 
-function writeMenuCmdScript(cwd, cmdLine, banner) {
+function writeMenuCmdScript(cwd, cmdLine, banner, preCmd = "") {
   const dir = path.join(os.tmpdir(), "ai-accounts-manager-menu");
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `run-${process.pid}-${Date.now()}.cmd`);
   const title = tabTitleFromBanner(banner);
   const lines = ["@echo off", "chcp 65001 >nul", `cd /d ${quoteArg(cwd)}`];
   if (title) lines.push(`title ${title}`);
-  lines.push(cmdLine, "");
+  if (preCmd) lines.push(preCmd);
+  lines.push(`call ${cmdLine}`, "");
   fs.writeFileSync(file, lines.join("\r\n"), "utf8");
   return file;
 }
 
-function launchInNewWindow(title, cmd) {
+function launchInNewWindow(title, cmd, preCmd = "") {
   const banner = tabTitleFromBanner(title);
 
   if (process.platform === "win32") {
     const wt = windowsTerminalPath();
     const cmdExe = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe");
-    const scriptPath = writeMenuCmdScript(ROOT, cmd, banner);
+    const scriptPath = writeMenuCmdScript(ROOT, cmd, banner, preCmd);
 
     if (wt) {
       const args = [
@@ -352,7 +351,7 @@ async function main() {
         statusLine = color(`Invalid / 无效选项: ${answer}`, "31");
         continue;
       }
-      launchInNewWindow(`AI Accounts Manager - ${item.label}`, item.cmd);
+      launchInNewWindow(`AI Accounts Manager - ${item.label}`, item.cmd, item.preCmd || "");
       statusLine = color(`✔ Launched / 已在新窗口启动: ${item.label}`, "32");
     }
   } finally {
