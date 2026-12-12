@@ -1,0 +1,154 @@
+export type ProviderKind =
+  | "codex"
+  | "antigravity"
+  | "claude"
+  | "cursor"
+  | "copilot"
+  | "muse";
+
+export type CurrencyCode = "USD" | "CNY" | "EUR" | "HKD" | "JPY" | "CUSTOM";
+export type BillingCycle = "monthly" | "quarterly" | "yearly" | "one_time" | "custom";
+
+export const PROVIDER_ORDER: ProviderKind[] = [
+  "codex",
+  "antigravity",
+  "claude",
+  "cursor",
+  "copilot",
+  "muse",
+];
+
+export interface ProviderTheme {
+  accent: string;
+  softBg: string;
+  border: string;
+  badgeText: string;
+  shortTag: string;
+}
+
+export const PROVIDER_THEMES: Record<ProviderKind, ProviderTheme> = {
+  codex: {
+    accent: "#10A37F",
+    softBg: "rgba(16, 163, 127, 0.12)",
+    border: "rgba(16, 163, 127, 0.50)",
+    badgeText: "#34D399",
+    shortTag: "OPENAI",
+  },
+  antigravity: {
+    accent: "#4285F4",
+    softBg: "rgba(66, 133, 244, 0.12)",
+    border: "rgba(66, 133, 244, 0.50)",
+    badgeText: "#60A5FA",
+    shortTag: "GOOGLE",
+  },
+  claude: {
+    accent: "#D97757",
+    softBg: "rgba(217, 119, 87, 0.13)",
+    border: "rgba(217, 119, 87, 0.52)",
+    badgeText: "#F09A7E",
+    shortTag: "ANTHROPIC",
+  },
+  cursor: {
+    accent: "#8B5CF6",
+    softBg: "rgba(139, 92, 246, 0.13)",
+    border: "rgba(139, 92, 246, 0.50)",
+    badgeText: "#A78BFA",
+    shortTag: "CURSOR",
+  },
+  copilot: {
+    accent: "#38BDF8",
+    softBg: "rgba(56, 189, 248, 0.12)",
+    border: "rgba(56, 189, 248, 0.50)",
+    badgeText: "#7DD3FC",
+    shortTag: "GITHUB",
+  },
+  muse: {
+    accent: "#EC4899",
+    softBg: "rgba(236, 72, 153, 0.12)",
+    border: "rgba(236, 72, 153, 0.50)",
+    badgeText: "#F472B6",
+    shortTag: "META",
+  },
+};
+
+export const PLAN_OPTIONS: Record<ProviderKind, string[]> = {
+  codex: ["Free", "Plus", "Pro", "Team", "Enterprise"],
+  antigravity: ["Free", "AI Plus", "AI Pro", "AI Ultra", "Workspace"],
+  claude: ["Free", "Pro", "Max 5x", "Max 20x", "Team"],
+  cursor: ["Hobby", "Pro", "Pro+", "Ultra", "Business"],
+  copilot: ["Free", "Pro", "Pro+", "Business", "Enterprise"],
+  muse: ["Free", "Plus", "Power", "Maximum"],
+};
+
+export const DEFAULT_BILLING: Record<ProviderKind, { plan: string; amount: number }> = {
+  codex: { plan: "Plus", amount: 20 },
+  antigravity: { plan: "AI Plus", amount: 19.99 },
+  claude: { plan: "Pro", amount: 20 },
+  cursor: { plan: "Pro", amount: 20 },
+  copilot: { plan: "Pro", amount: 10 },
+  muse: { plan: "Power", amount: 20 },
+};
+
+export const CURRENCY_SYMBOLS: Record<string, string> = {
+  USD: "$",
+  CNY: "¥",
+  EUR: "€",
+  HKD: "HK$",
+  JPY: "¥",
+};
+
+export interface BillingInfo {
+  currency: CurrencyCode;
+  customCurrencySymbol?: string;
+  amount: number;
+  cycle: BillingCycle;
+  customCycleLabel?: string;
+}
+
+export interface QuotaBar {
+  labelKey: string;
+  remainingPct: number;
+}
+
+export interface AccountRecord {
+  id: string;
+  provider: ProviderKind;
+  name: string;
+  email: string;
+  plan: string;
+  billing: BillingInfo;
+  renewalDate: string;
+  isCurrent: boolean;
+  bars: QuotaBar[];
+  resetTimeIso?: string;
+  resetTimeLabel: string;
+  stale: boolean;
+  lastError?: string;
+}
+
+export interface AccountMetaPatch {
+  id: string;
+  name: string;
+  email: string;
+  plan: string;
+  billing: BillingInfo;
+  renewalDate: string;
+}
+
+export interface OAuthPendingSession {
+  sessionId: string;
+  provider: ProviderKind;
+  mode: "oauth" | "device-code";
+  authUrl: string;
+  userCode?: string;
+  status: "pending" | "completed" | "failed" | "cancelled";
+  error?: string;
+  account?: AccountRecord;
+}
+
+export interface SwitchResult {
+  switchedToId: string;
+  provider: ProviderKind;
+  verified: boolean;
+  message: string;
+}

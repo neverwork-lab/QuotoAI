@@ -27,12 +27,16 @@ If you use multiple AI coding subscriptions (for example, 3–4 ChatGPT/Codex ac
 
 ---
 
-## Supported Providers (Planned & In Progress)
+## Supported Providers (v0.1)
 
-| Provider | Clients Covered | Quota Windows | Switching Mechanism |
+| Provider | Clients Covered | Quota Windows | Switching & Auth Mechanism |
 |---|---|---|---|
-| **OpenAI Codex** | Codex CLI (`~/.codex/auth.json`) & Codex Desktop | 5-hour window, Weekly window, Reset time | Atomic credential swap + process restart & verification |
-| **Google AI Plus / Antigravity** | Antigravity IDE & `agy` CLI | Per-model group quotas (e.g. Gemini Pro, Gemini Flash) + Reset time | OAuth keyring + IDE local state (`state.vscdb`) transaction |
+| **OpenAI Codex** | Codex CLI (`~/.codex/auth.json`) & Codex Desktop | 5-hour window, Weekly window, Reset time | OAuth PKCE / Device Code / Local import + atomic swap & verification |
+| **Google Antigravity** | Antigravity IDE & `agy` CLI | Per-model group quotas (Gemini Pro, Gemini Flash, etc.) | Google OAuth loopback / OS keyring + `state.vscdb` transaction |
+| **Claude Code** | Claude Code CLI & Claude Desktop | 5-hour window, Weekly window | Local credentials / OAuth + atomic swap & verification |
+| **Cursor** | Cursor IDE | Fast requests & Monthly quota | Local `state.vscdb` import + SQLite transactional swap |
+| **GitHub Copilot** | GitHub Copilot CLI / IDE | Premium requests & Completions | GitHub OAuth Device Code Flow + local hosts/apps swap |
+| **Meta Muse** | Muse Code CLI & Muse Spark | 5-hour rolling window & Weekly tokens | Local session import / OAuth + atomic swap |
 
 ---
 

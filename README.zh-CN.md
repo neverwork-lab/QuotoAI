@@ -27,12 +27,16 @@
 
 ---
 
-## 支持的平台（规划与开发中）
+## 支持的平台（v0.1）
 
-| 平台 | 覆盖客户端 | 额度维度 | 切换机制 |
+| 平台 | 覆盖客户端 | 额度维度 | 授权与切换机制 |
 |---|---|---|---|
-| **OpenAI Codex** | Codex CLI (`~/.codex/auth.json`) 与 Codex Desktop | 5 小时窗口、每周额度、恢复时间 | 原子化凭证替换 + 客户端重启与身份校验 |
-| **Google AI Plus / Antigravity** | Antigravity IDE 与 `agy` CLI | 分模型组额度（如 Gemini Pro / Gemini Flash）+ 恢复时间 | OAuth 凭证库 + IDE 本地状态 (`state.vscdb`) 事务切换 |
+| **OpenAI Codex** | Codex CLI (`~/.codex/auth.json`) 与 Codex Desktop | 5 小时窗口、每周额度、恢复时间 | OAuth PKCE / 设备码 / 本地导入 + 原子化凭证替换与校验 |
+| **Google Antigravity** | Antigravity IDE 与 `agy` CLI | 分模型组额度（Gemini Pro / Flash 等） | Google OAuth 回调 / 系统钥匙串 + `state.vscdb` 事务切换 |
+| **Claude Code** | Claude Code CLI 与 Claude Desktop | 5 小时窗口、每周额度 | 本地凭证导入 / OAuth + 原子化替换与校验 |
+| **Cursor** | Cursor IDE | 快速请求与月度额度 | `state.vscdb` 凭证导入 + SQLite 事务切换 |
+| **GitHub Copilot** | GitHub Copilot CLI / IDE | 高级请求与补全额度 | GitHub OAuth 设备码授权 + 本地配置原子替换 |
+| **Meta Muse** | Muse Code CLI 与 Muse Spark | 5 小时滚动窗口与每周 Token | 本地会话导入 / OAuth + 原子化替换 |
 
 ---
 
