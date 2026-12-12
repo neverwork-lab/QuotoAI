@@ -322,6 +322,26 @@ pub fn apply_switch(secret: &Value) -> Result<SwitchBackup> {
     })
 }
 
+/// Whether the Codex Desktop app is currently running.
+#[cfg(windows)]
+pub fn desktop_running() -> bool {
+    use sysinfo::{ProcessesToUpdate, System};
+    let mut sys = System::new();
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    sys.processes().values().any(|p| {
+        p.exe().is_some_and(|e| {
+            e.to_string_lossy()
+                .to_ascii_lowercase()
+                .contains("\\windowsapps\\openai.codex_")
+        })
+    })
+}
+
+#[cfg(not(windows))]
+pub fn desktop_running() -> bool {
+    false
+}
+
 /// Codex Desktop (Microsoft Store build) keeps its session in memory, so rewriting
 /// `~/.codex/auth.json` alone does not change the running app. Restart it so the new
 /// account takes effect. Returns `true` if the desktop app was running and relaunched.

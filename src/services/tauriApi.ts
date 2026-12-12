@@ -46,6 +46,10 @@ export async function switchAccount(accountId: string): Promise<SwitchResult> {
   return invoke<SwitchResult>("switch_account", { accountId });
 }
 
+export async function restartProviderClient(provider: ProviderKind): Promise<boolean> {
+  return invoke<boolean>("restart_provider_client", { provider });
+}
+
 export async function updateAccountMeta(patch: AccountMetaPatch): Promise<AccountRecord> {
   return invoke<AccountRecord>("update_account_meta", { patch });
 }

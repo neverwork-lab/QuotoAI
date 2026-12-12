@@ -132,6 +132,8 @@ export function App() {
   const [pendingAuth, setPendingAuth] = useState<PendingUiAuth | null>(null);
   const [editingAccount, setEditingAccount] = useState<AccountRecord | null>(null);
   const [deletingAccount, setDeletingAccount] = useState<AccountRecord | null>(null);
+  const [restartPrompt, setRestartPrompt] = useState<{ provider: ProviderKind; name: string } | null>(null);
+  const [restarting, setRestarting] = useState(false);
 
   const refreshInFlightRef = useRef(false);
   const lastRefreshAtRef = useRef(0);
@@ -358,6 +360,20 @@ export function App() {
     }
   };
 
+  const handleConfirmRestart = async () => {
+    if (!restartPrompt) return;
+    setRestarting(true);
+    try {
+      await api.restartProviderClient(restartPrompt.provider);
+      showToast(t("restartedToast"));
+    } catch (err) {
+      showToast(t("errorPrefix", { msg: String(err) }), true);
+    } finally {
+      setRestarting(false);
+      setRestartPrompt(null);
+    }
+  };
+
   const handleSwitch = async (target: AccountRecord) => {
     if (switchingId || target.isCurrent) return;
     setSwitchingId(target.id);
@@ -377,7 +393,8 @@ export function App() {
     }
 
     try {
-      await api.switchAccount(target.id);
+      const res = await api.switchAccount(target.id);
+      if (res.clientRunning) setRestartPrompt({ provider: target.provider, name: target.name });
       setAccounts((prev) =>
         prev.map((acc) => {
           if (acc.provider !== target.provider) return acc;
@@ -1291,6 +1308,26 @@ export function App() {
               </button>
               <button className="btn-primary" onClick={handleSaveEdit}>
                 {t("saveChanges")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Restart client prompt */}
+      {restartPrompt && (
+        <div className="modal-backdrop">
+          <div className="modal-card" style={{ width: 420 }}>
+            <div className="modal-title">{t("restartTitle")}</div>
+            <div style={{ fontSize: 13, color: "var(--text-secondary)", lineHeight: 1.6 }}>
+              {t("restartDesc", { name: restartPrompt.name, provider: t(`tab_${restartPrompt.provider}`) })}
+            </div>
+            <div className="modal-actions">
+              <button className="btn-secondary" disabled={restarting} onClick={() => setRestartPrompt(null)}>
+                {t("restartLater")}
+              </button>
+              <button className="btn-primary" disabled={restarting} onClick={handleConfirmRestart}>
+                {restarting ? <Loader2 size={13} className="spin" /> : null} {t("restartNow")}
               </button>
             </div>
           </div>

@@ -34,6 +34,7 @@ pub fn run() {
             commands::poll_oauth_login,
             commands::cancel_oauth_login,
             commands::switch_account,
+            commands::restart_provider_client,
             commands::update_account_meta,
             commands::delete_account,
         ])

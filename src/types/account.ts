@@ -243,4 +243,5 @@ export interface SwitchResult {
   provider: ProviderKind;
   verified: boolean;
   message: string;
+  clientRunning: boolean;
 }

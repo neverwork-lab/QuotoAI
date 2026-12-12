@@ -43,6 +43,7 @@ pub fn switch_account(vault: &Vault, target_id: &str) -> Result<SwitchResult> {
         switched_to_id: target.id,
         provider: target.provider,
         verified,
+        client_running: false,
         message: format!("Switched {} to {}", target.provider.as_str(), target.name),
     })
 }

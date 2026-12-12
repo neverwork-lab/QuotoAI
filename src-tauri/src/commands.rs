@@ -470,15 +470,20 @@ pub async fn switch_account(
         crate::switcher::switch_account(&vault, &account_id)?
     };
 
-    // Desktop clients cache the session in memory: restart so the new account is really used.
+    // Desktop clients cache the session in memory. Never restart silently: report it so the UI can ask.
     let provider = result.provider;
-    let restarted = tokio::task::spawn_blocking(move || providers::restart_client(provider))
+    result.client_running = tokio::task::spawn_blocking(move || providers::client_running(provider))
         .await
         .unwrap_or(false);
-    if restarted {
-        result.message.push_str(" (client restarted)");
-    }
     Ok(result)
+}
+
+/// Restarts the provider's desktop client after the user confirmed it.
+#[tauri::command]
+pub async fn restart_provider_client(provider: ProviderKind) -> Result<bool> {
+    Ok(tokio::task::spawn_blocking(move || providers::restart_client(provider))
+        .await
+        .unwrap_or(false))
 }
 
 #[tauri::command]

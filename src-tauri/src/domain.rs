@@ -161,6 +161,9 @@ pub struct SwitchResult {
     pub provider: ProviderKind,
     pub verified: bool,
     pub message: String,
+    /// True when the provider's desktop client is running and must be restarted to apply the switch.
+    #[serde(default)]
+    pub client_running: bool,
 }
 
 /// Evaluates whether an account has usable primary quota remaining.

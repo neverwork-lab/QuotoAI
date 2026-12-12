@@ -108,6 +108,11 @@ const resources = {
       confirmDeleteTitle: "确认删除账号？",
       confirmDeleteDesc: "将从本地保险库移除「{{name}}」的授权凭证，不会影响官方订阅本身。",
       confirmDeleteBtn: "确认删除",
+      restartTitle: "需要重启客户端",
+      restartDesc: "账号已切换为「{{name}}」。{{provider}} 桌面客户端正在运行，需要重启才会使用新账号。立即重启吗？重启会中断正在进行的任务。",
+      restartNow: "立即重启",
+      restartLater: "稍后手动重启",
+      restartedToast: "已重启客户端",
     },
   },
   en: {
@@ -216,6 +221,11 @@ const resources = {
       confirmDeleteTitle: "Remove Account?",
       confirmDeleteDesc: "This removes \"{{name}}\" from your local vault without affecting your subscription.",
       confirmDeleteBtn: "Remove",
+      restartTitle: "Restart client required",
+      restartDesc: "Switched to \"{{name}}\". The {{provider}} desktop app is running and must restart to use the new account. Restart now? Running tasks will be interrupted.",
+      restartNow: "Restart now",
+      restartLater: "I'll restart it later",
+      restartedToast: "Client restarted",
     },
   },
 };

@@ -157,6 +157,14 @@ pub fn restart_client(provider: ProviderKind) -> bool {
     }
 }
 
+/// Whether the provider's desktop client is running (and would need a restart after a switch).
+pub fn client_running(provider: ProviderKind) -> bool {
+    match provider {
+        ProviderKind::Codex => codex::desktop_running(),
+        _ => false,
+    }
+}
+
 pub fn verify_switch(provider: ProviderKind, secret: &Value) -> Result<bool> {
     match provider {
         ProviderKind::Codex => codex::verify_switch(secret),
