@@ -57,6 +57,11 @@ function getBarTone(pct: number): "high" | "mid" | "zero" {
   return "high";
 }
 
+function isFreePlan(plan: string): boolean {
+  const lower = plan.trim().toLowerCase();
+  return lower === "free" || lower === "hobby";
+}
+
 function isAccountAvailable(acc: AccountRecord): boolean {
   return (acc.bars[0]?.remainingPct ?? 100) > 0;
 }
@@ -191,7 +196,7 @@ export function App() {
     const total = accounts.length;
     const available = accounts.filter(isAccountAvailable).length;
     const monthlyUsd = accounts.reduce((sum, acc) => {
-      if (acc.billing.currency !== "USD") return sum;
+      if (isFreePlan(acc.plan) || acc.billing.currency !== "USD") return sum;
       if (acc.billing.cycle === "monthly") return sum + acc.billing.amount;
       if (acc.billing.cycle === "quarterly") return sum + acc.billing.amount / 3;
       if (acc.billing.cycle === "yearly") return sum + acc.billing.amount / 12;
@@ -715,8 +720,9 @@ export function App() {
                                   <div className="account-meta">
                                     {(() => {
                                       const parts: string[] = [];
+                                      const free = isFreePlan(acc.plan);
                                       if (acc.plan) parts.push(acc.plan);
-                                      if (acc.billing.amount > 0 || acc.billing.currency !== "NONE") {
+                                      if (!free && (acc.billing.amount > 0 || acc.billing.currency !== "NONE")) {
                                         const sym =
                                           acc.billing.currency === "NONE"
                                             ? ""
@@ -731,7 +737,7 @@ export function App() {
                                               : `/${t(`cycle_${acc.billing.cycle}`)}`;
                                         parts.push(`${sym}${acc.billing.amount}${cycleStr}`);
                                       }
-                                      if (acc.renewalDate) {
+                                      if (!free && acc.renewalDate) {
                                         parts.push(t("expiresOn", { date: acc.renewalDate }));
                                       }
                                       return parts.map((text, idx) => (
@@ -1033,9 +1039,20 @@ export function App() {
                       value={isCustomPlan ? "__custom__" : editingAccount.plan}
                       onChange={(e) => {
                         const val = e.target.value;
+                        const nextPlan = val === "__custom__" ? "" : val;
                         setEditingAccount({
                           ...editingAccount,
-                          plan: val === "__custom__" ? "" : val,
+                          plan: nextPlan,
+                          ...(isFreePlan(nextPlan)
+                            ? {
+                                billing: {
+                                  ...editingAccount.billing,
+                                  currency: "NONE" as CurrencyCode,
+                                  amount: 0,
+                                },
+                                renewalDate: "",
+                              }
+                            : {}),
                         });
                       }}
                     >
@@ -1063,114 +1080,118 @@ export function App() {
               })()}
             </div>
 
-            <div className="field">
-              <label>{t("costLabel")}</label>
-              <div className="billing-row">
-                <select
-                  value={editingAccount.billing.currency}
-                  onChange={(e) =>
-                    setEditingAccount({
-                      ...editingAccount,
-                      billing: {
-                        ...editingAccount.billing,
-                        currency: e.target.value as CurrencyCode,
-                      },
-                    })
-                  }
-                >
-                  <option value="NONE">{t("notSetOption")}</option>
-                  {PROVIDER_CURRENCIES[editingAccount.provider].map((code) => (
-                    <option key={code} value={code}>
-                      {code} ({CURRENCY_SYMBOLS[code]})
-                    </option>
-                  ))}
-                  <option value="CUSTOM">{t("customOption")}</option>
-                </select>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={editingAccount.billing.amount}
-                  onChange={(e) =>
-                    setEditingAccount({
-                      ...editingAccount,
-                      billing: {
-                        ...editingAccount.billing,
-                        amount: Math.max(0, Number(e.target.value) || 0),
-                      },
-                    })
-                  }
-                />
-                <select
-                  value={editingAccount.billing.cycle}
-                  onChange={(e) =>
-                    setEditingAccount({
-                      ...editingAccount,
-                      billing: {
-                        ...editingAccount.billing,
-                        cycle: e.target.value as BillingCycle,
-                      },
-                    })
-                  }
-                >
-                  <option value="monthly">/{t("cycle_monthly")}</option>
-                  <option value="quarterly">/{t("cycle_quarterly")}</option>
-                  <option value="yearly">/{t("cycle_yearly")}</option>
-                  <option value="one_time">{t("cycle_one_time")}</option>
-                  <option value="custom">{t("customOption")}</option>
-                </select>
-              </div>
-              {(editingAccount.billing.currency === "CUSTOM" ||
-                editingAccount.billing.cycle === "custom") && (
-                <div className="custom-inline-row">
-                  {editingAccount.billing.currency === "CUSTOM" ? (
-                    <input
-                      placeholder={t("customCurrencyPlaceholder")}
-                      value={editingAccount.billing.customCurrencySymbol || ""}
+            {!isFreePlan(editingAccount.plan) && (
+              <>
+                <div className="field">
+                  <label>{t("costLabel")}</label>
+                  <div className="billing-row">
+                    <select
+                      value={editingAccount.billing.currency}
                       onChange={(e) =>
                         setEditingAccount({
                           ...editingAccount,
                           billing: {
                             ...editingAccount.billing,
-                            customCurrencySymbol: e.target.value,
+                            currency: e.target.value as CurrencyCode,
                           },
                         })
                       }
-                    />
-                  ) : (
-                    <div />
-                  )}
-                  {editingAccount.billing.cycle === "custom" ? (
+                    >
+                      <option value="NONE">{t("notSetOption")}</option>
+                      {PROVIDER_CURRENCIES[editingAccount.provider].map((code) => (
+                        <option key={code} value={code}>
+                          {code} ({CURRENCY_SYMBOLS[code]})
+                        </option>
+                      ))}
+                      <option value="CUSTOM">{t("customOption")}</option>
+                    </select>
                     <input
-                      placeholder={t("customCyclePlaceholder")}
-                      value={editingAccount.billing.customCycleLabel || ""}
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={editingAccount.billing.amount}
                       onChange={(e) =>
                         setEditingAccount({
                           ...editingAccount,
                           billing: {
                             ...editingAccount.billing,
-                            customCycleLabel: e.target.value,
+                            amount: Math.max(0, Number(e.target.value) || 0),
                           },
                         })
                       }
                     />
-                  ) : (
-                    <div />
+                    <select
+                      value={editingAccount.billing.cycle}
+                      onChange={(e) =>
+                        setEditingAccount({
+                          ...editingAccount,
+                          billing: {
+                            ...editingAccount.billing,
+                            cycle: e.target.value as BillingCycle,
+                          },
+                        })
+                      }
+                    >
+                      <option value="monthly">/{t("cycle_monthly")}</option>
+                      <option value="quarterly">/{t("cycle_quarterly")}</option>
+                      <option value="yearly">/{t("cycle_yearly")}</option>
+                      <option value="one_time">{t("cycle_one_time")}</option>
+                      <option value="custom">{t("customOption")}</option>
+                    </select>
+                  </div>
+                  {(editingAccount.billing.currency === "CUSTOM" ||
+                    editingAccount.billing.cycle === "custom") && (
+                    <div className="custom-inline-row">
+                      {editingAccount.billing.currency === "CUSTOM" ? (
+                        <input
+                          placeholder={t("customCurrencyPlaceholder")}
+                          value={editingAccount.billing.customCurrencySymbol || ""}
+                          onChange={(e) =>
+                            setEditingAccount({
+                              ...editingAccount,
+                              billing: {
+                                ...editingAccount.billing,
+                                customCurrencySymbol: e.target.value,
+                              },
+                            })
+                          }
+                        />
+                      ) : (
+                        <div />
+                      )}
+                      {editingAccount.billing.cycle === "custom" ? (
+                        <input
+                          placeholder={t("customCyclePlaceholder")}
+                          value={editingAccount.billing.customCycleLabel || ""}
+                          onChange={(e) =>
+                            setEditingAccount({
+                              ...editingAccount,
+                              billing: {
+                                ...editingAccount.billing,
+                                customCycleLabel: e.target.value,
+                              },
+                            })
+                          }
+                        />
+                      ) : (
+                        <div />
+                      )}
+                    </div>
                   )}
                 </div>
-              )}
-            </div>
 
-            <div className="field">
-              <label>{t("expiryLabel")}</label>
-              <input
-                type="date"
-                value={editingAccount.renewalDate}
-                onChange={(e) =>
-                  setEditingAccount({ ...editingAccount, renewalDate: e.target.value })
-                }
-              />
-            </div>
+                <div className="field">
+                  <label>{t("expiryLabel")}</label>
+                  <input
+                    type="date"
+                    value={editingAccount.renewalDate}
+                    onChange={(e) =>
+                      setEditingAccount({ ...editingAccount, renewalDate: e.target.value })
+                    }
+                  />
+                </div>
+              </>
+            )}
 
             <div className="modal-actions">
               <button className="btn-secondary" onClick={() => setEditingAccount(null)}>
