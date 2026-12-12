@@ -93,6 +93,7 @@ pub fn account_from_credential(credential: &Value, is_current: bool) -> Result<(
         .unwrap_or(&email);
     let org_id = credential["tokens"]["account_id"]
         .as_str()
+        .or_else(|| claims["https://api.openai.com/auth"]["chatgpt_account_id"].as_str())
         .unwrap_or("default");
 
     let is_free = plan.eq_ignore_ascii_case("free");
@@ -132,7 +133,6 @@ pub async fn fetch_quota(
     http: &reqwest::Client,
     secret: &Value,
 ) -> Result<QuotaRefresh> {
-    let mut updated_secret: Option<Value> = None;
     let access_token = secret["tokens"]["access_token"]
         .as_str()
         .ok_or_else(|| AppError::AuthExpired("codex".into()))?;
@@ -156,9 +156,8 @@ pub async fn fetch_quota(
                 let retry = retry_req.send().await?;
                 if retry.status().is_success() {
                     let body: Value = retry.json().await?;
-                    updated_secret = Some(new_secret);
                     let mut parsed = parse_wham_usage(&body);
-                    parsed.updated_secret = updated_secret;
+                    parsed.updated_secret = Some(new_secret);
                     return Ok(parsed);
                 }
             }
@@ -246,18 +245,25 @@ pub fn parse_wham_usage(body: &Value) -> QuotaRefresh {
     let primary = &rate_limit["primary_window"];
     let secondary = &rate_limit["secondary_window"];
 
+    let is_free_plan = body["plan_type"]
+        .as_str()
+        .is_some_and(|p| p.eq_ignore_ascii_case("free"));
+
     let has_primary = primary["used_percent"].as_f64().is_some_and(f64::is_finite);
-    let has_secondary = secondary["used_percent"]
-        .as_f64()
-        .is_some_and(f64::is_finite);
+    let has_secondary = !is_free_plan
+        && secondary["used_percent"]
+            .as_f64()
+            .is_some_and(f64::is_finite);
     let has_multiple = has_primary && has_secondary;
 
     let mut bars = Vec::new();
     if let Some(bar) = parse_window_bar(primary, has_multiple, "window5h") {
         bars.push(bar);
     }
-    if let Some(bar) = parse_window_bar(secondary, has_multiple, "windowWeekly") {
-        bars.push(bar);
+    if has_secondary {
+        if let Some(bar) = parse_window_bar(secondary, has_multiple, "windowWeekly") {
+            bars.push(bar);
+        }
     }
 
     // Include additional model-specific pools (e.g. Pro / Team extra limits) if present

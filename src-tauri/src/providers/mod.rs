@@ -76,6 +76,18 @@ pub fn import_local(
     }
 }
 
+pub struct LiveIdentity {
+    pub id: String,
+    pub email: String,
+}
+
+pub fn detect_live_identity(provider: ProviderKind) -> Option<LiveIdentity> {
+    import_local(provider).ok().map(|(acc, _)| LiveIdentity {
+        id: acc.id,
+        email: acc.email,
+    })
+}
+
 pub struct QuotaRefresh {
     pub bars: Vec<QuotaBar>,
     pub reset_time_iso: Option<String>,

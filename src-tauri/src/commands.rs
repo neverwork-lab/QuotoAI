@@ -33,7 +33,11 @@ pub fn load_accounts(state: State<'_, AppState>) -> Result<Vec<AccountRecord>> {
         .vault
         .lock()
         .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
-    vault.load_accounts()
+    let mut accounts = vault.load_accounts()?;
+    if sync_live_current_flags(&mut accounts) {
+        let _ = vault.save_accounts(&accounts);
+    }
+    Ok(accounts)
 }
 
 #[tauri::command]
@@ -84,6 +88,8 @@ pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<Accoun
         }
         updated_accounts.push(acc);
     }
+
+    sync_live_current_flags(&mut updated_accounts);
 
     let vault = state
         .vault
@@ -395,20 +401,52 @@ fn persist_authorized_account(
         .lock()
         .map_err(|_| AppError::Invalid("Vault lock poisoned".into()))?;
     let mut accounts = vault.load_accounts()?;
-    let has_current = accounts
-        .iter()
-        .any(|a| a.provider == account.provider && a.is_current);
-    if !has_current {
-        account.is_current = true;
-    }
+    account.is_current = false;
     if let Some(pos) = accounts.iter().position(|a| a.id == account.id) {
         accounts[pos] = account.clone();
     } else {
         accounts.push(account.clone());
     }
+    sync_live_current_flags(&mut accounts);
+    if let Some(updated) = accounts.iter().find(|a| a.id == account.id) {
+        account.is_current = updated.is_current;
+    }
     vault.set_secret(&account.id, secret)?;
     vault.save_accounts(&accounts)?;
     Ok(())
+}
+
+/// Synchronizes each account's `is_current` badge against the actual live local client credentials.
+fn sync_live_current_flags(accounts: &mut [AccountRecord]) -> bool {
+    let mut changed = false;
+    for provider in [
+        ProviderKind::Codex,
+        ProviderKind::Antigravity,
+        ProviderKind::Claude,
+        ProviderKind::Cursor,
+        ProviderKind::Copilot,
+        ProviderKind::Muse,
+    ] {
+        let has_provider = accounts.iter().any(|a| a.provider == provider);
+        if !has_provider {
+            continue;
+        }
+        let live = providers::detect_live_identity(provider);
+        for acc in accounts.iter_mut().filter(|a| a.provider == provider) {
+            let should_be_current = match &live {
+                Some(l) => {
+                    acc.id == l.id
+                        || (!l.email.is_empty() && acc.email.eq_ignore_ascii_case(&l.email))
+                }
+                None => false,
+            };
+            if acc.is_current != should_be_current {
+                acc.is_current = should_be_current;
+                changed = true;
+            }
+        }
+    }
+    changed
 }
 
 async fn fetch_github_login(http: &reqwest::Client, token: &str) -> Option<String> {
