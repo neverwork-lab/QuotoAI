@@ -1,17 +1,21 @@
-<p align="center">
-  <img src="public/quotoai.svg" width="96" alt="QuotoAI Logo" />
-</p>
+<div align="center">
 
-<h1 align="center">QuotoAI</h1>
+<img src="src-tauri/icons/128x128@2x.png" width="96" alt="QuotoAI 图标" />
 
-<p align="center">
-  <strong>看清每一份额度，创作永不撞墙。</strong><br/>
-  跨平台多 AI 订阅账号额度监控与一键切换桌面客户端（支持 Codex、Antigravity、Claude Code、Cursor、GitHub Copilot、Meta Muse）。
-</p>
+# QuotoAI
 
-<p align="center">
-  <a href="README.md">English</a> | 简体中文
-</p>
+**看清每一份额度，创作永不撞墙。**<br/>
+**一键查看并切换你的 Codex、Antigravity、Claude Code、Cursor、GitHub Copilot 与 Meta Muse 多订阅账号，桌面与系统托盘实时掌控剩余额度。**
+
+![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white)
+![开源协议: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)
+![支持平台: Windows | macOS | Linux](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-64748B)
+![加密保险库: AES-256-GCM](https://img.shields.io/badge/Vault-AES--256--GCM-8B5CF6)
+![多语言: 中文 | EN](https://img.shields.io/badge/i18n-%E4%B8%AD%E6%96%87%20%7C%20EN-38BDF8)
+
+[**品牌故事**](#品牌故事为什么叫-quotoai) · [**核心特性**](#核心特性) · [**支持平台**](#支持的平台v01) · [**源码构建**](#从源码构建) · [**参与贡献**](#参与贡献) · [**致敬项目**](#致敬与参考开源项目) · [**English**](README.md)
+
+</div>
 
 ---
 

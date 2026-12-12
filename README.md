@@ -1,17 +1,21 @@
-<p align="center">
-  <img src="public/quotoai.svg" width="96" alt="QuotoAI Logo" />
-</p>
+<div align="center">
 
-<h1 align="center">QuotoAI</h1>
+<img src="src-tauri/icons/128x128@2x.png" width="96" alt="QuotoAI icon" />
 
-<p align="center">
-  <strong>See every quota. Never hit a wall.</strong><br/>
-  Cross-platform desktop & system-tray manager for multiple AI subscription accounts (Codex, Antigravity, Claude Code, Cursor, GitHub Copilot, Meta Muse).
-</p>
+# QuotoAI
 
-<p align="center">
-  English | <a href="README.zh-CN.md">简体中文</a>
-</p>
+**See every quota. Never hit a wall.**<br/>
+**Switch between your Codex, Antigravity, Claude Code, Cursor, GitHub Copilot, and Meta Muse accounts in one click — and monitor real-time remaining quotas from your desktop or system tray.**
+
+![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)
+![Platform: Windows | macOS | Linux](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-64748B)
+![Vault: AES-256-GCM](https://img.shields.io/badge/Vault-AES--256--GCM-8B5CF6)
+![i18n: EN | 中文](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87-38BDF8)
+
+[**Brand Story**](#brand-story-why-quotoai) · [**Features**](#key-features) · [**Providers**](#supported-providers-v01) · [**Build from Source**](#build-from-source) · [**Contributing**](#contributing) · [**Acknowledgements**](#acknowledgements--reference-projects) · [**简体中文**](README.zh-CN.md)
+
+</div>
 
 ---
 
