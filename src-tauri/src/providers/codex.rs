@@ -96,6 +96,19 @@ pub fn account_from_credential(credential: &Value, is_current: bool) -> Result<(
         .or_else(|| claims["https://api.openai.com/auth"]["chatgpt_account_id"].as_str())
         .unwrap_or("default");
 
+    // Normalize stored credential to match Codex CLI's ~/.codex/auth.json schema
+    let mut normalized = credential.clone();
+    if let Some(root) = normalized.as_object_mut() {
+        root.entry("auth_mode")
+            .or_insert_with(|| Value::String("chatgpt".into()));
+        root.entry("OPENAI_API_KEY").or_insert(Value::Null);
+    }
+    if let Some(tokens_obj) = normalized["tokens"].as_object_mut() {
+        if !tokens_obj.contains_key("account_id") && org_id != "default" {
+            tokens_obj.insert("account_id".into(), Value::String(org_id.to_owned()));
+        }
+    }
+
     let is_free = plan.eq_ignore_ascii_case("free");
     let id = format!("codex-{}-{}", sanitize_id(subject), sanitize_id(org_id));
     let account = AccountRecord {
@@ -126,7 +139,7 @@ pub fn account_from_credential(credential: &Value, is_current: bool) -> Result<(
         stale: false,
         last_error: None,
     };
-    Ok((account, credential.clone()))
+    Ok((account, normalized))
 }
 
 pub async fn fetch_quota(

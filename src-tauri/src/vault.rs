@@ -137,8 +137,12 @@ impl Vault {
 }
 
 fn load_or_create_master_key(dir: &Path) -> Result<[u8; 32]> {
+    load_or_create_master_key_for(dir, KEYRING_SERVICE, KEYRING_USER)
+}
+
+fn load_or_create_master_key_for(dir: &Path, service: &str, user: &str) -> Result<[u8; 32]> {
     // Prefer OS credential store when available; fall back to local keyfile on headless environments.
-    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER) {
+    if let Ok(entry) = keyring::Entry::new(service, user) {
         if let Ok(encoded) = entry.get_password() {
             if let Ok(bytes) = STANDARD.decode(encoded.trim()) {
                 if bytes.len() == 32 {
@@ -150,7 +154,10 @@ fn load_or_create_master_key(dir: &Path) -> Result<[u8; 32]> {
         }
         let mut key = [0u8; 32];
         getrandom::fill(&mut key).map_err(|e| AppError::Crypto(format!("RNG failure: {e}")))?;
-        if entry.set_password(&STANDARD.encode(key)).is_ok() {
+        let encoded = STANDARD.encode(key);
+        if entry.set_password(&encoded).is_ok()
+            && entry.get_password().is_ok_and(|stored| stored.trim() == encoded)
+        {
             return Ok(key);
         }
     }
@@ -214,5 +221,34 @@ mod tests {
 
         vault.delete_secret("codex-1").unwrap();
         assert!(vault.get_secret("codex-1").unwrap().is_none());
+    }
+
+    #[test]
+    fn master_key_persists_across_reopen() {
+        let dir = tempdir().unwrap();
+        let test_user = format!("test-master-key-{}", uuid::Uuid::new_v4());
+
+        let key1 = load_or_create_master_key_for(dir.path(), KEYRING_SERVICE, &test_user).unwrap();
+        let vault1 = Vault {
+            dir: dir.path().to_path_buf(),
+            master_key: key1,
+        };
+        let secret = serde_json::json!({ "access_token": "persist_check_token" });
+        vault1.set_secret("acc-1", secret.clone()).unwrap();
+
+        let key2 = load_or_create_master_key_for(dir.path(), KEYRING_SERVICE, &test_user).unwrap();
+        assert_eq!(key1, key2, "Master key must remain identical across restarts");
+
+        let vault2 = Vault {
+            dir: dir.path().to_path_buf(),
+            master_key: key2,
+        };
+        let loaded = vault2.get_secret("acc-1").unwrap().unwrap();
+        assert_eq!(loaded, secret);
+
+        // Clean up temporary OS keyring entry
+        if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, &test_user) {
+            let _ = entry.delete_credential();
+        }
     }
 }

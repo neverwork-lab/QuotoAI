@@ -201,7 +201,15 @@ pub async fn start_oauth_login(
                                 acc.reset_time_label = q.reset_time_label;
                             }
                             if let Some(st) = app_handle.try_state::<AppState>() {
-                                let _ = persist_authorized_account(&st, &mut acc, sec);
+                                if let Err(err) = persist_authorized_account(&st, &mut acc, sec) {
+                                    sessions
+                                        .update(&sid, |s| {
+                                            s.status = "failed".into();
+                                            s.error = Some(err.to_string());
+                                        })
+                                        .await;
+                                    return;
+                                }
                             }
                             sessions
                                 .update(&sid, |s| {
@@ -283,7 +291,15 @@ pub async fn start_oauth_login(
                                     }
                                 }
                                 if let Some(st) = app_handle.try_state::<AppState>() {
-                                    let _ = persist_authorized_account(&st, &mut acc, sec);
+                                    if let Err(err) = persist_authorized_account(&st, &mut acc, sec) {
+                                        sessions
+                                            .update(&sid, |s| {
+                                                s.status = "failed".into();
+                                                s.error = Some(err.to_string());
+                                            })
+                                            .await;
+                                        return;
+                                    }
                                 }
                                 sessions
                                     .update(&sid, |s| {
