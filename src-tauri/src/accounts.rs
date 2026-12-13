@@ -259,6 +259,11 @@ pub async fn refresh_account_quota(
             account.last_error = None;
         }
         Err(err) => {
+            if account.provider == ProviderKind::Antigravity {
+                if let Some(plan) = providers::antigravity::fetch_membership(http, secret).await {
+                    account.plan = plan;
+                }
+            }
             account.stale = true;
             account.auth_expired |= matches!(err, AppError::AuthExpired(_));
             account.last_error = Some(err.to_string());

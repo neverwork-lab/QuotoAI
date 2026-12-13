@@ -114,6 +114,7 @@ pub async fn wait_for_loopback_code(
     listener: TcpListener,
     expected_state: &str,
     product_name: &str,
+    callback_path: &str,
 ) -> Result<String> {
     use std::time::Duration;
     use tokio::io::{AsyncBufReadExt, BufReader};
@@ -141,7 +142,7 @@ pub async fn wait_for_loopback_code(
             let Ok(parsed) = url::Url::parse(&format!("http://localhost{path}")) else {
                 continue;
             };
-            if parsed.path() != "/auth/callback" {
+            if parsed.path() != callback_path {
                 continue;
             }
             let params: HashMap<_, _> = parsed.query_pairs().collect();
@@ -209,7 +210,12 @@ mod tests {
         use tokio::net::TcpStream;
 
         let (listener, port) = bind_loopback_listener(None).await.unwrap();
-        let callback = tokio::spawn(wait_for_loopback_code(listener, "expected", "QuotoAI"));
+        let callback = tokio::spawn(wait_for_loopback_code(
+            listener,
+            "expected",
+            "QuotoAI",
+            "/auth/callback",
+        ));
         for (state, status) in [("different", "400 Bad Request"), ("expected", "200 OK")] {
             let mut socket = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
             socket.write_all(format!(

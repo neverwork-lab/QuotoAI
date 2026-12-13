@@ -28,9 +28,6 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             app.manage(AppState::new()?);
-            if let Some(window) = app.get_webview_window("main") {
-                window.set_title(&format!("QuotoAI v{}", app.package_info().version))?;
-            }
             tray::setup_tray(app.handle())?;
             tray::reveal_main_window(app.handle());
 
@@ -58,8 +55,6 @@ pub fn run() {
             accounts::refresh_all_quotas,
             accounts::import_local_account,
             authorization::start_oauth_login,
-            authorization::antigravity_oauth_is_configured,
-            authorization::configure_antigravity_oauth,
             authorization::start_local_reauthorization,
             authorization::poll_oauth_login,
             authorization::cancel_oauth_login,

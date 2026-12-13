@@ -13,13 +13,19 @@
 ![Vault: AES-256-GCM](https://img.shields.io/badge/Vault-AES--256--GCM-8B5CF6)
 ![i18n: EN | 中文](https://img.shields.io/badge/i18n-EN%20%7C%20%E4%B8%AD%E6%96%87-38BDF8)
 
-[**Brand Story**](#brand-story-why-quotoai) · [**Features**](#key-features) · [**Providers**](#supported-providers-v01) · [**Build from Source**](#build-from-source) · [**Contributing**](#contributing) · [**Acknowledgements**](#acknowledgements--reference-projects) · [**简体中文**](README.zh-CN.md)
+[**Why QuotoAI?**](#why-quotoai) · [**Features**](#key-features) · [**Providers**](#supported-providers-v01) · [**Build from Source**](#build-from-source) · [**Contributing**](#contributing) · [**Acknowledgements**](#acknowledgements--reference-projects) · [**简体中文**](README.zh-CN.md)
 
 </div>
 
+## Dashboard Preview
+
+See remaining quotas, reset times, and subscription costs across providers in one dashboard. Account names are partially redacted in this screenshot.
+
+![QuotoAI dashboard showing accounts, remaining quotas, reset times, and subscription costs](docs/images/quotoai-dashboard.png)
+
 ---
 
-## Brand Story: Why "QuotoAI"?
+## Why "QuotoAI"?
 
 **QuotoAI** combines **Quota** and **Auto** with **AI**, the services it monitors.
 

@@ -6,6 +6,8 @@ const resources = {
   "zh-CN": {
     translation: {
       appTitle: "QuotoAI",
+      appleRelayHint:
+        "Apple 隐藏邮箱：这是转发别名，无法获取真实邮箱或确认本次登录方式。可通过编辑设置易识别的账号名。",
       demoMode: "演示模式",
       demoModeOn: "DEV · 演示：开",
       demoModeOff: "DEV · 演示：关",
@@ -93,22 +95,10 @@ const resources = {
       authLoginBtn: "登录授权",
       authAddMoreBtn: "继续添加账号",
       importLocalBtn: "导入当前登录",
-      antigravityBrowserAuth: "浏览器授权",
       antigravityQuotaNotLoaded:
         "已添加 {{name}}，但未取得额度和重置时间（{{error}}）。",
       antigravityImportHint:
         "在浏览器登录要监控的 Google 账号。授权与 Antigravity 客户端登录状态相互独立。",
-      antigravitySetupTitle: "设置 Google 浏览器授权",
-      antigravitySetupInstructions:
-        "选择 Google Cloud 创建的 OAuth 桌面客户端 JSON。QuotoAI 会使用本地回环和 PKCE 打开浏览器授权，并将配置保存在本地加密保险库中。",
-      antigravityCredentialsFile: "OAuth 客户端 JSON 文件",
-      antigravityQuotaScopes: "额外 OAuth scopes（可选）",
-      antigravityQuotaScopesHint:
-        "身份验证会自动请求 openid 和 email。若你的 Google OAuth 客户端需要额外授权范围，请以空格分隔填写；额度接口是否接受该客户端和授权范围仍需实测。",
-      antigravityOpenGoogleConsole: "打开 Google Cloud Console",
-      antigravitySetupBack: "返回",
-      antigravitySaveAndSignIn: "保存并开始授权",
-      antigravitySetupButton: "配置 OAuth",
       copyAuthLink: "复制授权链接",
       waitingOAuth: "正在等待浏览器完成 OAuth 授权回调...",
       waitingDeviceCode: "请在浏览器打开授权页并输入设备码：",
@@ -141,6 +131,7 @@ const resources = {
       confirmDeleteDesc:
         "将从本地保险库移除「{{name}}」的授权凭证，不会影响官方订阅本身。",
       confirmDeleteBtn: "确认删除",
+      deletingAccount: "正在删除…",
       importHint: "导入只读取客户端现有凭证，不会修改客户端登录状态。",
       update: {
         label: "应用升级",
@@ -256,25 +247,15 @@ const resources = {
       providerDesc_copilot: "GitHub Copilot (Device Code & Premium requests)",
       providerTitle_muse: "Meta Muse",
       providerDesc_muse: "Muse Code CLI / Muse Spark (5h & Weekly tokens)",
-      authLoginBtn: "Sign in with OAuth",
-      authAddMoreBtn: "Add Another Account",
-      importLocalBtn: "Import Active Session",
-      antigravityBrowserAuth: "Sign in with Google",
+      appleRelayHint:
+        "Apple private email: this relay alias does not reveal your real email or confirm the current sign-in method. Edit the account to set a recognizable name.",
+      authLoginBtn: "Sign in",
+      authAddMoreBtn: "Add another",
+      importLocalBtn: "Import session",
       antigravityQuotaNotLoaded:
         "Added {{name}}. Quota and reset times are unavailable ({{error}}).",
       antigravityImportHint:
         "Sign in to the Google account you want to monitor in your browser. This authorization is independent of the Antigravity desktop client.",
-      antigravitySetupTitle: "Set up Google browser authorization",
-      antigravitySetupInstructions:
-        "Choose the OAuth Desktop client JSON created in Google Cloud. QuotoAI opens the browser with a loopback PKCE flow and stores this configuration in its encrypted local vault.",
-      antigravityCredentialsFile: "OAuth client JSON file",
-      antigravityQuotaScopes: "Additional OAuth scopes (optional)",
-      antigravityQuotaScopesHint:
-        "openid and email are requested for identity automatically. If your Google OAuth client needs extra scopes, enter them separated by spaces. The quota endpoint still needs real-world verification with this client and scope.",
-      antigravityOpenGoogleConsole: "Open Google Cloud Console",
-      antigravitySetupBack: "Back",
-      antigravitySaveAndSignIn: "Save and sign in",
-      antigravitySetupButton: "Set up OAuth",
       copyAuthLink: "Copy sign-in link",
       waitingOAuth: "Waiting for browser OAuth callback...",
       waitingDeviceCode:
@@ -308,6 +289,7 @@ const resources = {
       confirmDeleteDesc:
         'This removes "{{name}}" from your local vault without affecting your subscription.',
       confirmDeleteBtn: "Remove",
+      deletingAccount: "Removing…",
       importHint:
         "Import reads the client's existing credentials and does not change its sign-in state.",
       update: {

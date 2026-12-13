@@ -1,14 +1,11 @@
 import { Dialog } from "./Dialog";
 import { useTranslation } from "react-i18next";
 import { ExternalLink, FolderInput, Loader2, LogIn, X } from "lucide-react";
-import { useRef, useState } from "react";
 import { PROVIDER_ORDER, PROVIDER_THEMES } from "../types/account";
 import type { ProviderKind } from "../types/account";
 import { hasOAuth } from "../dashboard/accountSummary";
 import type { PendingUiAuth } from "../dashboard/useAccountDashboard";
 import { ProviderIcon } from "./ProviderIcon";
-import { AntigravityOAuthSetup } from "./AntigravityOAuthSetup";
-import { antigravityOAuthIsConfigured } from "../services/tauriApi";
 
 interface Props {
   providerCounts: Record<ProviderKind, number>;
@@ -35,44 +32,17 @@ export function AddAccountDialog({
   onSimulate,
 }: Props) {
   const { t } = useTranslation();
-  const [settingUpGoogle, setSettingUpGoogle] = useState(false);
-  const [checkingGoogle, setCheckingGoogle] = useState(false);
-  const [configurationError, setConfigurationError] = useState<string | null>(
-    null,
-  );
-  const closed = useRef(false);
-
   function close() {
-    closed.current = true;
     onClose();
   }
 
-  async function startGoogle() {
-    if (simulation) {
-      onStart("antigravity", "oauth");
-      return;
-    }
-    setCheckingGoogle(true);
-    setConfigurationError(null);
-    try {
-      const configured = await antigravityOAuthIsConfigured();
-      if (closed.current) return;
-      if (configured) onStart("antigravity", "oauth");
-      else setSettingUpGoogle(true);
-    } catch (problem) {
-      setConfigurationError(String(problem));
-    } finally {
-      setCheckingGoogle(false);
-    }
-  }
-
   return (
-    <Dialog onClose={close} className={settingUpGoogle ? "" : "auth-wide"}>
+    <Dialog onClose={close} className="auth-wide">
       {(titleId) => (
         <>
           <div className="modal-header">
             <h2 id={titleId} className="modal-title">
-              {t(settingUpGoogle ? "antigravitySetupTitle" : "modalTitle")}
+              {t("modalTitle")}
             </h2>
             <button
               className="icon-btn"
@@ -82,22 +52,9 @@ export function AddAccountDialog({
               <X size={14} />
             </button>
           </div>
-          {!settingUpGoogle && (
-            <div className="modal-subtitle">{t("modalSubtitle")}</div>
-          )}
-          {configurationError && <p role="alert">{configurationError}</p>}
+          <div className="modal-subtitle">{t("modalSubtitle")}</div>
 
-          {settingUpGoogle ? (
-            <AntigravityOAuthSetup
-              fieldPrefix={titleId}
-              onBack={() => setSettingUpGoogle(false)}
-              onConfigured={() => {
-                if (closed.current) return;
-                setSettingUpGoogle(false);
-                onStart("antigravity", "oauth");
-              }}
-            />
-          ) : pendingAuth ? (
+          {pendingAuth ? (
             <div className="oauth-pending-box">
               <Loader2 size={24} color="#38bdf8" className="spin" />
               <div style={{ fontSize: 13 }}>
@@ -144,21 +101,16 @@ export function AddAccountDialog({
                     }
                   >
                     <div className="auth-provider-top">
-                      <div>
-                        <div className="auth-provider-name">
-                          <span
-                            style={{
-                              color: theme.badgeText,
-                              display: "inline-flex",
-                            }}
-                          >
-                            <ProviderIcon provider={provider} size={15} />
-                          </span>
-                          {t(`providerTitle_${provider}`)}
-                        </div>
-                        <div className="auth-provider-desc">
-                          {t(`providerDesc_${provider}`)}
-                        </div>
+                      <div className="auth-provider-name">
+                        <span
+                          style={{
+                            color: theme.badgeText,
+                            display: "inline-flex",
+                          }}
+                        >
+                          <ProviderIcon provider={provider} size={18} />
+                        </span>
+                        {t(`providerTitle_${provider}`)}
                       </div>
                       {count > 0 && (
                         <span
@@ -180,7 +132,23 @@ export function AddAccountDialog({
                         </span>
                       )}
                     </div>
-                    <div className="auth-actions-row">
+                    <div className="auth-provider-body">
+                      <div className="auth-provider-desc">
+                        {t(`providerDesc_${provider}`)}
+                      </div>
+                      {(!supportsOAuth || isAntigravity) && (
+                        <div className="auth-hint">
+                          {t(
+                            isAntigravity
+                              ? "antigravityImportHint"
+                              : "importHint",
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <div
+                      className={`auth-actions-row${supportsOAuth ? "" : " auth-actions-row--import-only"}`}
+                    >
                       {supportsOAuth ? (
                         <>
                           <button
@@ -190,10 +158,10 @@ export function AddAccountDialog({
                               border: `1px solid ${theme.border}`,
                               color: theme.badgeText,
                             }}
-                            disabled={busy || checkingGoogle}
+                            disabled={busy}
                             onClick={() => {
                               if (isAntigravity) {
-                                void startGoogle();
+                                onStart("antigravity", "oauth");
                                 return;
                               }
                               onStart(
@@ -205,24 +173,10 @@ export function AddAccountDialog({
                             }}
                           >
                             <LogIn size={13} />
-                            {isAntigravity
-                              ? t("antigravityBrowserAuth")
-                              : count > 0
-                                ? t("authAddMoreBtn")
-                                : t("authLoginBtn")}
+                            {count > 0
+                              ? t("authAddMoreBtn")
+                              : t("authLoginBtn")}
                           </button>
-                          {isAntigravity && !simulation && (
-                            <button
-                              className="icon-btn"
-                              disabled={busy || checkingGoogle}
-                              onClick={() => {
-                                setConfigurationError(null);
-                                setSettingUpGoogle(true);
-                              }}
-                            >
-                              {t("antigravitySetupButton")}
-                            </button>
-                          )}
                           <button
                             className="icon-btn"
                             disabled={busy}
@@ -248,15 +202,6 @@ export function AddAccountDialog({
                         </button>
                       )}
                     </div>
-                    {(!supportsOAuth || isAntigravity) && (
-                      <div className="auth-hint">
-                        {t(
-                          isAntigravity
-                            ? "antigravityImportHint"
-                            : "importHint",
-                        )}
-                      </div>
-                    )}
                   </div>
                 );
               })}

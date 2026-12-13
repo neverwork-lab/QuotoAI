@@ -1,5 +1,6 @@
 import { Dialog } from "./Dialog";
 import { useTranslation } from "react-i18next";
+import { Loader2 } from "lucide-react";
 import type { AccountRecord } from "../types/account";
 
 interface Props {
@@ -44,8 +45,16 @@ export function DeleteAccountDialog({
               className="btn-danger"
               disabled={deleting}
               onClick={onConfirm}
+              aria-busy={deleting}
             >
-              {t("confirmDeleteBtn")}
+              {deleting ? (
+                <>
+                  <Loader2 size={14} className="spin" aria-hidden="true" />
+                  {t("deletingAccount")}
+                </>
+              ) : (
+                t("confirmDeleteBtn")
+              )}
             </button>
           </div>
         </>

@@ -42,26 +42,6 @@ impl DesktopClient {
         }
     }
 
-    pub(crate) fn save(vault: &Vault, credentials_json: &str, quota_scopes: &str) -> Result<()> {
-        let file: DesktopClientFile = serde_json::from_str(credentials_json).map_err(|_| {
-            AppError::OAuth("Choose a Google OAuth client JSON file for a Desktop app".into())
-        })?;
-        let client = Self {
-            id: file.installed.client_id.trim().into(),
-            secret: file.installed.client_secret.trim().into(),
-            quota_scopes: quota_scopes
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" "),
-        };
-        if !client.id.ends_with(".apps.googleusercontent.com") || client.secret.is_empty() {
-            return Err(AppError::OAuth(
-                "The Google desktop OAuth file is missing a valid client ID or secret".into(),
-            ));
-        }
-        vault.set_secret(CLIENT_CONFIG_KEY, serde_json::to_value(client)?)
-    }
-
     pub(crate) fn authorize_url(
         &self,
         redirect: &str,
@@ -154,17 +134,6 @@ impl DesktopClient {
         }
         Ok(response.json().await?)
     }
-}
-
-#[derive(Deserialize)]
-struct DesktopClientFile {
-    installed: DesktopClientCredentials,
-}
-
-#[derive(Deserialize)]
-struct DesktopClientCredentials {
-    client_id: String,
-    client_secret: String,
 }
 
 #[derive(Deserialize)]

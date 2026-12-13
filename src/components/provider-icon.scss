@@ -1,0 +1,10 @@
+.provider-logo {
+  display: block;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+// Use the white variant of monochrome marks on the app's dark surfaces.
+.provider-logo--monochrome {
+  filter: brightness(0) invert(1);
+}

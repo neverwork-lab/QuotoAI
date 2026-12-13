@@ -23,6 +23,11 @@ export function AccountCard({
 }: Props) {
   const { t } = useTranslation();
   const theme = PROVIDER_THEMES[acc.provider];
+  const emailDomain = acc.email.trim().toLowerCase().split("@")[1];
+  const usesAppleRelay =
+    acc.provider === "codex" &&
+    (emailDomain === "privaterelay.appleid.com" ||
+      emailDomain === "private.icloud.com");
   // A legacy account timestamp can only identify a window when there is one bar.
   const singleWindowReset =
     acc.bars.length === 1 ? acc.resetTimeIso : undefined;
@@ -31,15 +36,24 @@ export function AccountCard({
       <div>
         <div className="card-header">
           <div className="card-title-group">
-            <div
-              className="provider-badge"
-              style={{ background: theme.softBg, color: theme.badgeText }}
-            >
-              <ProviderIcon provider={acc.provider} size={14} />
+            <div className="provider-badge">
+              <ProviderIcon provider={acc.provider} size={22} />
             </div>
-            <div className="account-name" title={acc.name}>
+            <div
+              className="account-name"
+              title={acc.email ? `${acc.name}\n${acc.email}` : acc.name}
+            >
               <span>{acc.name}</span>
             </div>
+            {usesAppleRelay && (
+              <span
+                className="account-identity-badge"
+                title={`${t("appleRelayHint")}\n${acc.email}`}
+                aria-label={t("appleRelayHint")}
+              >
+                Apple
+              </span>
+            )}
           </div>
 
           <div className="card-header-actions">
