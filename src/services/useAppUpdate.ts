@@ -1,10 +1,21 @@
 import { BundleType, getBundleType } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const STARTUP_DELAY_MS = 1000;
 const CHECK_TIMEOUT_MS = 15_000;
+const DISMISSED_VERSION_KEY = "quotoai:update:dismissedVersion";
+
+type CheckStatus = "idle" | "checking" | "current" | "checkFailed";
+
+function dismissedVersion() {
+  try {
+    return localStorage.getItem(DISMISSED_VERSION_KEY);
+  } catch {
+    return null;
+  }
+}
 
 type UpdatePhase =
   | "available"
@@ -20,43 +31,64 @@ export function useAppUpdate(enabled: boolean) {
   const [manualInstall, setManualInstall] = useState(false);
   const [phase, setPhase] = useState<UpdatePhase>("available");
   const [progress, setProgress] = useState<number | null>(null);
+  const [checkStatus, setCheckStatus] = useState<CheckStatus>("idle");
+  const [noticeOpen, setNoticeOpen] = useState(false);
   const busy = useRef(false);
+  const requested = useRef(false);
+  const activeCheck = useRef<AbortController | null>(null);
   const resource = useRef<Update | null>(null);
+
+  const checkForUpdate = useCallback(async (manual: boolean) => {
+    requested.current = true;
+    if (manual) setNoticeOpen(true);
+    if (resource.current || activeCheck.current) return;
+
+    const controller = new AbortController();
+    activeCheck.current = controller;
+    setCheckStatus("checking");
+    try {
+      const bundle = await getBundleType();
+      if (controller.signal.aborted) return;
+      const candidate = await check({ timeout: CHECK_TIMEOUT_MS });
+      if (controller.signal.aborted) {
+        await candidate?.close();
+        return;
+      }
+
+      setManualInstall(
+        bundle !== BundleType.Nsis &&
+          bundle !== BundleType.App &&
+          bundle !== BundleType.AppImage,
+      );
+      resource.current = candidate;
+      setUpdate(candidate);
+      setCheckStatus(candidate ? "idle" : "current");
+      if (candidate && dismissedVersion() !== candidate.version) {
+        setNoticeOpen(true);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) setCheckStatus("checkFailed");
+      console.debug("QuotoAI update check failed", error);
+    } finally {
+      if (activeCheck.current === controller) activeCheck.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     if (!enabled) return;
 
-    let disposed = false;
-    const timer = window.setTimeout(async () => {
-      try {
-        const bundle = await getBundleType();
-        if (disposed) return;
-        const candidate = await check({ timeout: CHECK_TIMEOUT_MS });
-        if (disposed) {
-          await candidate?.close();
-          return;
-        }
-
-        setManualInstall(
-          bundle !== BundleType.Nsis &&
-            bundle !== BundleType.App &&
-            bundle !== BundleType.AppImage,
-        );
-        resource.current = candidate;
-        setUpdate(candidate);
-      } catch (error) {
-        // A missing release or an offline startup should not interrupt the dashboard.
-        console.debug("QuotoAI update check failed", error);
-      }
+    const timer = window.setTimeout(() => {
+      if (!requested.current) void checkForUpdate(false);
     }, STARTUP_DELAY_MS);
 
     return () => {
-      disposed = true;
       window.clearTimeout(timer);
+      activeCheck.current?.abort();
+      activeCheck.current = null;
       void resource.current?.close().catch(() => undefined);
       resource.current = null;
     };
-  }, [enabled]);
+  }, [enabled, checkForUpdate]);
 
   async function install() {
     if (!update || manualInstall || busy.current) return;
@@ -106,11 +138,27 @@ export function useAppUpdate(enabled: boolean) {
   }
 
   function dismiss() {
-    if (busy.current || !update) return;
-    void resource.current?.close().catch(() => undefined);
-    resource.current = null;
-    setUpdate(null);
+    if (busy.current) return;
+    setNoticeOpen(false);
+    if (update && (phase === "available" || phase === "installFailed")) {
+      try {
+        localStorage.setItem(DISMISSED_VERSION_KEY, update.version);
+      } catch {
+        // Dismissing still works for this session.
+      }
+    }
   }
 
-  return { update, manualInstall, phase, progress, install, restart, dismiss };
+  return {
+    update,
+    manualInstall,
+    phase,
+    progress,
+    checkStatus,
+    noticeOpen,
+    checkForUpdate,
+    install,
+    restart,
+    dismiss,
+  };
 }

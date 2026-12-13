@@ -93,7 +93,7 @@ Installers and bundles will be generated under `src-tauri/target/release/bundle/
 
 Maintainers can build Windows, macOS, and Linux installers for x64 and ARM64 from GitHub Actions. See the [desktop release workflow](CONTRIBUTING.md#desktop-releases).
 
-Starting with v1.0.0, QuotoAI checks [GitHub Releases](https://github.com/neverwork-lab/QuotoAI/releases/latest) on startup and offers signed in-app updates for Windows (NSIS), macOS, and Linux (AppImage). For DEB installs or versions earlier than v1.0.0, download the installer from the release page.
+Starting with v1.0.0, QuotoAI checks [GitHub Releases](https://github.com/neverwork-lab/QuotoAI/releases/latest) on startup and offers signed in-app updates for Windows (NSIS), macOS, and Linux (AppImage). Click the version next to QuotoAI in the app to check manually or reopen the update notice. For DEB installs or versions earlier than v1.0.0, download the installer from the release page.
 
 ---
 

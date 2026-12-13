@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  ArrowUpCircle,
   CheckCircle2,
   FlaskConical,
   FolderInput,
@@ -13,6 +14,7 @@ import {
 import { useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { version } from "../package.json";
 import { AccountGroups } from "./components/AccountGroups";
 import { AddAccountDialog } from "./components/AddAccountDialog";
 import { AppUpdateNotice } from "./components/AppUpdateNotice";
@@ -21,6 +23,7 @@ import { DeleteAccountDialog } from "./components/DeleteAccountDialog";
 import { EditAccountDialog } from "./components/EditAccountDialog";
 import { ReauthorizeDialog } from "./components/ReauthorizeDialog";
 import { useAccountDashboard } from "./dashboard/useAccountDashboard";
+import { useAppUpdate } from "./services/useAppUpdate";
 import "./App.scss";
 
 // The dashboard hook owns state and desktop commands. This component composes the UI.
@@ -67,6 +70,10 @@ export default function App() {
     saving,
     deleting,
   } = useAccountDashboard();
+  const updatesEnabled = inTauri && !isDev;
+  const appUpdate = useAppUpdate(updatesEnabled);
+  const versionLabel = `v${version}`;
+  const updateLabel = appUpdate.update ? t("update.label") : t("update.check");
   const overviewProps = { stats, providerCounts, filter };
   const closeOverview = () => {
     setOverviewOpen(false);
@@ -98,6 +105,22 @@ export default function App() {
               height={28}
             />
             <span className="brand-title">{t("appTitle")}</span>
+            {updatesEnabled ? (
+              <button
+                type="button"
+                className="brand-version brand-version-button"
+                title={updateLabel}
+                aria-label={`${versionLabel} · ${updateLabel}`}
+                aria-controls="app-update"
+                aria-expanded={appUpdate.noticeOpen}
+                onClick={() => void appUpdate.checkForUpdate(true)}
+              >
+                {versionLabel}
+                {appUpdate.update && <ArrowUpCircle size={13} aria-hidden />}
+              </button>
+            ) : (
+              <span className="brand-version">{versionLabel}</span>
+            )}
             {isDev && <span className="brand-dev-badge">DEV</span>}
           </div>
 
@@ -201,7 +224,7 @@ export default function App() {
       </header>
 
       <div className="main-container">
-        <AppUpdateNotice enabled={inTauri && !isDev} />
+        {updatesEnabled && <AppUpdateNotice appUpdate={appUpdate} />}
         <div className="desktop-overview">
           <DashboardOverview {...overviewProps} onFilterChange={setFilter} />
         </div>

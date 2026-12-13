@@ -144,6 +144,12 @@ const resources = {
       importHint: "导入只读取客户端现有凭证，不会修改客户端登录状态。",
       update: {
         label: "应用升级",
+        check: "检查更新",
+        checking: "正在检查更新…",
+        current: "已是最新版本。",
+        checkFailed: "暂时无法检查更新。请稍后点击版本号重试。",
+        close: "关闭",
+        releaseNotes: "查看更新说明",
         availableTitle: "QuotoAI v{{version}} 可以更新",
         installedTitle: "QuotoAI v{{version}} 已安装",
         available: "当前版本 v{{current}}",
@@ -306,6 +312,13 @@ const resources = {
         "Import reads the client's existing credentials and does not change its sign-in state.",
       update: {
         label: "App update",
+        check: "Check for updates",
+        checking: "Checking for updates…",
+        current: "You’re on the latest version.",
+        checkFailed:
+          "Couldn’t check for updates. Click the version to try again.",
+        close: "Close",
+        releaseNotes: "Release notes",
         availableTitle: "QuotoAI v{{version}} is available",
         installedTitle: "QuotoAI v{{version}} is installed",
         available: "Current version v{{current}}",

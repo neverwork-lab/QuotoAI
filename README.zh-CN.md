@@ -93,7 +93,7 @@ npm run tauri build
 
 维护者推送 `vX.Y.Z` 标签后，GitHub Actions 会构建 Windows、macOS、Linux 的 x64 和 ARM64 安装包，并上传到 Release 草稿。正式公开前可下载试装。发布步骤见 [CONTRIBUTING.md](CONTRIBUTING.md#desktop-releases)。
 
-从 v1.0.0 起，QuotoAI 会在启动时通过 [GitHub Releases](https://github.com/neverwork-lab/QuotoAI/releases/latest) 检查更新。Windows（NSIS）、macOS 和 Linux（AppImage）支持应用内验签升级。DEB 安装及 v1.0.0 以前的版本可从 Release 页面下载安装包。
+从 v1.0.0 起，QuotoAI 会在启动时通过 [GitHub Releases](https://github.com/neverwork-lab/QuotoAI/releases/latest) 检查更新。点击窗口内 QuotoAI 旁的版本号，可以手动检查或重新打开更新提示。Windows（NSIS）、macOS 和 Linux（AppImage）支持应用内验签升级。DEB 安装及 v1.0.0 以前的版本可从 Release 页面下载安装包。
 
 ---
 

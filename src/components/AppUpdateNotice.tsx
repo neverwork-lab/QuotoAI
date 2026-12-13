@@ -2,31 +2,64 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Download } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useAppUpdate } from "../services/useAppUpdate";
+import type { useAppUpdate } from "../services/useAppUpdate";
 import "./appUpdateNotice.scss";
 
-const RELEASE_PAGE = "https://github.com/neverwork-lab/QuotoAI/releases/latest";
+const RELEASES = "https://github.com/neverwork-lab/QuotoAI/releases";
 
-export function AppUpdateNotice({ enabled }: { enabled: boolean }) {
+export function AppUpdateNotice({
+  appUpdate,
+}: {
+  appUpdate: ReturnType<typeof useAppUpdate>;
+}) {
   const { t } = useTranslation();
-  const { update, manualInstall, phase, progress, install, restart, dismiss } =
-    useAppUpdate(enabled);
+  const {
+    update,
+    manualInstall,
+    phase,
+    progress,
+    checkStatus,
+    noticeOpen,
+    install,
+    restart,
+    dismiss,
+  } = appUpdate;
   const [linkFailed, setLinkFailed] = useState(false);
 
-  if (!enabled || !update) return null;
+  if (!noticeOpen) return <section id="app-update" hidden />;
+  if (!update) {
+    return (
+      <section
+        id="app-update"
+        className="app-update"
+        aria-label={t("update.label")}
+      >
+        <p role="status">{t(`update.${checkStatus}`)}</p>
+        {checkStatus !== "checking" && (
+          <button className="icon-btn" type="button" onClick={dismiss}>
+            {t("update.close")}
+          </button>
+        )}
+      </section>
+    );
+  }
 
   const busy =
     phase === "downloading" || phase === "installing" || phase === "restarting";
   const installed = phase === "ready" || phase === "restartFailed";
-  const canOpenRelease = manualInstall || phase === "installFailed";
+  const releasePage = `${RELEASES}/tag/v${encodeURIComponent(update.version)}`;
 
   function openRelease() {
     setLinkFailed(false);
-    void openUrl(RELEASE_PAGE).catch(() => setLinkFailed(true));
+    void openUrl(releasePage).catch(() => setLinkFailed(true));
   }
 
   return (
-    <section className="app-update" aria-label={t("update.label")}>
+    <section
+      id="app-update"
+      className="app-update"
+      aria-label={t("update.label")}
+    >
       <div className="app-update-content">
         <Download size={17} className="app-update-icon" aria-hidden="true" />
         <div className="app-update-copy">
@@ -37,7 +70,7 @@ export function AppUpdateNotice({ enabled }: { enabled: boolean }) {
           </strong>
           <p role="status">
             {linkFailed
-              ? t("update.linkFailed", { url: RELEASE_PAGE })
+              ? t("update.linkFailed", { url: releasePage })
               : t(manualInstall ? "update.manual" : `update.${phase}`, {
                   current: update.currentVersion,
                 })}
@@ -59,13 +92,17 @@ export function AppUpdateNotice({ enabled }: { enabled: boolean }) {
           <button className="icon-btn" type="button" onClick={dismiss}>
             {t(installed ? "restartLater" : "update.later")}
           </button>
-          {canOpenRelease && (
+          {!installed && (
             <button
               className={manualInstall ? "primary-cta" : "icon-btn"}
               type="button"
               onClick={openRelease}
             >
-              {t("update.openRelease")}
+              {t(
+                manualInstall || phase === "installFailed"
+                  ? "update.openRelease"
+                  : "update.releaseNotes",
+              )}
             </button>
           )}
           {!manualInstall && (
