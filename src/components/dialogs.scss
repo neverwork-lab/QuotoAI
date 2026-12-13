@@ -84,24 +84,31 @@
   border-radius: 12px;
   padding: clamp(10px, 1.8vw, 16px);
   min-height: clamp(124px, 22vh, 168px);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
   gap: clamp(8px, 1.8vh, 12px);
 }
 
 .auth-provider-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
 }
 
 .auth-provider-name {
+  min-width: 0;
   font-size: 14px;
   font-weight: 600;
   display: flex;
   align-items: center;
+  gap: 8px;
+}
+
+.auth-provider-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
 }
 
@@ -121,10 +128,22 @@
 }
 
 .auth-actions-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.auth-actions-row > :first-child {
+  justify-self: start;
+}
+
+.auth-actions-row > :last-child {
+  justify-self: end;
+}
+
+.auth-actions-row--import-only > button {
+  grid-column: 2;
 }
 
 .btn-outline-brand {
@@ -250,6 +269,11 @@
 }
 
 .btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 84px;
   background: var(--red);
   border: none;
   color: #fff;
@@ -261,7 +285,6 @@
 }
 
 .auth-hint {
-  margin-top: 8px;
   font-size: 11.5px;
   line-height: 1.45;
   color: var(--text-muted);
