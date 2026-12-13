@@ -1,5 +1,9 @@
 import { AccountRecord } from "../types/account";
 
+const resetsIn = (minutes: number) =>
+  new Date(Date.now() + minutes * 60_000).toISOString();
+
+// Fictional accounts for previewing quota and billing states in the dashboard.
 export const DEMO_ACCOUNTS: AccountRecord[] = [
   {
     id: "codex-1",
@@ -11,8 +15,12 @@ export const DEMO_ACCOUNTS: AccountRecord[] = [
     renewalDate: "2027-01-05",
     isCurrent: true,
     bars: [
-      { labelKey: "window5h", remainingPct: 0 },
-      { labelKey: "windowWeekly", remainingPct: 36 },
+      { labelKey: "window5h", remainingPct: 0, resetTimeIso: resetsIn(130) },
+      {
+        labelKey: "windowWeekly",
+        remainingPct: 36,
+        resetTimeIso: resetsIn(9900),
+      },
     ],
     resetTimeLabel: "今天 12:30",
     stale: false,
@@ -27,8 +35,12 @@ export const DEMO_ACCOUNTS: AccountRecord[] = [
     renewalDate: "2027-01-12",
     isCurrent: false,
     bars: [
-      { labelKey: "window5h", remainingPct: 85 },
-      { labelKey: "windowWeekly", remainingPct: 72 },
+      { labelKey: "window5h", remainingPct: 85, resetTimeIso: resetsIn(130) },
+      {
+        labelKey: "windowWeekly",
+        remainingPct: 72,
+        resetTimeIso: resetsIn(9900),
+      },
     ],
     resetTimeLabel: "今天 14:20",
     stale: false,
@@ -75,8 +87,12 @@ export const DEMO_ACCOUNTS: AccountRecord[] = [
     renewalDate: "2027-01-18",
     isCurrent: true,
     bars: [
-      { labelKey: "window5h", remainingPct: 62 },
-      { labelKey: "windowWeekly", remainingPct: 78 },
+      { labelKey: "window5h", remainingPct: 62, resetTimeIso: resetsIn(130) },
+      {
+        labelKey: "windowWeekly",
+        remainingPct: 78,
+        resetTimeIso: resetsIn(9900),
+      },
     ],
     resetTimeLabel: "今天 15:10",
     stale: false,
@@ -123,7 +139,7 @@ export const DEMO_ACCOUNTS: AccountRecord[] = [
     renewalDate: "2027-01-28",
     isCurrent: true,
     bars: [
-      { labelKey: "window5h", remainingPct: 90 },
+      { labelKey: "window5h", remainingPct: 90, resetTimeIso: resetsIn(130) },
       { labelKey: "weeklyTokens", remainingPct: 84 },
     ],
     resetTimeLabel: "今天 14:50",

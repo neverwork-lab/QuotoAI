@@ -1,5 +1,8 @@
+//! Local account metadata and encrypted credential storage.
+
 use std::collections::HashMap;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use aes_gcm::aead::{Aead, KeyInit};
@@ -35,6 +38,14 @@ pub struct Vault {
 }
 
 impl Vault {
+    #[cfg(test)]
+    pub(crate) fn test_vault(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            master_key: [7; 32],
+        }
+    }
+
     /// Opens or initializes the vault in `~/.quotoai`.
     pub fn open_default() -> Result<Self> {
         let home = dirs::home_dir()
@@ -62,6 +73,7 @@ impl Vault {
         self.dir.join("vault.enc")
     }
 
+    /// Distinguishes a new installation from an existing empty registry.
     pub fn has_registry(&self) -> bool {
         self.registry_path().exists()
     }
@@ -72,7 +84,15 @@ impl Vault {
             return Ok(Vec::new());
         }
         let raw = fs::read_to_string(path)?;
-        let reg: RegistryFile = serde_json::from_str(&raw)?;
+        let mut reg: RegistryFile = serde_json::from_str(&raw)?;
+        // Older registries record authentication failures only as error text.
+        for account in &mut reg.accounts {
+            if account.stale && !account.auth_expired {
+                let legacy_error =
+                    AppError::AuthExpired(account.provider.as_str().into()).to_string();
+                account.auth_expired = account.last_error.as_deref() == Some(legacy_error.as_str());
+            }
+        }
         Ok(reg.accounts)
     }
 
@@ -110,6 +130,7 @@ impl Vault {
         if bytes.len() <= NONCE_LEN {
             return Err(AppError::Crypto("Corrupted vault.enc payload".into()));
         }
+        // The file stores the nonce followed by the authenticated ciphertext.
         let (nonce_bytes, ciphertext) = bytes.split_at(NONCE_LEN);
         let cipher = Aes256Gcm::new_from_slice(&self.master_key)
             .map_err(|e| AppError::Crypto(e.to_string()))?;
@@ -122,6 +143,7 @@ impl Vault {
 
     fn save_secret_map(&self, map: &SecretMap) -> Result<()> {
         let plaintext = serde_json::to_vec(map)?;
+        // Generate a fresh nonce for each write under the same master key.
         let mut nonce_bytes = [0u8; NONCE_LEN];
         getrandom::fill(&mut nonce_bytes)
             .map_err(|e| AppError::Crypto(format!("RNG failure: {e}")))?;
@@ -145,54 +167,87 @@ fn load_or_create_master_key(dir: &Path) -> Result<[u8; 32]> {
 }
 
 fn load_or_create_master_key_for(dir: &Path, service: &str, user: &str) -> Result<[u8; 32]> {
-    // Prefer OS credential store when available; fall back to local keyfile on headless environments.
-    if let Ok(entry) = keyring::Entry::new(service, user) {
-        if let Ok(encoded) = entry.get_password() {
-            if let Ok(bytes) = STANDARD.decode(encoded.trim()) {
-                if bytes.len() == 32 {
-                    let mut key = [0u8; 32];
-                    key.copy_from_slice(&bytes);
-                    return Ok(key);
-                }
+    let key_path = dir.join(".vault.key");
+    let entry = keyring::Entry::new(service, user);
+    let system_key = entry.as_ref().ok().and_then(|entry| {
+        entry
+            .get_password()
+            .ok()
+            .and_then(|encoded| decode_key(&encoded))
+    });
+    let file_key = fs::read_to_string(&key_path)
+        .ok()
+        .and_then(|encoded| decode_key(&encoded));
+
+    // An existing vault determines its key by successful decryption. A restored
+    // keyring or unreadable fallback file must not cause a new key to be created.
+    if dir.join("vault.enc").exists() {
+        for key in [system_key, file_key].into_iter().flatten() {
+            let candidate = Vault {
+                dir: dir.to_owned(),
+                master_key: key,
+            };
+            if candidate.load_secret_map().is_ok() {
+                return Ok(key);
             }
         }
-        let mut key = [0u8; 32];
-        getrandom::fill(&mut key).map_err(|e| AppError::Crypto(format!("RNG failure: {e}")))?;
-        let encoded = STANDARD.encode(key);
-        if entry.set_password(&encoded).is_ok()
-            && entry.get_password().is_ok_and(|stored| stored.trim() == encoded)
-        {
-            return Ok(key);
-        }
+        return Err(AppError::Crypto(
+            "No available key can decrypt the existing vault".into(),
+        ));
     }
 
-    let fallback_path = dir.join(".vault.key");
-    if fallback_path.exists() {
-        let encoded = fs::read_to_string(&fallback_path)?;
-        let bytes = STANDARD
-            .decode(encoded.trim())
-            .map_err(|e| AppError::Crypto(e.to_string()))?;
-        if bytes.len() == 32 {
-            let mut key = [0u8; 32];
-            key.copy_from_slice(&bytes);
-            return Ok(key);
-        }
+    if let Some(key) = system_key.or(file_key) {
+        return Ok(key);
+    }
+    if key_path.exists() {
+        return Err(AppError::Crypto(
+            "Unable to read the existing vault key file".into(),
+        ));
     }
 
     let mut key = [0u8; 32];
     getrandom::fill(&mut key).map_err(|e| AppError::Crypto(format!("RNG failure: {e}")))?;
-    atomic_write(&fallback_path, STANDARD.encode(key).as_bytes())?;
+    let encoded = STANDARD.encode(key);
+    if let Ok(entry) = entry {
+        if matches!(entry.get_password(), Err(keyring::Error::NoEntry))
+            && entry.set_password(&encoded).is_ok()
+            && entry
+                .get_password()
+                .is_ok_and(|stored| stored.trim() == encoded)
+        {
+            return Ok(key);
+        }
+    }
+    atomic_write(&key_path, encoded.as_bytes())?;
     Ok(key)
 }
 
+fn decode_key(encoded: &str) -> Option<[u8; 32]> {
+    STANDARD.decode(encoded.trim()).ok()?.try_into().ok()
+}
+
+/// Writes and flushes a temporary file beside the destination before replacing it.
+/// Callers coordinate updates that span multiple files.
 pub fn atomic_write(target: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = target.with_extension("tmp");
-    fs::write(&tmp, bytes)?;
-    fs::rename(&tmp, target)?;
-    Ok(())
+    let tmp = target.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&tmp)?;
+    let write = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    let result = write.and_then(|()| fs::rename(&tmp, target));
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    Ok(result?)
 }
 
 #[cfg(test)]
@@ -228,6 +283,34 @@ mod tests {
     }
 
     #[test]
+    fn existing_vault_uses_the_key_that_decrypts_it() {
+        let dir = tempdir().unwrap();
+        let user = format!("test-fallback-key-{}", uuid::Uuid::new_v4());
+        let vault = Vault {
+            dir: dir.path().into(),
+            master_key: [7; 32],
+        };
+        vault
+            .set_secret("fixture", serde_json::json!({"value": "fixture"}))
+            .unwrap();
+        let key_path = dir.path().join(".vault.key");
+        fs::write(&key_path, STANDARD.encode([7; 32])).unwrap();
+        assert_eq!(
+            load_or_create_master_key_for(dir.path(), KEYRING_SERVICE, &user).unwrap(),
+            [7; 32]
+        );
+
+        fs::write(&key_path, STANDARD.encode([8; 32])).unwrap();
+        let before = fs::read(vault.vault_path()).unwrap();
+        assert!(load_or_create_master_key_for(dir.path(), KEYRING_SERVICE, &user).is_err());
+        assert_eq!(fs::read(vault.vault_path()).unwrap(), before);
+        assert_eq!(
+            fs::read_to_string(key_path).unwrap(),
+            STANDARD.encode([8; 32])
+        );
+    }
+
+    #[test]
     fn master_key_persists_across_reopen() {
         let dir = tempdir().unwrap();
         let test_user = format!("test-master-key-{}", uuid::Uuid::new_v4());
@@ -241,7 +324,10 @@ mod tests {
         vault1.set_secret("acc-1", secret.clone()).unwrap();
 
         let key2 = load_or_create_master_key_for(dir.path(), KEYRING_SERVICE, &test_user).unwrap();
-        assert_eq!(key1, key2, "Master key must remain identical across restarts");
+        assert_eq!(
+            key1, key2,
+            "Master key must remain identical across restarts"
+        );
 
         let vault2 = Vault {
             dir: dir.path().to_path_buf(),

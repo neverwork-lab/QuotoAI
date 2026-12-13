@@ -1,19 +1,17 @@
+//! Cursor local account state and billing-cycle usage summaries.
+
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 
-use crate::domain::{AccountRecord, BillingCycle, BillingInfo, CurrencyCode, ProviderKind, QuotaBar};
+use crate::domain::{
+    AccountRecord, BillingCycle, BillingInfo, CurrencyCode, ProviderKind, QuotaBar,
+};
 use crate::error::{AppError, Result};
-use crate::providers::{QuotaRefresh, SwitchBackup, decode_jwt_claims, format_reset_timestamp};
+use crate::providers::{QuotaRefresh, decode_jwt_claims, format_reset_timestamp};
 
 const CURSOR_USAGE_SUMMARY_URL: &str = "https://cursor.com/api/usage-summary";
-const KEYS: &[&str] = &[
-    "cursorAuth/accessToken",
-    "cursorAuth/refreshToken",
-    "cursorAuth/cachedEmail",
-];
-
 pub fn state_db_path() -> Result<PathBuf> {
     let config = dirs::config_dir()
         .or_else(dirs::data_dir)
@@ -98,10 +96,12 @@ pub fn import_from_db(db_path: &Path) -> Result<(AccountRecord, Value)> {
         bars: vec![QuotaBar {
             label_key: "totalUsage".into(),
             remaining_pct: 100,
+            reset_time_iso: None,
         }],
         reset_time_iso: None,
         reset_time_label: String::new(),
         stale: false,
+        auth_expired: false,
         last_error: None,
     };
 
@@ -120,16 +120,13 @@ fn build_session_cookie(access_token: &str) -> Option<String> {
     Some(format!("WorkosCursorSessionToken={encoded}"))
 }
 
-pub async fn fetch_quota(
-    http: &reqwest::Client,
-    secret: &Value,
-) -> Result<QuotaRefresh> {
+pub async fn fetch_quota(http: &reqwest::Client, secret: &Value) -> Result<QuotaRefresh> {
     let access_token = secret["accessToken"]
         .as_str()
         .ok_or_else(|| AppError::AuthExpired("cursor".into()))?;
 
-    let cookie = build_session_cookie(access_token)
-        .ok_or_else(|| AppError::AuthExpired("cursor".into()))?;
+    let cookie =
+        build_session_cookie(access_token).ok_or_else(|| AppError::AuthExpired("cursor".into()))?;
 
     let resp = http
         .get(CURSOR_USAGE_SUMMARY_URL)
@@ -172,14 +169,21 @@ fn map_membership_type(raw: &str) -> String {
     }
 }
 
+/// Prefers aggregate plan percentages and falls back to older usage counters.
 pub fn parse_cursor_usage(body: &Value) -> QuotaRefresh {
     let plan = &body["individualUsage"]["plan"];
     let mut bars = Vec::new();
+    let reset_ts = body["billingCycleEnd"]
+        .as_str()
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|dt| dt.timestamp());
+    let (reset_time_iso, reset_time_label) = format_reset_timestamp(reset_ts);
 
     if let Some(auto_used) = plan["autoPercentUsed"].as_f64().filter(|n| n.is_finite()) {
         bars.push(QuotaBar {
             label_key: "autoUsage".into(),
             remaining_pct: (100.0 - auto_used).round().clamp(0.0, 100.0) as u8,
+            reset_time_iso: reset_time_iso.clone(),
         });
     }
 
@@ -187,6 +191,7 @@ pub fn parse_cursor_usage(body: &Value) -> QuotaRefresh {
         bars.push(QuotaBar {
             label_key: "totalUsage".into(),
             remaining_pct: (100.0 - total_used).round().clamp(0.0, 100.0) as u8,
+            reset_time_iso: reset_time_iso.clone(),
         });
     } else if let (Some(used), Some(limit)) = (plan["used"].as_f64(), plan["limit"].as_f64()) {
         if limit > 0.0 {
@@ -194,22 +199,22 @@ pub fn parse_cursor_usage(body: &Value) -> QuotaRefresh {
             bars.push(QuotaBar {
                 label_key: "monthlyQuota".into(),
                 remaining_pct: rem,
+                reset_time_iso: reset_time_iso.clone(),
             });
         }
     } else if let Some(used) = body["gpt-4"]["numRequests"].as_f64() {
-        let max = body["gpt-4"]["maxRequestUsage"].as_f64().unwrap_or(500.0).max(1.0);
+        let max = body["gpt-4"]["maxRequestUsage"]
+            .as_f64()
+            .unwrap_or(500.0)
+            .max(1.0);
         let rem = (100.0 - (used / max) * 100.0).round().clamp(0.0, 100.0) as u8;
         bars.push(QuotaBar {
             label_key: "fastRequests".into(),
             remaining_pct: rem,
+            reset_time_iso: None,
         });
     }
 
-    let reset_ts = body["billingCycleEnd"]
-        .as_str()
-        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-        .map(|dt| dt.timestamp());
-    let (reset_time_iso, reset_time_label) = format_reset_timestamp(reset_ts);
     let updated_plan = body["membershipType"].as_str().map(map_membership_type);
 
     QuotaRefresh {
@@ -221,135 +226,10 @@ pub fn parse_cursor_usage(body: &Value) -> QuotaRefresh {
     }
 }
 
-pub fn apply_switch(secret: &Value) -> Result<SwitchBackup> {
-    let db_path = state_db_path()?;
-    apply_switch_at(&db_path, secret)
-}
-
-pub fn apply_switch_at(db_path: &Path, secret: &Value) -> Result<SwitchBackup> {
-    if !db_path.exists() {
-        return Err(AppError::NotFound(format!(
-            "Cursor state.vscdb not found at {}",
-            db_path.display()
-        )));
-    }
-    let conn = Connection::open(db_path)?;
-    let mut previous_values = Vec::new();
-    for &key in KEYS {
-        let prev: Option<String> = conn
-            .query_row("SELECT value FROM ItemTable WHERE key = ?1", [key], |r| {
-                r.get(0)
-            })
-            .optional()?;
-        previous_values.push((key.to_owned(), prev));
-    }
-
-    let tx = conn.unchecked_transaction()?;
-    let pairs = [
-        ("cursorAuth/accessToken", secret["accessToken"].as_str().unwrap_or_default()),
-        ("cursorAuth/refreshToken", secret["refreshToken"].as_str().unwrap_or_default()),
-        ("cursorAuth/cachedEmail", secret["email"].as_str().unwrap_or_default()),
-    ];
-    for (k, v) in pairs {
-        tx.execute(
-            "INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?1, ?2)",
-            [k, v],
-        )?;
-    }
-    tx.commit()?;
-
-    Ok(SwitchBackup::CursorSqlite {
-        db_path: db_path.to_path_buf(),
-        previous_values,
-    })
-}
-
-pub fn verify_switch(secret: &Value) -> Result<bool> {
-    let db_path = state_db_path()?;
-    verify_switch_at(&db_path, secret)
-}
-
-pub fn verify_switch_at(db_path: &Path, secret: &Value) -> Result<bool> {
-    if !db_path.exists() {
-        return Ok(false);
-    }
-    let conn = Connection::open(db_path)?;
-    let current: Option<String> = conn
-        .query_row(
-            "SELECT value FROM ItemTable WHERE key = 'cursorAuth/accessToken'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()?;
-    Ok(current.as_deref() == secret["accessToken"].as_str())
-}
-
-pub fn restore_sqlite_values(db_path: &Path, previous: &[(String, Option<String>)]) -> Result<()> {
-    let conn = Connection::open(db_path)?;
-    let tx = conn.unchecked_transaction()?;
-    for (k, v) in previous {
-        match v {
-            Some(val) => {
-                tx.execute(
-                    "INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?1, ?2)",
-                    [k.as_str(), val.as_str()],
-                )?;
-            }
-            None => {
-                tx.execute("DELETE FROM ItemTable WHERE key = ?1", [k.as_str()])?;
-            }
-        }
-    }
-    tx.commit()?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::tempdir;
-
-    #[test]
-    fn sqlite_switch_and_rollback_preserves_previous_account() {
-        let dir = tempdir().unwrap();
-        let db_path = dir.path().join("state.vscdb");
-        {
-            let conn = Connection::open(&db_path).unwrap();
-            conn.execute(
-                "CREATE TABLE ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)",
-                [],
-            )
-            .unwrap();
-            conn.execute(
-                "INSERT INTO ItemTable (key, value) VALUES ('cursorAuth/accessToken', 'old_tok')",
-                [],
-            )
-            .unwrap();
-            conn.execute(
-                "INSERT INTO ItemTable (key, value) VALUES ('cursorAuth/cachedEmail', 'old@cursor.sh')",
-                [],
-            )
-            .unwrap();
-        }
-
-        let next_secret = serde_json::json!({
-            "accessToken": "new_tok",
-            "refreshToken": "new_ref",
-            "email": "new@cursor.sh"
-        });
-        let backup = apply_switch_at(&db_path, &next_secret).unwrap();
-        assert!(verify_switch_at(&db_path, &next_secret).unwrap());
-
-        if let SwitchBackup::CursorSqlite {
-            db_path: p,
-            previous_values,
-        } = backup
-        {
-            restore_sqlite_values(&p, &previous_values).unwrap();
-        }
-        let (acc, _) = import_from_db(&db_path).unwrap();
-        assert_eq!(acc.email, "old@cursor.sh");
-    }
 
     #[test]
     fn parses_cursor_usage_summary_for_free_auto_account() {

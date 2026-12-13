@@ -1,0 +1,4 @@
+# Keep hand-formatted documentation and generated lockfiles out of formatting passes.
+**/*.md
+package-lock.json
+src-tauri/Cargo.lock

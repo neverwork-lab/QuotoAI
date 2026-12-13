@@ -1,3 +1,5 @@
+//! System tray actions and the lifecycle of the main window.
+
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Runtime, WindowEvent};
@@ -15,6 +17,7 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => reveal_main_window(app),
             "refresh" => {
+                // The webview owns the refresh lifecycle and listens for this event.
                 reveal_main_window(app);
                 let _ = app.emit("tray-refresh-requested", ());
             }
@@ -42,6 +45,7 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Keeps the app available in the tray when the window is closed.
 pub fn handle_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event {
         api.prevent_close();

@@ -1,3 +1,5 @@
+//! In-memory authorization sessions, PKCE helpers, and the local browser callback.
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -11,6 +13,7 @@ use tokio::sync::Mutex;
 use crate::domain::OAuthPendingSession;
 use crate::error::{AppError, Result};
 
+/// Clones share session state between background workers and IPC commands.
 #[derive(Clone, Default)]
 pub struct OAuthSessionManager {
     sessions: Arc<Mutex<HashMap<String, OAuthPendingSession>>>,
@@ -22,9 +25,35 @@ impl OAuthSessionManager {
         guard.insert(session.session_id.clone(), session);
     }
 
-    pub async fn get(&self, session_id: &str) -> Option<OAuthPendingSession> {
-        let guard = self.sessions.lock().await;
-        guard.get(session_id).cloned()
+    pub async fn is_pending(&self, session_id: &str) -> bool {
+        self.sessions
+            .lock()
+            .await
+            .get(session_id)
+            .is_some_and(|session| session.status == "pending")
+    }
+
+    pub async fn poll(&self, session_id: &str) -> Option<OAuthPendingSession> {
+        self.sessions.lock().await.get(session_id).cloned()
+    }
+
+    /// Persists only pending sessions. Holding the session lock during the
+    /// synchronous write prevents cancellation from racing with completion.
+    pub async fn complete(
+        &self,
+        session_id: &str,
+        persist: impl FnOnce() -> Result<crate::domain::AccountRecord>,
+    ) -> Result<bool> {
+        let mut sessions = self.sessions.lock().await;
+        let Some(session) = sessions
+            .get_mut(session_id)
+            .filter(|session| session.status == "pending")
+        else {
+            return Ok(false);
+        };
+        session.account = Some(persist()?);
+        session.status = "completed".into();
+        Ok(true)
     }
 
     pub async fn update<F>(&self, session_id: &str, f: F)
@@ -32,18 +61,22 @@ impl OAuthSessionManager {
         F: FnOnce(&mut OAuthPendingSession),
     {
         let mut guard = self.sessions.lock().await;
-        if let Some(s) = guard.get_mut(session_id) {
+        if let Some(s) = guard
+            .get_mut(session_id)
+            .filter(|session| session.status == "pending")
+        {
             f(s);
         }
     }
 
+    /// Lets the frontend poll terminal results for a limited time before eviction.
+    pub async fn forget_after(&self, session_id: String) {
+        tokio::time::sleep(std::time::Duration::from_secs(1200)).await;
+        self.cancel(&session_id).await;
+    }
+
     pub async fn cancel(&self, session_id: &str) {
-        self.update(session_id, |s| {
-            if s.status == "pending" {
-                s.status = "cancelled".into();
-            }
-        })
-        .await;
+        self.sessions.lock().await.remove(session_id);
     }
 }
 
@@ -63,7 +96,7 @@ pub fn generate_state() -> Result<String> {
     Ok(URL_SAFE_NO_PAD.encode(raw))
 }
 
-/// Binds a localhost loopback listener and waits for one OAuth callback containing `code` and `state`.
+/// Binds an IPv4 loopback listener. If the preferred port is busy, the OS chooses one.
 pub async fn bind_loopback_listener(preferred_port: Option<u16>) -> Result<(TcpListener, u16)> {
     if let Some(port) = preferred_port {
         if let Ok(listener) = TcpListener::bind(("127.0.0.1", port)).await {
@@ -75,59 +108,107 @@ pub async fn bind_loopback_listener(preferred_port: Option<u16>) -> Result<(TcpL
     Ok((listener, port))
 }
 
-pub async fn wait_for_loopback_code(
-    listener: TcpListener,
-    expected_state: &str,
-) -> Result<String> {
-    let (mut socket, _) = tokio::time::timeout(
-        std::time::Duration::from_secs(300),
-        listener.accept(),
-    )
-    .await
-    .map_err(|_| AppError::OAuth("OAuth callback timed out after 5 minutes".into()))??;
+/// Waits for a callback with the expected state. Unrelated requests leave the
+/// listener available for the browser's redirect until the deadline.
+pub async fn wait_for_loopback_code(listener: TcpListener, expected_state: &str) -> Result<String> {
+    use std::time::Duration;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::time::timeout;
 
-    let mut buf = vec![0u8; 4096];
-    let n = socket.read(&mut buf).await?;
-    let req = String::from_utf8_lossy(&buf[..n]);
-    let first_line = req.lines().next().unwrap_or_default();
-    let path = first_line.split_whitespace().nth(1).unwrap_or("/");
-
-    let parsed = url::Url::parse(&format!("http://localhost{path}"))
-        .map_err(|e| AppError::OAuth(format!("Invalid callback URL: {e}")))?;
-
-    let mut code = None;
-    let mut state = None;
-    let mut error = None;
-
-    for (k, v) in parsed.query_pairs() {
-        match k.as_ref() {
-            "code" => code = Some(v.into_owned()),
-            "state" => state = Some(v.into_owned()),
-            "error" => error = Some(v.into_owned()),
-            _ => {}
+    timeout(Duration::from_secs(300), async {
+        loop {
+            let (mut socket, _) = listener.accept().await?;
+            // Bound each request line so an idle connection cannot monopolize the listener.
+            let request = timeout(Duration::from_secs(3), async {
+                let mut line = Vec::new();
+                BufReader::new((&mut socket).take(8192))
+                    .read_until(b'\n', &mut line)
+                    .await?;
+                Ok::<_, std::io::Error>(line)
+            })
+            .await;
+            let Ok(Ok(line)) = request else { continue };
+            let request = String::from_utf8_lossy(&line);
+            let mut parts = request.split_whitespace();
+            if parts.next() != Some("GET") {
+                continue;
+            }
+            let Some(path) = parts.next() else { continue };
+            let Ok(parsed) = url::Url::parse(&format!("http://localhost{path}")) else {
+                continue;
+            };
+            if parsed.path() != "/auth/callback" {
+                continue;
+            }
+            let params: HashMap<_, _> = parsed.query_pairs().collect();
+            if params.get("state").map(|state| state.as_ref()) != Some(expected_state) {
+                let _ = socket.write_all(callback_response(false).as_bytes()).await;
+                continue;
+            }
+            if params.contains_key("error") {
+                let _ = socket.write_all(callback_response(false).as_bytes()).await;
+                return Err(AppError::OAuth("Provider rejected authorization".into()));
+            }
+            if let Some(code) = params.get("code").filter(|code| !code.is_empty()) {
+                let _ = socket.write_all(callback_response(true).as_bytes()).await;
+                return Ok(code.to_string());
+            }
+            let _ = socket.write_all(callback_response(false).as_bytes()).await;
         }
-    }
-
-    let html = if error.is_some() || code.is_none() {
-        callback_response(false)
-    } else {
-        callback_response(true)
-    };
-    let _ = socket.write_all(html.as_bytes()).await;
-    let _ = socket.shutdown().await;
-
-    if let Some(err) = error {
-        return Err(AppError::OAuth(format!("Provider returned error: {err}")));
-    }
-    if state.as_deref() != Some(expected_state) {
-        return Err(AppError::OAuth("OAuth state mismatch".into()));
-    }
-    code.ok_or_else(|| AppError::OAuth("Missing authorization code in callback".into()))
+    })
+    .await
+    .map_err(|_| AppError::OAuth("OAuth callback timed out after 5 minutes".into()))?
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cancelled_session_cannot_persist_an_account() {
+        use crate::domain::ProviderKind;
+
+        let sessions = OAuthSessionManager::default();
+        let session_id = "cancel-test";
+        sessions
+            .insert(OAuthPendingSession {
+                session_id: session_id.into(),
+                provider: ProviderKind::Codex,
+                mode: "oauth".into(),
+                auth_url: String::new(),
+                user_code: None,
+                status: "pending".into(),
+                error: None,
+                account: None,
+            })
+            .await;
+        sessions.cancel(session_id).await;
+        let completed = sessions
+            .complete(session_id, || {
+                panic!("A cancelled login must never write account credentials")
+            })
+            .await
+            .unwrap();
+        assert!(!completed);
+    }
+
+    #[tokio::test]
+    async fn callback_requires_matching_state_before_acknowledging() {
+        use tokio::net::TcpStream;
+
+        let (listener, port) = bind_loopback_listener(None).await.unwrap();
+        let callback = tokio::spawn(wait_for_loopback_code(listener, "expected"));
+        for (state, status) in [("different", "400 Bad Request"), ("expected", "200 OK")] {
+            let mut socket = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            socket.write_all(format!(
+                "GET /auth/callback?code=fixture&state={state} HTTP/1.1\r\nHost: localhost\r\n\r\n"
+            ).as_bytes()).await.unwrap();
+            let mut response = String::new();
+            socket.read_to_string(&mut response).await.unwrap();
+            assert!(response.starts_with(&format!("HTTP/1.1 {status}")));
+        }
+        assert_eq!(callback.await.unwrap().unwrap(), "fixture");
+    }
 
     #[test]
     fn pkce_generates_valid_base64url_pair() {
@@ -140,18 +221,18 @@ mod tests {
     }
 }
 
-
-/// Bilingual (EN on top, 中文 below) callback page with a "Close" button.
+/// Renders a bilingual acknowledgment. The app reports the final result
+/// after exchanging the code and saving the account.
 fn callback_response(success: bool) -> String {
     let (status, icon, color, title_en, title_zh, desc_en, desc_zh) = if success {
         (
             "200 OK",
             "&#10003;",
             "#10b981",
-            "Authorization Successful",
-            "授权成功",
-            "You can close this tab and return to QuotoAI.",
-            "现在可以关闭此页面，返回 QuotoAI。",
+            "Authorization Callback Received",
+            "收到授权回调",
+            "Return to QuotoAI to see the result.",
+            "请返回 QuotoAI 查看授权结果。",
         )
     } else {
         (
@@ -177,5 +258,7 @@ fn callback_response(success: bool) -> String {
 <p id='h' style='display:none;margin-top:14px;font-size:12px;color:#94a3b8'>Your browser blocked auto-close — press Ctrl+W.<br>浏览器限制自动关闭，请按 Ctrl+W 手动关闭。</p>\
 </div></body></html>"
     );
-    format!("HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n{body}")
+    format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}"
+    )
 }

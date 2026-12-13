@@ -1,7 +1,7 @@
 [package]
 name = "quotoai"
-version = "0.1.0"
-description = "QuotoAI — Cross-platform Multi-AI Quota Monitor & Account Switcher"
+version = "1.0.0"
+description = "QuotoAI — Cross-platform Multi-AI Quota Monitor"
 authors = ["QuotoAI Contributors"]
 license = "MIT"
 edition = "2024"
@@ -16,7 +16,9 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-opener = "2"
+tauri-plugin-process = "2"
 tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros", "rt-multi-thread", "process"] }
@@ -31,7 +33,6 @@ thiserror = "2"
 url = "2.5"
 uuid = { version = "1", features = ["v4"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
-sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 log = "0.4"
 
 [dev-dependencies]

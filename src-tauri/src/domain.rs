@@ -1,3 +1,5 @@
+//! Account, billing, quota, and authorization models shared by storage and the frontend.
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -8,6 +10,7 @@ pub enum ProviderKind {
     Claude,
     Cursor,
     Copilot,
+    /// Retained so existing registries can deserialize older accounts.
     Muse,
 }
 
@@ -88,10 +91,15 @@ pub struct BillingInfo {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuotaBar {
+    /// Frontend translation key or a provider-supplied label for an extra quota group.
     pub label_key: String,
     pub remaining_pct: u8,
+    /// Reset time reported for this quota window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset_time_iso: Option<String>,
 }
 
+/// Account metadata stored in the registry and sent to the frontend.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountRecord {
@@ -102,6 +110,7 @@ pub struct AccountRecord {
     pub plan: String,
     pub billing: BillingInfo,
     pub renewal_date: String,
+    /// Whether this account matches the client's active local credential.
     #[serde(default)]
     pub is_current: bool,
     #[serde(default)]
@@ -110,8 +119,12 @@ pub struct AccountRecord {
     pub reset_time_iso: Option<String>,
     #[serde(default)]
     pub reset_time_label: String,
+    /// Whether the quota snapshot should be treated as out of date.
     #[serde(default)]
     pub stale: bool,
+    /// The provider requires fresh credentials before quotas can be refreshed.
+    #[serde(default)]
+    pub auth_expired: bool,
     #[serde(default)]
     pub last_error: Option<String>,
 }
@@ -126,18 +139,7 @@ pub struct AccountMetaPatch {
     pub billing: BillingInfo,
     pub renewal_date: String,
 }
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Recommendation {
-    pub provider: ProviderKind,
-    pub current_id: String,
-    pub current_name: String,
-    pub target_id: String,
-    pub target_name: String,
-    pub target_remaining_pct: u8,
-}
-
+/// Frontend-safe progress for a login. Account metadata is available after persistence.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OAuthPendingSession {
@@ -153,106 +155,15 @@ pub struct OAuthPendingSession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<AccountRecord>,
 }
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SwitchResult {
-    pub switched_to_id: String,
-    pub provider: ProviderKind,
-    pub verified: bool,
-    pub message: String,
-    /// True when the provider's desktop client is running and must be restarted to apply the switch.
-    #[serde(default)]
-    pub client_running: bool,
-}
-
-/// Evaluates whether an account has usable primary quota remaining.
-pub fn is_account_available(acc: &AccountRecord) -> bool {
-    acc.bars
-        .first()
-        .map(|b| b.remaining_pct > 0)
-        .unwrap_or(true)
-}
-
-/// Recommends the best alternative account when an active account's primary quota is exhausted.
-pub fn compute_recommendation(accounts: &[AccountRecord]) -> Option<Recommendation> {
-    let exhausted = accounts.iter().find(|a| {
-        a.is_current
-            && a.bars
-                .first()
-                .map(|b| b.remaining_pct == 0)
-                .unwrap_or(false)
-    })?;
-
-    let best = accounts
-        .iter()
-        .filter(|a| {
-            a.provider == exhausted.provider
-                && a.id != exhausted.id
-                && a.bars.first().map(|b| b.remaining_pct > 0).unwrap_or(false)
-        })
-        .max_by_key(|a| a.bars.first().map(|b| b.remaining_pct).unwrap_or(0))?;
-
-    Some(Recommendation {
-        provider: exhausted.provider,
-        current_id: exhausted.id.clone(),
-        current_name: exhausted.name.clone(),
-        target_id: best.id.clone(),
-        target_name: best.name.clone(),
-        target_remaining_pct: best.bars.first().map(|b| b.remaining_pct).unwrap_or(0),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn sample_acc(id: &str, provider: ProviderKind, current: bool, pct: u8) -> AccountRecord {
-        AccountRecord {
-            id: id.into(),
-            provider,
-            name: id.into(),
-            email: format!("{id}@example.com"),
-            plan: "Plus".into(),
-            billing: BillingInfo {
-                currency: CurrencyCode::USD,
-                custom_currency_symbol: None,
-                amount: 20.0,
-                cycle: BillingCycle::Monthly,
-                custom_cycle_label: None,
-            },
-            renewal_date: "2027-01-01".into(),
-            is_current: current,
-            bars: vec![QuotaBar {
-                label_key: "window5h".into(),
-                remaining_pct: pct,
-            }],
-            reset_time_iso: None,
-            reset_time_label: String::new(),
-            stale: false,
-            last_error: None,
-        }
-    }
-
     #[test]
-    fn recommends_highest_remaining_same_provider() {
-        let accounts = vec![
-            sample_acc("c1", ProviderKind::Codex, true, 0),
-            sample_acc("c2", ProviderKind::Codex, false, 40),
-            sample_acc("c3", ProviderKind::Codex, false, 95),
-            sample_acc("a1", ProviderKind::Antigravity, false, 100),
-        ];
-        let rec = compute_recommendation(&accounts).expect("should recommend c3");
-        assert_eq!(rec.target_id, "c3");
-        assert_eq!(rec.target_remaining_pct, 95);
-    }
-
-    #[test]
-    fn returns_none_when_current_still_has_quota() {
-        let accounts = vec![
-            sample_acc("c1", ProviderKind::Codex, true, 50),
-            sample_acc("c2", ProviderKind::Codex, false, 100),
-        ];
-        assert!(compute_recommendation(&accounts).is_none());
+    fn reads_quota_bars_saved_before_window_reset_times() {
+        let bar: QuotaBar =
+            serde_json::from_str(r#"{"labelKey":"windowWeekly","remainingPct":32}"#).unwrap();
+        assert_eq!(bar.remaining_pct, 32);
+        assert!(bar.reset_time_iso.is_none());
     }
 }

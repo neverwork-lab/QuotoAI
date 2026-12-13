@@ -1,3 +1,5 @@
+//! Backend errors and their representation at the Tauri command boundary.
+
 use serde::Serialize;
 use thiserror::Error;
 
@@ -30,13 +32,11 @@ pub enum AppError {
     #[error("Encryption error: {0}")]
     Crypto(String),
 
-    #[error("Switch failed (rolled back): {0}")]
-    SwitchRolledBack(String),
-
     #[error("OAuth flow error: {0}")]
     OAuth(String),
 }
 
+// Tauri sends a readable string to the frontend while Rust callers can match variants.
 impl Serialize for AppError {
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
     where

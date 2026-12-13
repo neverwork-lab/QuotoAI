@@ -1,10 +1,5 @@
 export type ProviderKind =
-  | "codex"
-  | "antigravity"
-  | "claude"
-  | "cursor"
-  | "copilot"
-  | "muse";
+  "codex" | "antigravity" | "claude" | "cursor" | "copilot" | "muse";
 
 export type CurrencyCode =
   | "NONE"
@@ -30,7 +25,8 @@ export type CurrencyCode =
   | "THB"
   | "NGN"
   | "CUSTOM";
-export type BillingCycle = "monthly" | "quarterly" | "yearly" | "one_time" | "custom";
+export type BillingCycle =
+  "monthly" | "quarterly" | "yearly" | "one_time" | "custom";
 
 export const PROVIDER_ORDER: ProviderKind[] = [
   "codex",
@@ -103,7 +99,10 @@ export const PLAN_OPTIONS: Record<ProviderKind, string[]> = {
   muse: ["Free", "Plus", "Power", "Maximum"],
 };
 
-export const DEFAULT_BILLING: Record<ProviderKind, { plan: string; amount: number }> = {
+export const DEFAULT_BILLING: Record<
+  ProviderKind,
+  { plan: string; amount: number }
+> = {
   codex: { plan: "Plus", amount: 20 },
   antigravity: { plan: "AI Plus", amount: 19.99 },
   claude: { plan: "Pro", amount: 20 },
@@ -183,7 +182,19 @@ export const PROVIDER_CURRENCIES: Record<
     "IDR",
     "VND",
   ],
-  claude: ["USD", "CNY", "EUR", "GBP", "JPY", "AUD", "CAD", "SGD", "HKD", "INR", "BRL"],
+  claude: [
+    "USD",
+    "CNY",
+    "EUR",
+    "GBP",
+    "JPY",
+    "AUD",
+    "CAD",
+    "SGD",
+    "HKD",
+    "INR",
+    "BRL",
+  ],
   cursor: ["USD", "CNY", "EUR", "GBP"],
   copilot: ["USD", "CNY", "EUR", "GBP"],
   muse: ["USD", "CNY", "EUR", "GBP", "CAD", "AUD"],
@@ -200,8 +211,10 @@ export interface BillingInfo {
 export interface QuotaBar {
   labelKey: string;
   remainingPct: number;
+  resetTimeIso?: string;
 }
 
+/** Account metadata shared by the dashboard and Rust IPC responses. */
 export interface AccountRecord {
   id: string;
   provider: ProviderKind;
@@ -215,9 +228,11 @@ export interface AccountRecord {
   resetTimeIso?: string;
   resetTimeLabel: string;
   stale: boolean;
+  authExpired?: boolean;
   lastError?: string;
 }
 
+/** Editable fields sent to Rust. Quota and active-account state sync separately. */
 export interface AccountMetaPatch {
   id: string;
   name: string;
@@ -230,18 +245,10 @@ export interface AccountMetaPatch {
 export interface OAuthPendingSession {
   sessionId: string;
   provider: ProviderKind;
-  mode: "oauth" | "device-code";
+  mode: "oauth" | "device-code" | "local";
   authUrl: string;
   userCode?: string;
   status: "pending" | "completed" | "failed" | "cancelled";
   error?: string;
   account?: AccountRecord;
-}
-
-export interface SwitchResult {
-  switchedToId: string;
-  provider: ProviderKind;
-  verified: boolean;
-  message: string;
-  clientRunning: boolean;
 }

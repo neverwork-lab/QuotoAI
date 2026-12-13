@@ -2,10 +2,11 @@
 
 ## Local-First Security Model
 
-QuotoAI handles sensitive OAuth tokens and local client session files. Our design enforces:
-1. **No Cloud / No Telemetry**: The application never sends your credentials, emails, or usage metrics to any third-party server. Network requests are made strictly to the official provider endpoints (e.g., OpenAI / Google) required to refresh tokens and query quotas.
-2. **Encrypted Local Vault + OS Keystore**: Saved credentials are stored encrypted at rest, with encryption keys or secrets managed by the operating system's native credential store (Windows Credential Manager, macOS Keychain, Linux Secret Service).
-3. **Atomic Transactions & Rollback**: Switching accounts backs up the current credential state first and automatically restores it if verification fails.
+QuotoAI stores account metadata in `~/.quotoai/accounts.json` and encrypts saved credentials with AES-256-GCM in `~/.quotoai/vault.enc`. This directory contains personal data.
+
+- QuotoAI contacts provider endpoints for authorization and quota retrieval. It has no QuotoAI-hosted service or telemetry.
+- The master key is stored in Windows Credential Manager, macOS Keychain, or Linux Secret Service when available. A new vault can use a local `~/.quotoai/.vault.key` file if the platform store is unavailable. Access to both the file and the encrypted vault permits decryption.
+- QuotoAI keeps OAuth credentials in its own encrypted vault. Local account discovery and import are read-only; QuotoAI does not replace provider-client credentials or restart provider clients.
 
 ## Reporting a Vulnerability
 

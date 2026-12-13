@@ -1,11 +1,15 @@
+//! Codex login, workspace identity, and usage windows.
+
 use std::fs;
 use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::domain::{AccountRecord, BillingCycle, BillingInfo, CurrencyCode, ProviderKind, QuotaBar};
+use crate::domain::{
+    AccountRecord, BillingCycle, BillingInfo, CurrencyCode, ProviderKind, QuotaBar,
+};
 use crate::error::{AppError, Result};
-use crate::providers::{QuotaRefresh, SwitchBackup, decode_jwt_claims, format_reset_timestamp};
+use crate::providers::{QuotaRefresh, decode_jwt_claims, format_reset_timestamp};
 
 pub const CODEX_OAUTH_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 const WHAM_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
@@ -77,24 +81,23 @@ pub fn import_local() -> Result<(AccountRecord, Value)> {
     account_from_credential(&credential, true)
 }
 
-pub fn account_from_credential(credential: &Value, is_current: bool) -> Result<(AccountRecord, Value)> {
+pub fn account_from_credential(
+    credential: &Value,
+    is_current: bool,
+) -> Result<(AccountRecord, Value)> {
     let id_token = credential["tokens"]["id_token"]
         .as_str()
         .ok_or_else(|| AppError::Invalid("Missing tokens.id_token in Codex credential".into()))?;
     let claims = decode_jwt_claims(id_token)?;
-    let email = claims["email"].as_str().unwrap_or("codex@example.com").to_owned();
+    let email = claims["email"]
+        .as_str()
+        .unwrap_or("codex@example.com")
+        .to_owned();
     let plan_raw = claims["https://api.openai.com/auth"]["chatgpt_plan_type"]
         .as_str()
         .unwrap_or("plus");
     let plan = capitalize_plan(plan_raw);
-    let subject = claims["https://api.openai.com/auth"]["chatgpt_user_id"]
-        .as_str()
-        .or_else(|| claims["sub"].as_str())
-        .unwrap_or(&email);
-    let org_id = credential["tokens"]["account_id"]
-        .as_str()
-        .or_else(|| claims["https://api.openai.com/auth"]["chatgpt_account_id"].as_str())
-        .unwrap_or("default");
+    let (subject, org_id) = identity_claims(credential, &claims);
 
     // Normalize stored credential to match Codex CLI's ~/.codex/auth.json schema
     let mut normalized = credential.clone();
@@ -133,60 +136,75 @@ pub fn account_from_credential(credential: &Value, is_current: bool) -> Result<(
         bars: vec![QuotaBar {
             label_key: "windowPrimary".into(),
             remaining_pct: 100,
+            reset_time_iso: None,
         }],
         reset_time_iso: None,
         reset_time_label: String::new(),
         stale: false,
+        auth_expired: false,
         last_error: None,
     };
     Ok((account, normalized))
 }
 
-pub async fn fetch_quota(
-    http: &reqwest::Client,
-    secret: &Value,
-) -> Result<QuotaRefresh> {
-    let access_token = secret["tokens"]["access_token"]
+/// The full provider identity distinguishes workspaces whose legacy IDs collide.
+pub fn credential_identity(credential: &Value) -> Result<(String, String)> {
+    let token = credential["tokens"]["id_token"]
         .as_str()
-        .ok_or_else(|| AppError::AuthExpired("codex".into()))?;
+        .ok_or_else(|| AppError::Invalid("Missing Codex identity token".into()))?;
+    let claims = decode_jwt_claims(token)?;
+    let (subject, workspace) = identity_claims(credential, &claims);
+    Ok((subject.to_owned(), workspace.to_owned()))
+}
 
-    let mut req = http.get(WHAM_USAGE_URL).bearer_auth(access_token);
-    if let Some(account_id) = secret["tokens"]["account_id"].as_str() {
-        req = req.header("ChatGPT-Account-Id", account_id);
+fn identity_claims<'a>(credential: &'a Value, claims: &'a Value) -> (&'a str, &'a str) {
+    let subject = claims["https://api.openai.com/auth"]["chatgpt_user_id"]
+        .as_str()
+        .or_else(|| claims["sub"].as_str())
+        .or_else(|| claims["email"].as_str())
+        .unwrap_or("codex@example.com");
+    let org_id = credential["tokens"]["account_id"]
+        .as_str()
+        .or_else(|| claims["https://api.openai.com/auth"]["chatgpt_account_id"].as_str())
+        .unwrap_or("default");
+
+    (subject, org_id)
+}
+
+pub async fn fetch_quota(http: &reqwest::Client, secret: &mut Value) -> Result<QuotaRefresh> {
+    let mut response = request_usage(http, secret).await?;
+    if response.status().as_u16() == 401 {
+        let refresh_token = secret["tokens"]["refresh_token"]
+            .as_str()
+            .ok_or_else(|| AppError::AuthExpired("codex".into()))?;
+        *secret = refresh_access_token(http, secret, refresh_token).await?;
+        // The token exchange can rotate the refresh token. Keep the new
+        // credential even if the subsequent quota endpoint fails.
+        response = request_usage(http, secret).await?;
     }
-
-    let resp = req.send().await?;
-    if resp.status().as_u16() == 401 {
-        if let Some(refresh_token) = secret["tokens"]["refresh_token"].as_str() {
-            if let Ok(new_secret) = refresh_access_token(http, secret, refresh_token).await {
-                let new_access = new_secret["tokens"]["access_token"]
-                    .as_str()
-                    .ok_or_else(|| AppError::AuthExpired("codex".into()))?;
-                let mut retry_req = http.get(WHAM_USAGE_URL).bearer_auth(new_access);
-                if let Some(account_id) = new_secret["tokens"]["account_id"].as_str() {
-                    retry_req = retry_req.header("ChatGPT-Account-Id", account_id);
-                }
-                let retry = retry_req.send().await?;
-                if retry.status().is_success() {
-                    let body: Value = retry.json().await?;
-                    let mut parsed = parse_wham_usage(&body);
-                    parsed.updated_secret = Some(new_secret);
-                    return Ok(parsed);
-                }
-            }
-        }
+    if response.status().as_u16() == 401 {
         return Err(AppError::AuthExpired("codex".into()));
     }
-
-    if !resp.status().is_success() {
+    if !response.status().is_success() {
         return Err(AppError::ProviderHttp {
             endpoint: "codex/wham/usage".into(),
-            status: resp.status().as_u16(),
+            status: response.status().as_u16(),
         });
     }
 
-    let body: Value = resp.json().await?;
+    let body: Value = response.json().await?;
     Ok(parse_wham_usage(&body))
+}
+
+async fn request_usage(http: &reqwest::Client, secret: &Value) -> Result<reqwest::Response> {
+    let access_token = secret["tokens"]["access_token"]
+        .as_str()
+        .ok_or_else(|| AppError::AuthExpired("codex".into()))?;
+    let mut request = http.get(WHAM_USAGE_URL).bearer_auth(access_token);
+    if let Some(account_id) = secret["tokens"]["account_id"].as_str() {
+        request = request.header("ChatGPT-Account-Id", account_id);
+    }
+    Ok(request.send().await?)
 }
 
 async fn refresh_access_token(
@@ -250,6 +268,9 @@ fn parse_window_bar(win: &Value, has_multiple: bool, default_key: &str) -> Optio
     Some(QuotaBar {
         label_key,
         remaining_pct,
+        reset_time_iso: extract_reset_ts(win)
+            .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
+            .map(|time| time.to_rfc3339()),
     })
 }
 
@@ -258,6 +279,7 @@ pub fn parse_wham_usage(body: &Value) -> QuotaRefresh {
     let primary = &rate_limit["primary_window"];
     let secondary = &rate_limit["secondary_window"];
 
+    // Skip the secondary base window for Free accounts even if the provider sends it.
     let is_free_plan = body["plan_type"]
         .as_str()
         .is_some_and(|p| p.eq_ignore_ascii_case("free"));
@@ -294,7 +316,11 @@ pub fn parse_wham_usage(body: &Value) -> QuotaRefresh {
         }
     }
 
-    let reset_ts = extract_reset_ts(primary).or_else(|| extract_reset_ts(secondary));
+    let reset_ts = bars
+        .iter()
+        .find_map(|bar| bar.reset_time_iso.as_deref())
+        .and_then(|iso| chrono::DateTime::parse_from_rfc3339(iso).ok())
+        .map(|time| time.timestamp());
     let (reset_time_iso, reset_time_label) = format_reset_timestamp(reset_ts);
     let updated_plan = body["plan_type"].as_str().map(capitalize_plan);
 
@@ -305,115 +331,6 @@ pub fn parse_wham_usage(body: &Value) -> QuotaRefresh {
         updated_secret: None,
         updated_plan,
     }
-}
-
-pub fn apply_switch(secret: &Value) -> Result<SwitchBackup> {
-    let target = auth_json_path()?;
-    let previous_bytes = if target.exists() {
-        Some(fs::read(&target)?)
-    } else {
-        None
-    };
-    let bytes = serde_json::to_vec_pretty(secret)?;
-    crate::vault::atomic_write(&target, &bytes)?;
-    Ok(SwitchBackup::File {
-        target,
-        previous_bytes,
-    })
-}
-
-/// Whether the Codex Desktop app is currently running.
-#[cfg(windows)]
-pub fn desktop_running() -> bool {
-    use sysinfo::{ProcessesToUpdate, System};
-    let mut sys = System::new();
-    sys.refresh_processes(ProcessesToUpdate::All, true);
-    sys.processes().values().any(|p| {
-        p.exe().is_some_and(|e| {
-            e.to_string_lossy()
-                .to_ascii_lowercase()
-                .contains("\\windowsapps\\openai.codex_")
-        })
-    })
-}
-
-#[cfg(not(windows))]
-pub fn desktop_running() -> bool {
-    false
-}
-
-/// Codex Desktop (Microsoft Store build) keeps its session in memory, so rewriting
-/// `~/.codex/auth.json` alone does not change the running app. Restart it so the new
-/// account takes effect. Returns `true` if the desktop app was running and relaunched.
-#[cfg(windows)]
-pub fn restart_desktop() -> bool {
-    use std::os::windows::process::CommandExt;
-    use sysinfo::{ProcessesToUpdate, System};
-
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    const STORE_APP_ID: &str = r"shell:AppsFolder\OpenAI.Codex_2p2nqsd0c76g0!App";
-
-    fn store_pids() -> Vec<u32> {
-        let mut sys = System::new();
-        sys.refresh_processes(ProcessesToUpdate::All, true);
-        sys.processes()
-            .iter()
-            .filter(|(_, p)| {
-                p.exe().is_some_and(|e| {
-                    e.to_string_lossy()
-                        .to_ascii_lowercase()
-                        .contains("\\windowsapps\\openai.codex_")
-                })
-            })
-            .map(|(pid, _)| pid.as_u32())
-            .collect()
-    }
-
-    let pids = store_pids();
-    if pids.is_empty() {
-        return false;
-    }
-
-    let kill = |force: bool| {
-        for pid in store_pids() {
-            let mut cmd = std::process::Command::new("taskkill");
-            cmd.args(["/PID", &pid.to_string(), "/T"]);
-            if force {
-                cmd.arg("/F");
-            }
-            let _ = cmd.creation_flags(CREATE_NO_WINDOW).status();
-        }
-    };
-
-    kill(false);
-    let mut waited = 0;
-    while waited < 40 && !store_pids().is_empty() {
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        waited += 1;
-    }
-    if !store_pids().is_empty() {
-        kill(true);
-        std::thread::sleep(std::time::Duration::from_millis(800));
-    }
-
-    std::process::Command::new("explorer.exe")
-        .arg(STORE_APP_ID)
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .is_ok()
-}
-
-#[cfg(not(windows))]
-pub fn restart_desktop() -> bool {
-    false
-}
-pub fn verify_switch(secret: &Value) -> Result<bool> {
-    let target = auth_json_path()?;
-    if !target.exists() {
-        return Ok(false);
-    }
-    let disk: Value = serde_json::from_str(&fs::read_to_string(target)?)?;
-    Ok(disk["tokens"]["access_token"] == secret["tokens"]["access_token"])
 }
 
 fn capitalize_plan(raw: &str) -> String {
@@ -452,6 +369,11 @@ mod tests {
         assert_eq!(res.bars[0].remaining_pct, 0);
         assert_eq!(res.bars[1].label_key, "windowWeekly");
         assert_eq!(res.bars[1].remaining_pct, 36);
+        for (bar, expected) in res.bars.iter().zip([1797050000, 1797400000]) {
+            let time = chrono::DateTime::parse_from_rfc3339(bar.reset_time_iso.as_deref().unwrap())
+                .unwrap();
+            assert_eq!(time.timestamp(), expected);
+        }
         assert!(res.reset_time_iso.is_some());
         assert!(!res.reset_time_label.is_empty());
     }

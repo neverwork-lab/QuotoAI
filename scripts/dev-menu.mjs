@@ -7,6 +7,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
+import { stripVTControlCharacters } from "node:util";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import os from "node:os";
@@ -14,8 +15,6 @@ import path from "node:path";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
-
-const ANSI_RE = /\x1b\[[0-9;]*m/g;
 
 function npmBin() {
   return process.platform === "win32" ? "npm.cmd" : "npm";
@@ -33,10 +32,6 @@ const SECTIONS = [
         key: "1",
         label: "Tauri Desktop Dev",
         desc: "Tauri 桌面热更新开发",
-        preCmd:
-          process.platform === "win32"
-            ? "taskkill /F /IM quotoai.exe >nul 2>&1"
-            : "",
         cmd: `${npmBin()} run tauri dev`,
       },
       {
@@ -136,7 +131,7 @@ function charDisplayWidth(ch) {
 }
 
 function displayWidth(text) {
-  const plain = String(text).replace(ANSI_RE, "");
+  const plain = stripVTControlCharacters(String(text));
   let w = 0;
   for (const ch of plain) w += charDisplayWidth(ch);
   return w;
@@ -148,7 +143,7 @@ function padDisplay(text, width) {
 
 function truncateDisplay(text, width) {
   if (displayWidth(text) <= width) return text;
-  const plain = String(text).replace(ANSI_RE, "");
+  const plain = stripVTControlCharacters(String(text));
   let out = "";
   let used = 0;
   for (const ch of plain) {
@@ -181,7 +176,10 @@ function allItems() {
 function clearScreen() {
   if (!output.isTTY) return;
   if (process.platform === "win32") {
-    spawnSync("cmd.exe", ["/c", "cls"], { stdio: "inherit", windowsHide: true });
+    spawnSync("cmd.exe", ["/c", "cls"], {
+      stdio: "inherit",
+      windowsHide: true,
+    });
   } else {
     output.write("\x1b[2J\x1b[H");
   }
@@ -218,12 +216,16 @@ function renderMenu(statusLine = "") {
   const maxRows = Math.max(...columns.map((c) => c.length));
 
   for (let r = 0; r < maxRows; r++) {
-    const row = columns.map((col) => padDisplay(col[r] ?? "", colWidth)).join("  ");
+    const row = columns
+      .map((col) => padDisplay(col[r] ?? "", colWidth))
+      .join("  ");
     output.write(`  ${row}\n`);
   }
 
   output.write(`\n  ${dim("─".repeat(Math.min(cols - 4, 92)))}\n`);
-  output.write(`  ${dim("Enter key to launch in new window (q / Ctrl+C to quit)")}\n`);
+  output.write(
+    `  ${dim("Enter key to launch in new window (q / Ctrl+C to quit)")}\n`,
+  );
   output.write(`  ${dim("输入编号在新窗口执行命令 (q / Ctrl+C 退出)")}\n`);
   if (statusLine) {
     output.write(`  ${statusLine}\n`);
@@ -239,7 +241,10 @@ function windowsTerminalPath() {
     windowsHide: true,
   });
   if (res.status === 0 && res.stdout) {
-    const first = res.stdout.split(/\r?\n/).map((s) => s.trim()).find(Boolean);
+    const first = res.stdout
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .find(Boolean);
     if (first) return first;
   }
   return null;
@@ -259,7 +264,7 @@ function tabTitleFromBanner(banner) {
   return title;
 }
 
-function writeMenuCmdScript(cwd, cmdLine, banner, preCmd = "") {
+function writeMenuCmdScript(cwd, cmdLine, banner) {
   const dir = path.join(os.tmpdir(), "quotoai-menu");
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `run-${process.pid}-${Date.now()}.cmd`);
@@ -277,23 +282,28 @@ function writeMenuCmdScript(cwd, cmdLine, banner, preCmd = "") {
     "echo.",
   ];
   if (title) lines.push(`title ${title}`);
-  if (preCmd) lines.push(preCmd);
   lines.push(`call ${cmdLine}`);
   lines.push(`echo.`);
   lines.push(`echo [Exit Code: %ERRORLEVEL%]`);
-  lines.push(`echo [${new Date().toISOString()}] EXIT %ERRORLEVEL% >> ${quoteArg(logFile)}`);
+  lines.push(
+    `echo [${new Date().toISOString()}] EXIT %ERRORLEVEL% >> ${quoteArg(logFile)}`,
+  );
   lines.push("");
   fs.writeFileSync(file, lines.join("\r\n"), "utf8");
   return { file, logFile };
 }
 
-function launchInNewWindow(title, cmd, preCmd = "") {
+function launchInNewWindow(title, cmd) {
   const banner = tabTitleFromBanner(title);
 
   if (process.platform === "win32") {
     const wt = windowsTerminalPath();
-    const cmdExe = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe");
-    const { file: scriptPath, logFile } = writeMenuCmdScript(ROOT, cmd, banner, preCmd);
+    const cmdExe = path.join(
+      process.env.SystemRoot || "C:\\Windows",
+      "System32",
+      "cmd.exe",
+    );
+    const { file: scriptPath, logFile } = writeMenuCmdScript(ROOT, cmd, banner);
 
     fs.appendFileSync(
       logFile,
@@ -363,7 +373,11 @@ function launchInNewWindow(title, cmd, preCmd = "") {
   ];
   for (const [bin, args] of terms) {
     if (spawnSync("which", [bin], { stdio: "ignore" }).status === 0) {
-      spawn(bin, args, { detached: true, stdio: "ignore", env: process.env }).unref();
+      spawn(bin, args, {
+        detached: true,
+        stdio: "ignore",
+        env: process.env,
+      }).unref();
       return;
     }
   }
@@ -393,7 +407,7 @@ async function main() {
         statusLine = color(`Invalid / 无效选项: ${answer}`, "31");
         continue;
       }
-      launchInNewWindow(`QuotoAI - ${item.label}`, item.cmd, item.preCmd || "");
+      launchInNewWindow(`QuotoAI - ${item.label}`, item.cmd || "");
       statusLine = color(`✔ Launched / 已在新窗口启动: ${item.label}`, "32");
     }
   } finally {

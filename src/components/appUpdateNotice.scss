@@ -1,0 +1,49 @@
+.app-update {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border-subtle));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-card));
+  font-size: 13px;
+}
+
+.app-update-content,
+.app-update-actions,
+.app-update-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-update-content {
+  min-width: 0;
+}
+
+.app-update-copy p {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.app-update-icon {
+  color: var(--accent);
+  flex: none;
+}
+
+.app-update-actions {
+  flex-wrap: wrap;
+  margin-inline-start: auto;
+}
+
+.app-update-progress {
+  margin-top: 4px;
+
+  progress {
+    inline-size: min(180px, 100%);
+    block-size: 8px;
+    accent-color: var(--accent);
+  }
+}

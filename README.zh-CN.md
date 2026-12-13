@@ -5,7 +5,7 @@
 # QuotoAI
 
 **看清每一份额度，创作永不撞墙。**<br/>
-**一键查看并切换你的 Codex、Antigravity、Claude Code、Cursor、GitHub Copilot 与 Meta Muse 多订阅账号，桌面与系统托盘实时掌控剩余额度。**
+**在桌面查看多个 AI 订阅额度，不修改客户端登录状态。**
 
 ![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white)
 ![开源协议: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)
@@ -23,34 +23,33 @@
 
 **QuotoAI**（读作 */ˈkwoʊ.toʊ/*）由 **Quota（配额）** 与 **Auto（自动流转）** 融合而成。
 
-在 AI 编程时代，最打断心流的往往不是写不出代码，而是正写到兴头上突然弹出“已达到 5 小时限额”。即便你同时订阅了三四个账号，手动切换也意味着反复猜测哪个还有额度、退出登录、重新授权，还要担心破坏本地状态。
+在 AI 编程时代，最打断心流的往往不是写不出代码，而是正写到兴头上突然弹出“已达到 5 小时限额”。同时使用多个订阅账号时，逐个平台查看剩余额度很不方便。
 
-**QuotoAI** 诞生于一个朴素的信念：**把每一份已付费的额度看得明明白白，让切号像汽车换挡一样自然顺滑。** 就像仪表盘上的油量表，QuotoAI 在系统托盘与宽屏工作台里实时呈现各平台剩余配额，在额度见底时一键原子切换（失败自动回滚），让你的创作心流永不撞墙。
+**QuotoAI** 诞生于一个朴素的信念：**把每一份已付费的额度看得明明白白。** 就像仪表盘上的油量表，QuotoAI 在系统托盘与工作台里呈现各平台剩余配额，并将授权独立保存在 QuotoAI 的加密保险库中，不写入 AI 客户端的登录凭据。
 
 ---
 
 ## 核心特性
 
 - **统一配额仪表盘**：无需切换账号，直接查看各账号实时剩余额度（5 小时窗口、每周额度、月度配额、分模型组额度）与准确恢复时间。
-- **一键事务型安全切换**：切换前自动备份当前登录态、原子化写入目标凭证、校验身份，并在任何异常时自动回滚。
-- **智能账号推荐**：当前活跃账号主额度耗尽时，自动推荐同平台剩余最充裕的账号一键接管。
-- **系统托盘常驻**：关闭窗口自动最小化到系统托盘（Windows 托盘 / macOS 菜单栏 / Linux 托盘），随时呼出查看并切号。
+- **独立授权查询**：将各提供商的授权保存在 QuotoAI 加密保险库中，用于额度查询，不改写桌面客户端登录状态。
+- **系统托盘常驻**：关闭窗口自动最小化到系统托盘（Windows 托盘 / macOS 菜单栏 / Linux 托盘），随时呼出查看额度。
 - **订阅成本台账**：支持「预设枚举 + 自定义兜底」记录订阅方案、币种、计费周期与到期日期，自动汇总月均成本。
-- **本地加密保险库（`~/.quotoai`）**：100% 本地运行、零遥测。元数据存于 `~/.quotoai/accounts.json`，敏感 OAuth 凭证采用 **AES-256-GCM** 加密存入 `~/.quotoai/vault.enc`，主密钥托管在系统原生凭据库（Windows 凭据管理器 / macOS Keychain / Linux Secret Service）。
+- **本地加密保险库（`~/.quotoai`）**：100% 本地运行、零遥测。元数据存于 `~/.quotoai/accounts.json`，敏感 OAuth 凭证采用 **AES-256-GCM** 加密存入 `~/.quotoai/vault.enc`，主密钥优先使用系统凭据库，本地密钥文件的使用条件见 [安全策略](SECURITY.md)。
 - **双语国际化**：内置简体中文与英文（`i18next`），结构清晰易于扩展更多语种。
 
 ---
 
 ## 支持的平台（v0.1）
 
-| 平台 | 覆盖客户端 | 额度维度 | 授权与切换机制 |
+| 平台 | 覆盖客户端 | 额度维度 | 授权与导入方式 |
 |---|---|---|---|
-| **OpenAI Codex** | Codex CLI (`~/.codex/auth.json`) 与 Codex Desktop | 5 小时窗口、每周额度、恢复时间 | OAuth PKCE / 本地导入 + 原子化凭证替换与校验 |
-| **Google Antigravity** | Antigravity IDE 与 `agy` CLI | 分模型组额度（Gemini Pro / Flash 等） | 系统钥匙串导入 + 事务型切换 |
-| **Claude Code** | Claude Code CLI 与 Claude Desktop | 5 小时窗口、每周额度 | 本地凭证导入 + 原子化替换与校验 |
-| **Cursor** | Cursor IDE | 快速请求与月度额度 | `state.vscdb` 凭证导入 + SQLite 事务切换 |
-| **GitHub Copilot** | GitHub Copilot CLI / IDE | 高级请求与补全额度 | GitHub OAuth 设备码授权 + 本地配置原子替换 |
-| **Meta Muse** | Muse Code CLI 与 Muse Spark | 5 小时滚动窗口与每周 Token | 本地会话导入 + 原子化替换 |
+| **OpenAI Codex** | Codex CLI (`~/.codex/auth.json`) 与 Codex Desktop | 5 小时窗口、每周额度、恢复时间 | OAuth PKCE / 本地凭证导入 |
+| **Google Antigravity** | Antigravity IDE 与 `agy` CLI | 分模型组额度（Gemini Pro / Flash 等） | 浏览器授权（需配置 OAuth）或系统钥匙串导入 |
+| **Claude Code** | Claude Code CLI 与 Claude Desktop | 5 小时窗口、每周额度 | 本地凭证导入（额度待真机验证） |
+| **Cursor** | Cursor IDE | 快速请求与月度额度 | `state.vscdb` 凭证导入 |
+| **GitHub Copilot** | GitHub Copilot CLI / IDE | 高级请求与补全额度 | 本地配置导入 / GitHub 设备码授权（额度待真机验证） |
+| **Meta Muse** | 开发演示 | — | — |
 
 ---
 
@@ -67,16 +66,17 @@
 
 ### 环境依赖
 
-- **Node.js** 20+ 与 **npm** 10+
-- **Rust**（通过 [rustup](https://rustup.rs/) 安装最新稳定版）
+- 推荐 **Node.js** 22.13+（22.x），也支持 20.19+（20.x）及 24+，使用 **npm** 10+
+- **Rust**（通过 [rustup](https://rustup.rs/) 安装最新稳定版）及 `rustfmt`
 - **Tauri v2 系统依赖**：参考 [Tauri 官方环境指南](https://v2.tauri.app/start/prerequisites/)
+- **Debian / Ubuntu**：除 Tauri 的环境依赖外，系统凭据库还需要 `libdbus-1-dev`。
 
 ### 本地开发
 
 ```bash
-git clone https://github.com/your-username/quotoai.git
+git clone https://github.com/neverwork-lab/QuotoAI.git quotoai
 cd quotoai
-npm install
+npm ci
 npm run c          # 启动双语交互式开发控制台
 # 或直接运行：
 npm run tauri dev
@@ -91,11 +91,17 @@ npm run tauri build
 
 打包产物位于 `src-tauri/target/release/bundle/`。
 
+维护者推送 `vX.Y.Z` 标签后，GitHub Actions 会构建 Windows、macOS、Linux 的 x64 和 ARM64 安装包，并上传到 Release 草稿。正式公开前可下载试装。发布步骤见 [CONTRIBUTING.md](CONTRIBUTING.md#desktop-releases)。
+
+从 v1.0.0 起，QuotoAI 会在启动时通过 [GitHub Releases](https://github.com/neverwork-lab/QuotoAI/releases/latest) 检查更新。Windows（NSIS）、macOS 和 Linux（AppImage）支持应用内验签升级。DEB 安装及 v1.0.0 以前的版本可从 Release 页面下载安装包。
+
 ---
 
 ## 参与贡献
 
 欢迎参与开源贡献！提交 PR 前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
+
+推送前运行 `npm run check`。GitHub Actions 会在 Windows、macOS 和 Linux 上验证项目。
 
 - 分支规范：`main` 为主分支，开发请使用 `feat/<名称>`、`fix/<名称>`、`docs/<名称>`。
 - 提交规范：遵循 [Conventional Commits](https://www.conventionalcommits.org/)。

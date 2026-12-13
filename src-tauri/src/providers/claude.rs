@@ -1,11 +1,15 @@
+//! Claude Code local session import and subscription quota windows.
+
 use std::fs;
 use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::domain::{AccountRecord, BillingCycle, BillingInfo, CurrencyCode, ProviderKind, QuotaBar};
+use crate::domain::{
+    AccountRecord, BillingCycle, BillingInfo, CurrencyCode, ProviderKind, QuotaBar,
+};
 use crate::error::{AppError, Result};
-use crate::providers::{SwitchBackup, format_reset_timestamp};
+use crate::providers::format_reset_timestamp;
 
 const CLAUDE_USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 
@@ -28,11 +32,15 @@ pub fn import_local() -> Result<(AccountRecord, Value)> {
     account_from_credential(&credential, true)
 }
 
-pub fn account_from_credential(credential: &Value, is_current: bool) -> Result<(AccountRecord, Value)> {
+pub fn account_from_credential(
+    credential: &Value,
+    is_current: bool,
+) -> Result<(AccountRecord, Value)> {
     let oauth = &credential["claudeAiOauth"];
     let _token = oauth["accessToken"]
         .as_str()
         .ok_or_else(|| AppError::Invalid("Missing claudeAiOauth.accessToken".into()))?;
+    // Support sessions that store account details alongside or inside the OAuth block.
     let email = credential["email"]
         .as_str()
         .or_else(|| oauth["email"].as_str())
@@ -72,15 +80,18 @@ pub fn account_from_credential(credential: &Value, is_current: bool) -> Result<(
             QuotaBar {
                 label_key: "window5h".into(),
                 remaining_pct: 100,
+                reset_time_iso: None,
             },
             QuotaBar {
                 label_key: "windowWeekly".into(),
                 remaining_pct: 100,
+                reset_time_iso: None,
             },
         ],
         reset_time_iso: None,
         reset_time_label: String::new(),
         stale: false,
+        auth_expired: false,
         last_error: None,
     };
     Ok((account, credential.clone()))
@@ -116,17 +127,25 @@ pub async fn fetch_quota(
     Ok((bars, iso, label, None))
 }
 
+/// Converts the reported utilization windows to remaining percentages.
+/// A window without numeric utilization is omitted.
 pub fn parse_claude_usage(body: &Value) -> (Vec<QuotaBar>, Option<String>, String) {
-    let used_5h = body["five_hour"]["utilization"].as_f64().unwrap_or(0.0);
-    let used_wk = body["seven_day"]["utilization"].as_f64().unwrap_or(0.0);
+    let bars: Vec<_> = [("five_hour", "window5h"), ("seven_day", "windowWeekly")]
+        .into_iter()
+        .filter_map(|(window, label)| {
+            let used = body[window]["utilization"].as_f64()?;
+            Some(QuotaBar {
+                label_key: label.into(),
+                remaining_pct: 100 - used.round().clamp(0.0, 100.0) as u8,
+                reset_time_iso: body[window]["resets_at"].as_str().map(ToOwned::to_owned),
+            })
+        })
+        .collect();
 
-    let rem_5h = 100u8.saturating_sub(used_5h.round().clamp(0.0, 100.0) as u8);
-    let rem_wk = 100u8.saturating_sub(used_wk.round().clamp(0.0, 100.0) as u8);
-
-    let reset_iso = body["five_hour"]["resets_at"]
-        .as_str()
-        .or_else(|| body["seven_day"]["resets_at"].as_str())
-        .map(ToOwned::to_owned);
+    let reset_iso = bars
+        .iter()
+        .find_map(|bar| bar.reset_time_iso.as_ref())
+        .cloned();
 
     let label = reset_iso
         .as_deref()
@@ -138,44 +157,7 @@ pub fn parse_claude_usage(body: &Value) -> (Vec<QuotaBar>, Option<String>, Strin
         })
         .unwrap_or_else(|| format_reset_timestamp(None).1);
 
-    (
-        vec![
-            QuotaBar {
-                label_key: "window5h".into(),
-                remaining_pct: rem_5h,
-            },
-            QuotaBar {
-                label_key: "windowWeekly".into(),
-                remaining_pct: rem_wk,
-            },
-        ],
-        reset_iso,
-        label,
-    )
-}
-
-pub fn apply_switch(secret: &Value) -> Result<SwitchBackup> {
-    let target = credentials_path()?;
-    let previous_bytes = if target.exists() {
-        Some(fs::read(&target)?)
-    } else {
-        None
-    };
-    let bytes = serde_json::to_vec_pretty(secret)?;
-    crate::vault::atomic_write(&target, &bytes)?;
-    Ok(SwitchBackup::File {
-        target,
-        previous_bytes,
-    })
-}
-
-pub fn verify_switch(secret: &Value) -> Result<bool> {
-    let target = credentials_path()?;
-    if !target.exists() {
-        return Ok(false);
-    }
-    let disk: Value = serde_json::from_str(&fs::read_to_string(target)?)?;
-    Ok(disk["claudeAiOauth"]["accessToken"] == secret["claudeAiOauth"]["accessToken"])
+    (bars, reset_iso, label)
 }
 
 #[cfg(test)]
@@ -191,6 +173,10 @@ mod tests {
         let (bars, iso, _) = parse_claude_usage(&body);
         assert_eq!(bars[0].remaining_pct, 62);
         assert_eq!(bars[1].remaining_pct, 78);
+        assert_eq!(
+            bars[1].reset_time_iso.as_deref(),
+            Some("2026-12-18T00:00:00Z")
+        );
         assert!(iso.is_some());
     }
 }

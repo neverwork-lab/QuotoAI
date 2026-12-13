@@ -1,10 +1,10 @@
+// Keep Rust command names and IPC argument shapes in one place.
 import { invoke } from "@tauri-apps/api/core";
 import {
   AccountMetaPatch,
   AccountRecord,
   OAuthPendingSession,
   ProviderKind,
-  SwitchResult,
 } from "../types/account";
 
 export function isTauriRuntime(): boolean {
@@ -15,26 +15,63 @@ export async function loadAccounts(): Promise<AccountRecord[]> {
   return invoke<AccountRecord[]>("load_accounts");
 }
 
-export async function scanLocalAccounts(): Promise<AccountRecord[]> {
-  return invoke<AccountRecord[]>("scan_local_accounts");
+interface LocalScanResult {
+  accounts: AccountRecord[];
+  /** Sessions found in this scan, including accounts already managed by QuotoAI. */
+  discoveredCount: number;
+}
+
+export async function scanLocalAccounts(): Promise<LocalScanResult> {
+  return invoke<LocalScanResult>("scan_local_accounts");
 }
 
 export async function refreshAllQuotas(): Promise<AccountRecord[]> {
   return invoke<AccountRecord[]>("refresh_all_quotas");
 }
 
-export async function importLocalAccount(provider: ProviderKind): Promise<AccountRecord> {
+export async function importLocalAccount(
+  provider: ProviderKind,
+): Promise<AccountRecord> {
   return invoke<AccountRecord>("import_local_account", { provider });
+}
+
+export function antigravityOAuthIsConfigured(): Promise<boolean> {
+  return invoke("antigravity_oauth_is_configured");
+}
+
+export function configureAntigravityOAuth(
+  credentialsJson: string,
+  quotaScopes: string,
+): Promise<void> {
+  return invoke("configure_antigravity_oauth", {
+    credentialsJson,
+    quotaScopes,
+  });
 }
 
 export async function startOAuthLogin(
   provider: ProviderKind,
   mode?: "oauth" | "device-code",
+  expectedAccountId?: string,
 ): Promise<OAuthPendingSession> {
-  return invoke<OAuthPendingSession>("start_oauth_login", { provider, mode });
+  return invoke<OAuthPendingSession>("start_oauth_login", {
+    provider,
+    mode,
+    expectedAccountId,
+  });
 }
 
-export async function pollOAuthLogin(sessionId: string): Promise<OAuthPendingSession> {
+export async function startLocalReauthorization(
+  accountId: string,
+): Promise<OAuthPendingSession> {
+  return invoke<OAuthPendingSession>("start_local_reauthorization", {
+    accountId,
+  });
+}
+
+export async function pollOAuthLogin(
+  sessionId: string,
+): Promise<OAuthPendingSession> {
   return invoke<OAuthPendingSession>("poll_oauth_login", { sessionId });
 }
 
@@ -42,15 +79,9 @@ export async function cancelOAuthLogin(sessionId: string): Promise<void> {
   return invoke<void>("cancel_oauth_login", { sessionId });
 }
 
-export async function switchAccount(accountId: string): Promise<SwitchResult> {
-  return invoke<SwitchResult>("switch_account", { accountId });
-}
-
-export async function restartProviderClient(provider: ProviderKind): Promise<boolean> {
-  return invoke<boolean>("restart_provider_client", { provider });
-}
-
-export async function updateAccountMeta(patch: AccountMetaPatch): Promise<AccountRecord> {
+export async function updateAccountMeta(
+  patch: AccountMetaPatch,
+): Promise<AccountRecord> {
   return invoke<AccountRecord>("update_account_meta", { patch });
 }
 

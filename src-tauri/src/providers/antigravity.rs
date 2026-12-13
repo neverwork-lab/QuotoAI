@@ -1,3 +1,7 @@
+//! Antigravity local session import and quota summaries grouped by model family.
+
+pub(crate) mod browser;
+
 use std::fs;
 use std::path::PathBuf;
 
@@ -5,9 +9,11 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 
-use crate::domain::{AccountRecord, BillingCycle, BillingInfo, CurrencyCode, ProviderKind, QuotaBar};
+use crate::domain::{
+    AccountRecord, BillingCycle, BillingInfo, CurrencyCode, ProviderKind, QuotaBar,
+};
 use crate::error::{AppError, Result};
-use crate::providers::{QuotaRefresh, SwitchBackup, decode_jwt_claims};
+use crate::providers::{QuotaRefresh, decode_jwt_claims};
 
 const KEYRING_SERVICE: &str = "gemini";
 const KEYRING_USER: &str = "antigravity";
@@ -26,7 +32,9 @@ fn installed_version() -> Option<String> {
     if let Some(local) = dirs::data_local_dir() {
         candidates.push(local.join("Programs").join("antigravity").join("version"));
     }
-    candidates.push(PathBuf::from("/Applications/Antigravity.app/Contents/Resources/version"));
+    candidates.push(PathBuf::from(
+        "/Applications/Antigravity.app/Contents/Resources/version",
+    ));
     candidates.push(PathBuf::from("/opt/Antigravity/version"));
     candidates.push(PathBuf::from("/usr/share/antigravity/version"));
     candidates
@@ -98,6 +106,7 @@ pub fn encode_keyring_value(bundle: &Value) -> Result<String> {
     }
 }
 
+/// Accepts both wrapped and plain JSON values so older local sessions can be read.
 pub fn decode_keyring_value(raw: &str) -> Result<Value> {
     let trimmed = raw.trim();
     if let Some(encoded) = trimmed.strip_prefix(KEYRING_PREFIX) {
@@ -117,6 +126,8 @@ pub fn import_local() -> Result<(AccountRecord, Value)> {
 }
 
 pub fn account_from_bundle(bundle: &Value, is_current: bool) -> Result<(AccountRecord, Value)> {
+    // Discovery can return a provisional identity. The account workflow can
+    // resolve it once it has an HTTP client.
     let mut email = bundle["id_token_email"]
         .as_str()
         .filter(|e| e.contains('@'))
@@ -158,15 +169,18 @@ pub fn account_from_bundle(bundle: &Value, is_current: bool) -> Result<(AccountR
             QuotaBar {
                 label_key: "geminiPro".into(),
                 remaining_pct: 100,
+                reset_time_iso: None,
             },
             QuotaBar {
                 label_key: "geminiFlash".into(),
                 remaining_pct: 100,
+                reset_time_iso: None,
             },
         ],
         reset_time_iso: None,
         reset_time_label: String::new(),
         stale: false,
+        auth_expired: false,
         last_error: None,
     };
 
@@ -175,11 +189,7 @@ pub fn account_from_bundle(bundle: &Value, is_current: bool) -> Result<(AccountR
 
 /// Resolves the real Google account email & display name via `/oauth2/v3/userinfo` when the
 /// keyring bundle omits `id_token` and `id_token_email` (e.g. newer Antigravity builds).
-pub async fn resolve_userinfo(
-    http: &reqwest::Client,
-    acc: &mut AccountRecord,
-    secret: &mut Value,
-) {
+pub async fn resolve_userinfo(http: &reqwest::Client, acc: &mut AccountRecord, secret: &mut Value) {
     if acc.email != "antigravity@gmail.com" && acc.name != "antigravity" {
         return;
     }
@@ -227,17 +237,22 @@ pub fn live_refresh_token() -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
-pub async fn fetch_quota(
-    http: &reqwest::Client,
-    secret: &Value,
-) -> Result<QuotaRefresh> {
+pub async fn fetch_quota(http: &reqwest::Client, secret: &mut Value) -> Result<QuotaRefresh> {
+    if let Some(updated) = browser::refresh_if_needed(http, secret).await? {
+        *secret = updated;
+    }
+    let user_agent = if browser::is_browser_session(secret) {
+        format!("QuotoAI/{}", env!("CARGO_PKG_VERSION"))
+    } else {
+        cloudcode_ua()
+    };
     let access_token = secret["token"]["access_token"]
         .as_str()
         .ok_or_else(|| AppError::AuthExpired("antigravity".into()))?;
 
     let resp = http
         .post(CLOUDCODE_QUOTA_URL)
-        .header("User-Agent", cloudcode_ua())
+        .header("User-Agent", &user_agent)
         .bearer_auth(access_token)
         .json(&serde_json::json!({}))
         .send()
@@ -257,7 +272,7 @@ pub async fn fetch_quota(
     let (bars, reset_time_iso, reset_time_label) = parse_cloudcode_quota(&body);
 
     // Best-effort plan lookup via loadCodeAssist
-    let updated_plan = fetch_plan(http, access_token).await;
+    let updated_plan = fetch_plan(http, access_token, &user_agent).await;
 
     Ok(QuotaRefresh {
         bars,
@@ -268,10 +283,14 @@ pub async fn fetch_quota(
     })
 }
 
-async fn fetch_plan(http: &reqwest::Client, access_token: &str) -> Option<String> {
+async fn fetch_plan(
+    http: &reqwest::Client,
+    access_token: &str,
+    user_agent: &str,
+) -> Option<String> {
     let resp = http
         .post(CLOUDCODE_PLAN_URL)
-        .header("User-Agent", cloudcode_ua())
+        .header("User-Agent", user_agent)
         .bearer_auth(access_token)
         .json(&serde_json::json!({ "metadata": { "ideType": "ANTIGRAVITY" } }))
         .send()
@@ -300,7 +319,8 @@ async fn fetch_plan(http: &reqwest::Client, access_token: &str) -> Option<String
 pub fn parse_cloudcode_quota(body: &Value) -> (Vec<QuotaBar>, Option<String>, String) {
     let groups = body["groups"].as_array().cloned().unwrap_or_default();
     let mut bars = Vec::new();
-    let mut reset_iso: Option<String> = None;
+    let mut short_reset = None;
+    let mut weekly_reset = None;
 
     for g in &groups {
         let raw_name = g["displayName"].as_str().unwrap_or("").trim();
@@ -327,69 +347,37 @@ pub fn parse_cloudcode_quota(body: &Value) -> (Vec<QuotaBar>, Option<String>, St
                     .as_f64()
                     .unwrap_or(0.0)
                     .clamp(0.0, 1.0);
+                let reset_time = bucket["resetTime"].as_str().and_then(|iso| {
+                    chrono::DateTime::parse_from_rfc3339(iso)
+                        .ok()
+                        .map(|time| (iso, time))
+                });
                 bars.push(QuotaBar {
                     label_key: key,
                     remaining_pct: (frac * 100.0).round() as u8,
+                    reset_time_iso: reset_time.as_ref().map(|(iso, _)| (*iso).to_owned()),
                 });
-                if window == "5h" && reset_iso.is_none() {
-                    reset_iso = bucket["resetTime"].as_str().map(ToOwned::to_owned);
+                let reset = if window == "5h" {
+                    &mut short_reset
+                } else {
+                    &mut weekly_reset
+                };
+                if reset.is_none() {
+                    *reset = reset_time;
                 }
             }
         }
     }
 
-    let label = reset_iso
-        .as_deref()
-        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-        .map(|dt| {
-            dt.with_timezone(&chrono::Local)
-                .format("%m-%d %H:%M")
-                .to_string()
-        })
-        .unwrap_or_default();
-
-    (bars, reset_iso, label)
-}
-
-pub fn apply_switch(secret: &Value) -> Result<SwitchBackup> {
-    let entry = keyring_entry()?;
-    let previous_keyring = read_live_raw().ok();
-    let encoded = encode_keyring_value(secret)?;
-
-    #[cfg(target_os = "windows")]
-    entry
-        .set_secret(encoded.as_bytes())
-        .map_err(|e| AppError::Invalid(format!("Failed to write Antigravity keyring: {e}")))?;
-    #[cfg(not(target_os = "windows"))]
-    entry
-        .set_password(&encoded)
-        .map_err(|e| AppError::Invalid(format!("Failed to write Antigravity keyring: {e}")))?;
-
-    let fallback_path = fallback_token_path();
-    let previous_file_bytes = fallback_path
-        .as_ref()
-        .and_then(|p| fs::read(p).ok());
-    if let Some(path) = &fallback_path {
-        if let Ok(json) = serde_json::to_string(secret) {
-            let _ = crate::vault::atomic_write(path, json.as_bytes());
-        }
-    }
-
-    Ok(SwitchBackup::KeyringAndFile {
-        service: KEYRING_SERVICE.into(),
-        user: KEYRING_USER.into(),
-        previous_keyring,
-        fallback_path,
-        previous_file_bytes,
-    })
-}
-
-pub fn verify_switch(secret: &Value) -> Result<bool> {
-    let Ok(raw) = read_live_raw() else {
-        return Ok(false);
+    // Preserve the account summary timestamp for compatibility with older clients.
+    let Some((iso, time)) = short_reset.or(weekly_reset) else {
+        return (bars, None, String::new());
     };
-    let disk = decode_keyring_value(&raw)?;
-    Ok(disk["token"]["access_token"] == secret["token"]["access_token"])
+    let label = time
+        .with_timezone(&chrono::Local)
+        .format("%m-%d %H:%M")
+        .to_string();
+    (bars, Some(iso.to_owned()), label)
 }
 
 #[cfg(test)]
@@ -430,9 +418,52 @@ mod tests {
         assert_eq!(bars[0].remaining_pct, 56);
         assert_eq!(bars[1].label_key, "agGeminiWeekly");
         assert_eq!(bars[1].remaining_pct, 1);
+        assert_eq!(
+            bars[1].reset_time_iso.as_deref(),
+            Some("2026-12-15T05:00:00Z")
+        );
         assert_eq!(bars[2].label_key, "agClaude5h");
         assert_eq!(bars[2].remaining_pct, 0);
+        assert!(bars[2].reset_time_iso.is_none());
         assert_eq!(bars[3].remaining_pct, 50);
-        assert!(iso.is_some());
+        assert_eq!(iso.as_deref(), Some("2026-12-12T05:00:00Z"));
+    }
+
+    #[test]
+    fn uses_weekly_reset_when_only_weekly_quota_is_reported() {
+        let reset = "2026-12-19T12:30:00Z";
+        let quota = serde_json::json!({
+            "groups": [{
+                "displayName": "Gemini Models",
+                "buckets": [{ "window": "weekly", "remainingFraction": 0.32, "resetTime": reset }]
+            }]
+        });
+
+        let (bars, iso, label) = parse_cloudcode_quota(&quota);
+        assert_eq!(bars.len(), 1);
+        assert_eq!(bars[0].label_key, "agGeminiWeekly");
+        assert_eq!(bars[0].remaining_pct, 32);
+        assert_eq!(bars[0].reset_time_iso.as_deref(), Some(reset));
+        assert_eq!(iso.as_deref(), Some(reset));
+        assert!(!label.is_empty());
+    }
+
+    #[test]
+    fn skips_invalid_short_window_reset() {
+        let reset = "2026-12-19T12:30:00Z";
+        let quota = serde_json::json!({
+            "groups": [{
+                "displayName": "Gemini Models",
+                "buckets": [
+                    { "window": "5h", "resetTime": "unavailable" },
+                    { "window": "weekly", "resetTime": reset }
+                ]
+            }]
+        });
+
+        let (bars, iso, label) = parse_cloudcode_quota(&quota);
+        assert!(bars[0].reset_time_iso.is_none());
+        assert_eq!(iso.as_deref(), Some(reset));
+        assert!(!label.is_empty());
     }
 }

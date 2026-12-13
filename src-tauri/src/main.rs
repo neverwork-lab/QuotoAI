@@ -1,4 +1,6 @@
-// Prevents additional console window on Windows in release, DO NOT REMOVE!!
+//! Desktop executable entry point. Application setup lives in the library crate.
+
+// Release builds run as a Windows GUI application without a console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {

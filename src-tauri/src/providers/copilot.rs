@@ -1,11 +1,14 @@
+//! GitHub Copilot device authorization, local session import, and quota snapshots.
+
 use std::fs;
 use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::domain::{AccountRecord, BillingCycle, BillingInfo, CurrencyCode, ProviderKind, QuotaBar};
+use crate::domain::{
+    AccountRecord, BillingCycle, BillingInfo, CurrencyCode, ProviderKind, QuotaBar,
+};
 use crate::error::{AppError, Result};
-use crate::providers::SwitchBackup;
 
 /// Official GitHub CLI / Copilot OAuth App public client ID.
 pub const GITHUB_COPILOT_CLIENT_ID: &str = "Iv1.b507a08c87ecfe98";
@@ -20,7 +23,23 @@ pub fn hosts_json_path() -> Result<PathBuf> {
     Ok(config.join("github-copilot").join("hosts.json"))
 }
 
-pub async fn start_device_flow(http: &reqwest::Client) -> Result<(String, String, String, u64)> {
+/// Values used by the browser prompt and the background device-code poller.
+pub struct DeviceAuthorization {
+    pub device_code: String,
+    pub user_code: String,
+    pub verification_uri: String,
+    pub interval_secs: u64,
+    pub expires_in_secs: u64,
+}
+
+/// Provider responses that let the caller continue, slow down, or finish polling.
+pub enum DevicePoll {
+    Pending,
+    SlowDown,
+    Authorized(String),
+}
+
+pub async fn start_device_flow(http: &reqwest::Client) -> Result<DeviceAuthorization> {
     let resp = http
         .post(DEVICE_CODE_URL)
         .header("Accept", "application/json")
@@ -49,14 +68,16 @@ pub async fn start_device_flow(http: &reqwest::Client) -> Result<(String, String
         .as_str()
         .unwrap_or("https://github.com/login/device")
         .to_owned();
-    let interval = body["interval"].as_u64().unwrap_or(5);
-    Ok((device_code, user_code, verification_uri, interval))
+    Ok(DeviceAuthorization {
+        device_code,
+        user_code,
+        verification_uri,
+        interval_secs: body["interval"].as_u64().unwrap_or(5).max(5),
+        expires_in_secs: body["expires_in"].as_u64().unwrap_or(900).min(900),
+    })
 }
 
-pub async fn poll_device_token(
-    http: &reqwest::Client,
-    device_code: &str,
-) -> Result<Option<String>> {
+pub async fn poll_device_token(http: &reqwest::Client, device_code: &str) -> Result<DevicePoll> {
     let resp = http
         .post(ACCESS_TOKEN_URL)
         .header("Accept", "application/json")
@@ -69,12 +90,15 @@ pub async fn poll_device_token(
         .await?;
     let body: Value = resp.json().await?;
     if let Some(token) = body["access_token"].as_str() {
-        return Ok(Some(token.to_owned()));
+        return Ok(DevicePoll::Authorized(token.to_owned()));
     }
     match body["error"].as_str() {
-        Some("authorization_pending") | Some("slow_down") => Ok(None),
+        Some("authorization_pending") => Ok(DevicePoll::Pending),
+        Some("slow_down") => Ok(DevicePoll::SlowDown),
         Some(err) => Err(AppError::OAuth(format!("GitHub device flow error: {err}"))),
-        None => Ok(None),
+        None => Err(AppError::OAuth(
+            "Unexpected GitHub device flow response".into(),
+        )),
     }
 }
 
@@ -96,7 +120,11 @@ pub fn import_local() -> Result<(AccountRecord, Value)> {
     Ok(build_account(user, token, true))
 }
 
-pub fn build_account(username: &str, oauth_token: &str, is_current: bool) -> (AccountRecord, Value) {
+pub fn build_account(
+    username: &str,
+    oauth_token: &str,
+    is_current: bool,
+) -> (AccountRecord, Value) {
     let secret = serde_json::json!({
         "github.com": {
             "user": username,
@@ -134,15 +162,18 @@ pub fn build_account(username: &str, oauth_token: &str, is_current: bool) -> (Ac
             QuotaBar {
                 label_key: "premiumRequests".into(),
                 remaining_pct: 100,
+                reset_time_iso: None,
             },
             QuotaBar {
                 label_key: "chatCompletions".into(),
                 remaining_pct: 100,
+                reset_time_iso: None,
             },
         ],
         reset_time_iso: None,
         reset_time_label: String::new(),
         stale: false,
+        auth_expired: false,
         last_error: None,
     };
     (account, secret)
@@ -178,64 +209,25 @@ pub async fn fetch_quota(
     Ok((bars, iso, label, None))
 }
 
+/// The service already reports remaining percentages. Missing windows are omitted.
 pub fn parse_copilot_quota(body: &Value) -> (Vec<QuotaBar>, Option<String>, String) {
     let snapshots = &body["quota_snapshots"];
-    let premium = &snapshots["premium_interactions"];
-    let chat = &snapshots["chat"];
-
-    let rem_premium = premium["percent_remaining"]
-        .as_f64()
-        .unwrap_or(100.0)
-        .round()
-        .clamp(0.0, 100.0) as u8;
-    let rem_chat = chat["percent_remaining"]
-        .as_f64()
-        .unwrap_or(100.0)
-        .round()
-        .clamp(0.0, 100.0) as u8;
-
-    let reset_date = body["quota_reset_date"]
-        .as_str()
-        .map(ToOwned::to_owned);
-
-    (
-        vec![
-            QuotaBar {
-                label_key: "premiumRequests".into(),
-                remaining_pct: rem_premium,
-            },
-            QuotaBar {
-                label_key: "chatCompletions".into(),
-                remaining_pct: rem_chat,
-            },
-        ],
-        reset_date.clone(),
-        reset_date.unwrap_or_default(),
-    )
-}
-
-pub fn apply_switch(secret: &Value) -> Result<SwitchBackup> {
-    let target = hosts_json_path()?;
-    let previous_bytes = if target.exists() {
-        Some(fs::read(&target)?)
-    } else {
-        None
-    };
-    let bytes = serde_json::to_vec_pretty(secret)?;
-    crate::vault::atomic_write(&target, &bytes)?;
-    Ok(SwitchBackup::File {
-        target,
-        previous_bytes,
+    let reset_date = body["quota_reset_date"].as_str().map(ToOwned::to_owned);
+    let bars = [
+        ("premium_interactions", "premiumRequests"),
+        ("chat", "chatCompletions"),
+    ]
+    .into_iter()
+    .filter_map(|(window, label)| {
+        let remaining = snapshots[window]["percent_remaining"].as_f64()?;
+        Some(QuotaBar {
+            label_key: label.into(),
+            remaining_pct: remaining.round().clamp(0.0, 100.0) as u8,
+            reset_time_iso: reset_date.clone(),
+        })
     })
-}
-
-pub fn verify_switch(secret: &Value) -> Result<bool> {
-    let target = hosts_json_path()?;
-    if !target.exists() {
-        return Ok(false);
-    }
-    let disk: Value = serde_json::from_str(&fs::read_to_string(target)?)?;
-    Ok(disk["github.com"]["oauth_token"] == secret["github.com"]["oauth_token"])
+    .collect();
+    (bars, reset_date.clone(), reset_date.unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -254,6 +246,7 @@ mod tests {
         let (bars, iso, label) = parse_copilot_quota(&body);
         assert_eq!(bars[0].remaining_pct, 74);
         assert_eq!(bars[1].remaining_pct, 100);
+        assert_eq!(bars[1].reset_time_iso.as_deref(), Some("2027-01-01"));
         assert_eq!(iso.as_deref(), Some("2027-01-01"));
         assert_eq!(label, "2027-01-01");
     }

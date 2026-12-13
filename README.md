@@ -5,7 +5,7 @@
 # QuotoAI
 
 **See every quota. Never hit a wall.**<br/>
-**Switch between your Codex, Antigravity, Claude Code, Cursor, GitHub Copilot, and Meta Muse accounts in one click — and monitor real-time remaining quotas from your desktop or system tray.**
+**Monitor AI subscription quotas from your desktop without changing client sign-in.**
 
 ![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)
@@ -23,34 +23,33 @@
 
 **QuotoAI** (`/ˈkwoʊ.toʊ/`) blends **Quota** and **Auto**.
 
-The modern AI developer's biggest workflow killer isn't writing code—it's hitting a sudden *"5-hour limit reached"* wall right in the middle of deep focus. Even when you pay for 3–4 subscriptions, switching manually means guessing which account still has room, signing out, re-authenticating, and hoping nothing breaks.
+The modern AI developer's biggest workflow killer isn't writing code—it's hitting a sudden *"5-hour limit reached"* wall right in the middle of deep focus. When you use several subscriptions, it is hard to know which account still has room without checking each provider separately.
 
-**QuotoAI** was built from one simple belief: **every quota you pay for should be visible at a glance, and switching accounts should be as effortless as shifting gears.** Like a clean dashboard gauge, QuotoAI shows your real-time remaining quotas across all providers and swaps credentials atomically—with automatic rollback—so your creative flow never stalls.
+**QuotoAI** was built from one simple belief: **every quota you pay for should be visible at a glance.** Like a clean dashboard gauge, QuotoAI shows remaining quotas across providers while keeping its authorization separate from the sign-in state of your AI clients.
 
 ---
 
 ## Key Features
 
 - **Unified Quota Dashboard**: Inspect real-time remaining quota percentages (5-hour, weekly, monthly, and per-model windows) and reset times across all your accounts without switching first.
-- **One-Click Transactional Switching**: Atomically backs up your active session, writes the target credentials, verifies identity, and rolls back automatically if anything fails.
-- **Smart Account Recommendation**: When an active account runs out, QuotoAI highlights the best available account in the same provider pool for one-click handoff.
+- **Independent Authorization**: Save provider authorization in QuotoAI's encrypted vault and monitor quotas without writing credentials to desktop clients.
 - **System Tray First**: Minimizes cleanly to the Windows system tray, macOS menu bar, or Linux app indicator.
 - **Subscription Ledger**: Track plan tiers (preset enums + custom fallback), currency, billing cycle, renewal dates, and estimated monthly spend.
-- **Local-First Encrypted Vault (`~/.quotoai`)**: 100% local with zero telemetry. Metadata lives in `~/.quotoai/accounts.json`, while OAuth tokens are encrypted with **AES-256-GCM** in `~/.quotoai/vault.enc` using a master key managed by your OS credential store (Windows Credential Manager / macOS Keychain / Linux Secret Service).
+- **Local-First Encrypted Vault (`~/.quotoai`)**: 100% local with zero telemetry. Metadata lives in `~/.quotoai/accounts.json`, while OAuth tokens are encrypted with **AES-256-GCM** in `~/.quotoai/vault.enc` using a master key stored in the OS credential store when available. See [Security Policy](SECURITY.md) for the local key file fallback.
 - **Bilingual UI**: Built-in English and Simplified Chinese (`i18next`), easy to extend to more languages.
 
 ---
 
 ## Supported Providers (v0.1)
 
-| Provider | Clients Covered | Quota Windows | Switching & Auth Mechanism |
+| Provider | Clients Covered | Quota Windows | Authorization & Import |
 |---|---|---|---|
-| **OpenAI Codex** | Codex CLI (`~/.codex/auth.json`) & Codex Desktop | 5-hour window, Weekly window, Reset time | OAuth PKCE / Local import + atomic swap & verification |
-| **Google Antigravity** | Antigravity IDE & `agy` CLI | Per-model group quotas (Gemini Pro, Gemini Flash, etc.) | OS keyring import + transactional swap |
-| **Claude Code** | Claude Code CLI & Claude Desktop | 5-hour window, Weekly window | Local credentials import + atomic swap & verification |
-| **Cursor** | Cursor IDE | Fast requests & Monthly quota | Local `state.vscdb` import + SQLite transactional swap |
-| **GitHub Copilot** | GitHub Copilot CLI / IDE | Premium requests & Completions | GitHub OAuth Device Code Flow + local hosts swap |
-| **Meta Muse** | Muse Code CLI & Muse Spark | 5-hour rolling window & Weekly tokens | Local session import + atomic swap |
+| **OpenAI Codex** | Codex CLI (`~/.codex/auth.json`) & Codex Desktop | 5-hour window, Weekly window, Reset time | OAuth PKCE / Local credential import |
+| **Google Antigravity** | Antigravity IDE & `agy` CLI | Per-model group quotas (Gemini Pro, Gemini Flash, etc.) | Browser OAuth (configuration required) or OS keyring import |
+| **Claude Code** | Claude Code CLI & Claude Desktop | 5-hour window, Weekly window | Local credentials import (real-client quota validation pending) |
+| **Cursor** | Cursor IDE | Fast requests & Monthly quota | Local `state.vscdb` import |
+| **GitHub Copilot** | GitHub Copilot CLI / IDE | Premium requests & Completions | Local hosts import / GitHub Device Flow (real-client quota validation pending) |
+| **Meta Muse** | Development demo | — | — |
 
 ---
 
@@ -67,16 +66,17 @@ The modern AI developer's biggest workflow killer isn't writing code—it's hitt
 
 ### Prerequisites
 
-- **Node.js** 20+ & **npm** 10+
-- **Rust** (latest stable via [rustup](https://rustup.rs/))
+- **Node.js** 22.13+ (22.x) recommended, or 20.19+ (20.x) or 24+ with **npm** 10+
+- **Rust** (latest stable via [rustup](https://rustup.rs/)) with `rustfmt`
 - **Tauri v2 system prerequisites**: [Tauri Prerequisites Guide](https://v2.tauri.app/start/prerequisites/)
+- **Debian / Ubuntu**: Install `libdbus-1-dev` for the Linux credential store in addition to Tauri's prerequisites.
 
 ### Development
 
 ```bash
-git clone https://github.com/your-username/quotoai.git
+git clone https://github.com/neverwork-lab/QuotoAI.git quotoai
 cd quotoai
-npm install
+npm ci
 npm run c          # Interactive bilingual dev console
 # or directly:
 npm run tauri dev
@@ -91,11 +91,17 @@ npm run tauri build
 
 Installers and bundles will be generated under `src-tauri/target/release/bundle/`.
 
+Maintainers can build Windows, macOS, and Linux installers for x64 and ARM64 from GitHub Actions. See the [desktop release workflow](CONTRIBUTING.md#desktop-releases).
+
+Starting with v1.0.0, QuotoAI checks [GitHub Releases](https://github.com/neverwork-lab/QuotoAI/releases/latest) on startup and offers signed in-app updates for Windows (NSIS), macOS, and Linux (AppImage). For DEB installs or versions earlier than v1.0.0, download the installer from the release page.
+
 ---
 
 ## Contributing
 
 Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before opening a pull request.
+
+Run `npm run check` before pushing. GitHub Actions verifies the project on Windows, macOS, and Linux.
 
 - Branching: `main` is the primary branch. Use `feat/<name>`, `fix/<name>`, or `docs/<name>`.
 - Commits: Follow [Conventional Commits](https://www.conventionalcommits.org/).
