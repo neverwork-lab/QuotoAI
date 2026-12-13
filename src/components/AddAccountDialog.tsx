@@ -108,7 +108,7 @@ export function AddAccountDialog({
                             display: "inline-flex",
                           }}
                         >
-                          <ProviderIcon provider={provider} size={15} />
+                          <ProviderIcon provider={provider} size={18} />
                         </span>
                         {t(`providerTitle_${provider}`)}
                       </div>

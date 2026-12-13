@@ -61,7 +61,7 @@ export function AccountGroups({
                 <span
                   style={{ color: theme.badgeText, display: "inline-flex" }}
                 >
-                  <ProviderIcon provider={provider} size={13} />
+                  <ProviderIcon provider={provider} size={16} />
                 </span>
                 <span>{t(`providerTitle_${provider}`)}</span>
                 <span

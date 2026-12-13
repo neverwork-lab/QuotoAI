@@ -36,11 +36,8 @@ export function AccountCard({
       <div>
         <div className="card-header">
           <div className="card-title-group">
-            <div
-              className="provider-badge"
-              style={{ background: theme.softBg, color: theme.badgeText }}
-            >
-              <ProviderIcon provider={acc.provider} size={14} />
+            <div className="provider-badge">
+              <ProviderIcon provider={acc.provider} size={22} />
             </div>
             <div
               className="account-name"

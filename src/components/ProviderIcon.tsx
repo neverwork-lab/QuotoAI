@@ -1,12 +1,20 @@
-import {
-  Bot,
-  Code2,
-  Cpu,
-  GitBranch,
-  Sparkles,
-  TerminalSquare,
-} from "lucide-react";
+import codex from "../assets/providers/codex.svg";
+import antigravity from "../assets/providers/antigravity.svg";
+import claude from "../assets/providers/claude-code.svg";
+import cursor from "../assets/providers/cursor.svg";
+import copilot from "../assets/providers/github-copilot.svg";
+import muse from "../assets/providers/meta.svg";
 import type { ProviderKind } from "../types/account";
+import "./provider-icon.scss";
+
+const LOGOS: Record<ProviderKind, string> = {
+  codex,
+  antigravity,
+  claude,
+  cursor,
+  copilot,
+  muse,
+};
 
 export function ProviderIcon({
   provider,
@@ -15,18 +23,16 @@ export function ProviderIcon({
   provider: ProviderKind;
   size?: number;
 }) {
-  switch (provider) {
-    case "codex":
-      return <TerminalSquare size={size} />;
-    case "antigravity":
-      return <Sparkles size={size} />;
-    case "claude":
-      return <Bot size={size} />;
-    case "cursor":
-      return <Code2 size={size} />;
-    case "copilot":
-      return <GitBranch size={size} />;
-    case "muse":
-      return <Cpu size={size} />;
-  }
+  const monochrome = ["codex", "cursor", "copilot"].includes(provider);
+  return (
+    <img
+      src={LOGOS[provider]}
+      className={`provider-logo${monochrome ? " provider-logo--monochrome" : ""}`}
+      width={size}
+      height={size}
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+    />
+  );
 }
