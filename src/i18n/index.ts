@@ -6,6 +6,8 @@ const resources = {
   "zh-CN": {
     translation: {
       appTitle: "QuotoAI",
+      appleRelayHint:
+        "Apple 隐藏邮箱：这是转发别名，无法获取真实邮箱或确认本次登录方式。可通过编辑设置易识别的账号名。",
       demoMode: "演示模式",
       demoModeOn: "DEV · 演示：开",
       demoModeOff: "DEV · 演示：关",
@@ -245,6 +247,8 @@ const resources = {
       providerDesc_copilot: "GitHub Copilot (Device Code & Premium requests)",
       providerTitle_muse: "Meta Muse",
       providerDesc_muse: "Muse Code CLI / Muse Spark (5h & Weekly tokens)",
+      appleRelayHint:
+        "Apple private email: this relay alias does not reveal your real email or confirm the current sign-in method. Edit the account to set a recognizable name.",
       authLoginBtn: "Sign in",
       authAddMoreBtn: "Add another",
       importLocalBtn: "Import session",

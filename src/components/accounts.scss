@@ -203,6 +203,16 @@ $single-column-width: 580px;
   flex-wrap: wrap;
 }
 
+.account-identity-badge {
+  flex-shrink: 0;
+  padding: 2px 5px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  line-height: 1.2;
+}
+
 .account-meta:empty {
   display: none;
 }
