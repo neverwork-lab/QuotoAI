@@ -129,18 +129,27 @@ pub async fn start_oauth_login(
             let google_client = if provider == ProviderKind::Antigravity {
                 let vault = state.vault.lock().await;
                 Some(providers::antigravity::browser::DesktopClient::configured(&vault)?
-                    .ok_or_else(|| AppError::OAuth("Set up Google OAuth from the Antigravity card in Add Account Authorization".into()))?)
+                    .ok_or_else(|| AppError::OAuth("Google OAuth is not configured. Set QUOTOAI_GOOGLE_OAUTH_CLIENT_ID and QUOTOAI_GOOGLE_OAUTH_CLIENT_SECRET, or use Import Active Session after signing in to Antigravity.".into()))?)
             } else {
                 None
             };
-            let preferred_port = (provider == ProviderKind::Codex).then_some(1455);
-            let (listener, port) = oauth::bind_loopback_listener(preferred_port).await?;
-            let redirect_host = if google_client.is_some() {
-                "127.0.0.1"
-            } else {
-                "localhost"
+            let preferred_port = match provider {
+                ProviderKind::Codex => Some(1455),
+                ProviderKind::Antigravity => Some(51121),
+                _ => None,
             };
-            let redirect_uri = format!("http://{redirect_host}:{port}/auth/callback");
+            let (listener, port) = oauth::bind_loopback_listener(preferred_port).await?;
+            if google_client.is_some() && port != 51121 {
+                return Err(AppError::OAuth(
+                    "Google authorization callback port 51121 is in use".into(),
+                ));
+            }
+            let callback_path = if google_client.is_some() {
+                "/oauth-callback"
+            } else {
+                "/auth/callback"
+            };
+            let redirect_uri = format!("http://localhost:{port}{callback_path}");
             let (verifier, challenge) = oauth::generate_pkce()?;
             let oauth_state = oauth::generate_state()?;
             let auth_url = match &google_client {
@@ -180,6 +189,7 @@ pub async fn start_oauth_login(
                         listener,
                         &oauth_state,
                         app_handle.config().product_name.as_deref().unwrap_or("QuotoAI"),
+                        callback_path,
                     ) => result,
                     _ = async {
                         while sessions.is_pending(&sid).await {
@@ -248,22 +258,6 @@ pub async fn start_oauth_login(
             provider.as_str()
         ))),
     }
-}
-
-#[tauri::command]
-pub async fn antigravity_oauth_is_configured(state: State<'_, AppState>) -> Result<bool> {
-    let vault = state.vault.lock().await;
-    Ok(providers::antigravity::browser::DesktopClient::configured(&vault)?.is_some())
-}
-
-#[tauri::command]
-pub async fn configure_antigravity_oauth(
-    credentials_json: String,
-    quota_scopes: String,
-    state: State<'_, AppState>,
-) -> Result<()> {
-    let vault = state.vault.lock().await;
-    providers::antigravity::browser::DesktopClient::save(&vault, &credentials_json, &quota_scopes)
 }
 
 /// Waits for the requested account to finish signing in through its provider client.

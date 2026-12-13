@@ -3,6 +3,7 @@
 pub(crate) mod browser;
 
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 
 use base64::Engine;
@@ -30,8 +31,25 @@ const FALLBACK_HUB_VERSION: &str = "44.9.1";
 fn installed_version() -> Option<String> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(local) = dirs::data_local_dir() {
+        candidates.push(
+            local
+                .join("Programs")
+                .join("antigravity")
+                .join("resources")
+                .join("app.asar"),
+        );
+        candidates.push(
+            local
+                .join("Programs")
+                .join("Antigravity")
+                .join("resources")
+                .join("app.asar"),
+        );
         candidates.push(local.join("Programs").join("antigravity").join("version"));
     }
+    candidates.push(PathBuf::from(
+        "/Applications/Antigravity.app/Contents/Resources/app.asar",
+    ));
     candidates.push(PathBuf::from(
         "/Applications/Antigravity.app/Contents/Resources/version",
     ));
@@ -39,9 +57,58 @@ fn installed_version() -> Option<String> {
     candidates.push(PathBuf::from("/usr/share/antigravity/version"));
     candidates
         .into_iter()
-        .filter_map(|p| fs::read_to_string(p).ok())
+        .filter_map(|p| {
+            if p.extension().is_some_and(|extension| extension == "asar") {
+                version_from_asar(&p)
+            } else {
+                fs::read_to_string(p).ok()
+            }
+        })
         .map(|s| s.trim().to_owned())
         .find(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit() || c == '.'))
+}
+
+fn version_from_asar(path: &std::path::Path) -> Option<String> {
+    let mut file = fs::File::open(path).ok()?;
+    let mut prefix = [0u8; 16];
+    file.read_exact(&mut prefix).ok()?;
+    let word = |i| u32::from_le_bytes(prefix[i..i + 4].try_into().unwrap());
+    let header_size = word(4);
+    let json_size = word(12);
+    if word(0) != 4
+        || !(8..=4 * 1024 * 1024).contains(&header_size)
+        || word(8) != header_size - 4
+        || json_size == 0
+        || json_size > header_size - 8
+    {
+        return None;
+    }
+    let mut header = vec![0; json_size as usize];
+    file.read_exact(&mut header).ok()?;
+    let header: Value = serde_json::from_slice(&header).ok()?;
+    let entry = &header["files"]["package.json"];
+    let size = entry["size"].as_u64()?;
+    if size == 0 || size > 64 * 1024 {
+        return None;
+    }
+    let offset = entry["offset"]
+        .as_str()?
+        .parse::<u64>()
+        .ok()?
+        .checked_add(8 + u64::from(header_size))?;
+    if offset.checked_add(size)? > file.seek(SeekFrom::End(0)).ok()? {
+        return None;
+    }
+    file.seek(SeekFrom::Start(offset)).ok()?;
+    let mut package = vec![0; size as usize];
+    file.read_exact(&mut package).ok()?;
+    let package: Value = serde_json::from_slice(&package).ok()?;
+    let version = package["version"].as_str()?;
+    (version.starts_with(|c: char| c.is_ascii_digit())
+        && version
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'+')))
+    .then(|| version.to_owned())
 }
 
 fn cloudcode_ua() -> String {
@@ -241,11 +308,7 @@ pub async fn fetch_quota(http: &reqwest::Client, secret: &mut Value) -> Result<Q
     if let Some(updated) = browser::refresh_if_needed(http, secret).await? {
         *secret = updated;
     }
-    let user_agent = if browser::is_browser_session(secret) {
-        format!("QuotoAI/{}", env!("CARGO_PKG_VERSION"))
-    } else {
-        cloudcode_ua()
-    };
+    let user_agent = cloudcode_ua();
     let access_token = secret["token"]["access_token"]
         .as_str()
         .ok_or_else(|| AppError::AuthExpired("antigravity".into()))?;
@@ -270,8 +333,6 @@ pub async fn fetch_quota(http: &reqwest::Client, secret: &mut Value) -> Result<Q
 
     let body: Value = resp.json().await?;
     let (bars, reset_time_iso, reset_time_label) = parse_cloudcode_quota(&body);
-
-    // Best-effort plan lookup via loadCodeAssist
     let updated_plan = fetch_plan(http, access_token, &user_agent).await;
 
     Ok(QuotaRefresh {
@@ -281,6 +342,11 @@ pub async fn fetch_quota(http: &reqwest::Client, secret: &mut Value) -> Result<Q
         updated_secret: None,
         updated_plan,
     })
+}
+
+pub async fn fetch_membership(http: &reqwest::Client, secret: &Value) -> Option<String> {
+    let access_token = secret["token"]["access_token"].as_str()?;
+    fetch_plan(http, access_token, &cloudcode_ua()).await
 }
 
 async fn fetch_plan(

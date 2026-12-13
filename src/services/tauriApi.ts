@@ -35,20 +35,6 @@ export async function importLocalAccount(
   return invoke<AccountRecord>("import_local_account", { provider });
 }
 
-export function antigravityOAuthIsConfigured(): Promise<boolean> {
-  return invoke("antigravity_oauth_is_configured");
-}
-
-export function configureAntigravityOAuth(
-  credentialsJson: string,
-  quotaScopes: string,
-): Promise<void> {
-  return invoke("configure_antigravity_oauth", {
-    credentialsJson,
-    quotaScopes,
-  });
-}
-
 export async function startOAuthLogin(
   provider: ProviderKind,
   mode?: "oauth" | "device-code",
