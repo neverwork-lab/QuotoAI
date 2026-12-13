@@ -21,7 +21,7 @@
 
 ## Brand Story: Why "QuotoAI"?
 
-**QuotoAI** (`/ˈkwoʊ.toʊ/`) blends **Quota** and **Auto**.
+**QuotoAI** combines **Quota** and **Auto** with **AI**, the services it monitors.
 
 The modern AI developer's biggest workflow killer isn't writing code—it's hitting a sudden *"5-hour limit reached"* wall right in the middle of deep focus. When you use several subscriptions, it is hard to know which account still has room without checking each provider separately.
 

@@ -51,7 +51,46 @@ impl Vault {
         let home = dirs::home_dir()
             .ok_or_else(|| AppError::Invalid("Unable to locate home directory".into()))?;
         let dir = home.join(".quotoai");
+        let previous = home.join(".quoto");
+        if !dir.try_exists()? && previous.try_exists()? {
+            return Self::migrate_previous(&previous, dir);
+        }
         Self::open_at(dir)
+    }
+
+    fn migrate_previous(previous: &Path, dir: PathBuf) -> Result<Self> {
+        let master_key = load_or_create_master_key_for(previous, "com.quoto.app", KEYRING_USER)?;
+        let source = Self {
+            dir: previous.to_owned(),
+            master_key,
+        };
+        let staged = tempfile::tempdir_in(dir.parent().expect("vault has a parent"))?;
+        let destination = Self {
+            dir: staged.path().to_owned(),
+            master_key,
+        };
+
+        if source.registry_path().try_exists()? {
+            fs::copy(source.registry_path(), destination.registry_path())?;
+        }
+        if source.vault_path().try_exists()? {
+            let mut map = source.load_secret_map()?;
+            for object in map.secrets.values_mut().filter_map(Value::as_object_mut) {
+                for (old, new) in [
+                    ("quoto_google_client_id", "quotoai_google_client_id"),
+                    ("quoto_google_client_secret", "quotoai_google_client_secret"),
+                ] {
+                    if let Some(value) = object.remove(old) {
+                        object.entry(new).or_insert(value);
+                    }
+                }
+            }
+            destination.save_secret_map(&map)?;
+        }
+
+        store_master_key(staged.path(), KEYRING_SERVICE, KEYRING_USER, master_key)?;
+        fs::rename(staged.path(), &dir)?;
+        Ok(Self { dir, master_key })
     }
 
     /// Opens or initializes the vault at an explicit directory (used in tests and portable setups).
@@ -207,19 +246,26 @@ fn load_or_create_master_key_for(dir: &Path, service: &str, user: &str) -> Resul
 
     let mut key = [0u8; 32];
     getrandom::fill(&mut key).map_err(|e| AppError::Crypto(format!("RNG failure: {e}")))?;
+    store_master_key(dir, service, user, key)?;
+    Ok(key)
+}
+
+fn store_master_key(dir: &Path, service: &str, user: &str, key: [u8; 32]) -> Result<()> {
     let encoded = STANDARD.encode(key);
-    if let Ok(entry) = entry {
-        if matches!(entry.get_password(), Err(keyring::Error::NoEntry))
-            && entry.set_password(&encoded).is_ok()
-            && entry
-                .get_password()
-                .is_ok_and(|stored| stored.trim() == encoded)
+    if let Ok(entry) = keyring::Entry::new(service, user) {
+        let stored = entry.get_password();
+        if stored.as_ref().is_ok_and(|stored| stored.trim() == encoded)
+            || (matches!(stored, Err(keyring::Error::NoEntry))
+                && entry.set_password(&encoded).is_ok()
+                && entry
+                    .get_password()
+                    .is_ok_and(|stored| stored.trim() == encoded))
         {
-            return Ok(key);
+            return Ok(());
         }
     }
-    atomic_write(&key_path, encoded.as_bytes())?;
-    Ok(key)
+    atomic_write(&dir.join(".vault.key"), encoded.as_bytes())?;
+    Ok(())
 }
 
 fn decode_key(encoded: &str) -> Option<[u8; 32]> {
