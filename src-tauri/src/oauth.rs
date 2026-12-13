@@ -110,7 +110,11 @@ pub async fn bind_loopback_listener(preferred_port: Option<u16>) -> Result<(TcpL
 
 /// Waits for a callback with the expected state. Unrelated requests leave the
 /// listener available for the browser's redirect until the deadline.
-pub async fn wait_for_loopback_code(listener: TcpListener, expected_state: &str) -> Result<String> {
+pub async fn wait_for_loopback_code(
+    listener: TcpListener,
+    expected_state: &str,
+    product_name: &str,
+) -> Result<String> {
     use std::time::Duration;
     use tokio::io::{AsyncBufReadExt, BufReader};
     use tokio::time::timeout;
@@ -142,18 +146,26 @@ pub async fn wait_for_loopback_code(listener: TcpListener, expected_state: &str)
             }
             let params: HashMap<_, _> = parsed.query_pairs().collect();
             if params.get("state").map(|state| state.as_ref()) != Some(expected_state) {
-                let _ = socket.write_all(callback_response(false).as_bytes()).await;
+                let _ = socket
+                    .write_all(callback_response(false, product_name).as_bytes())
+                    .await;
                 continue;
             }
             if params.contains_key("error") {
-                let _ = socket.write_all(callback_response(false).as_bytes()).await;
+                let _ = socket
+                    .write_all(callback_response(false, product_name).as_bytes())
+                    .await;
                 return Err(AppError::OAuth("Provider rejected authorization".into()));
             }
             if let Some(code) = params.get("code").filter(|code| !code.is_empty()) {
-                let _ = socket.write_all(callback_response(true).as_bytes()).await;
+                let _ = socket
+                    .write_all(callback_response(true, product_name).as_bytes())
+                    .await;
                 return Ok(code.to_string());
             }
-            let _ = socket.write_all(callback_response(false).as_bytes()).await;
+            let _ = socket
+                .write_all(callback_response(false, product_name).as_bytes())
+                .await;
         }
     })
     .await
@@ -197,7 +209,7 @@ mod tests {
         use tokio::net::TcpStream;
 
         let (listener, port) = bind_loopback_listener(None).await.unwrap();
-        let callback = tokio::spawn(wait_for_loopback_code(listener, "expected"));
+        let callback = tokio::spawn(wait_for_loopback_code(listener, "expected", "QuotoAI"));
         for (state, status) in [("different", "400 Bad Request"), ("expected", "200 OK")] {
             let mut socket = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
             socket.write_all(format!(
@@ -223,7 +235,11 @@ mod tests {
 
 /// Renders a bilingual acknowledgment. The app reports the final result
 /// after exchanging the code and saving the account.
-fn callback_response(success: bool) -> String {
+fn callback_response(success: bool, product_name: &str) -> String {
+    let product_name = product_name
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
     let (status, icon, color, title_en, title_zh, desc_en, desc_zh) = if success {
         (
             "200 OK",
@@ -231,8 +247,8 @@ fn callback_response(success: bool) -> String {
             "#10b981",
             "Authorization Callback Received",
             "收到授权回调",
-            "Return to QuotoAI to see the result.",
-            "请返回 QuotoAI 查看授权结果。",
+            format!("Return to {product_name} to see the result."),
+            format!("请返回 {product_name} 查看授权结果。"),
         )
     } else {
         (
@@ -241,12 +257,21 @@ fn callback_response(success: bool) -> String {
             "#ef4444",
             "Authorization Failed",
             "授权失败",
-            "Please close this tab and retry in QuotoAI.",
-            "请关闭此页面，回到 QuotoAI 重试。",
+            format!("Close this tab and retry in {product_name}."),
+            format!("请关闭此页面，回到 {product_name} 重试。"),
         )
     };
+    // OAuth opens in the OS browser, so window.close() is usually blocked.
+    // "Return to QuotoAI" focuses the desktop app via the quotoai:// deep link;
+    // Close still tries window.close() and falls back to Ctrl/Cmd+W.
     let body = format!(
-        "<!doctype html><html><head><meta charset='utf-8'><title>QuotoAI</title></head>\
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>{product_name}</title>\
+<script>\
+function showCloseHint(){{var h=document.getElementById('h');if(h)h.style.display='block'}}\
+function tryClose(){{window.close();setTimeout(showCloseHint,200)}}\
+function returnToApp(){{window.location.href='quotoai://open';setTimeout(tryClose,400)}}\
+</script>\
+</head>\
 <body style=\"margin:0;font-family:'Segoe UI',system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;background:#10141c;color:#f1f5f9;display:grid;place-items:center;height:100vh\">\
 <div style='text-align:center;max-width:420px;padding:0 24px'>\
 <div style='width:56px;height:56px;border-radius:50%;margin:0 auto 18px;background:{color}22;color:{color};font-size:28px;line-height:56px'>{icon}</div>\
@@ -254,8 +279,11 @@ fn callback_response(success: bool) -> String {
 <div style='color:#94a3b8;font-size:14px;margin-bottom:14px'>{title_zh}</div>\
 <p style='margin:0;font-size:14px'>{desc_en}</p>\
 <p style='margin:4px 0 22px;font-size:13px;color:#94a3b8'>{desc_zh}</p>\
-<button id='c' onclick=\"window.close();setTimeout(function(){{document.getElementById('h').style.display='block'}},300)\" style='cursor:pointer;border:0;border-radius:8px;padding:9px 22px;font-size:14px;font-weight:600;background:#f1f5f9;color:#10141c'>Close Page · 关闭页面</button>\
-<p id='h' style='display:none;margin-top:14px;font-size:12px;color:#94a3b8'>Your browser blocked auto-close — press Ctrl+W.<br>浏览器限制自动关闭，请按 Ctrl+W 手动关闭。</p>\
+<div style='display:flex;flex-direction:column;align-items:center;gap:10px'>\
+<button type='button' onclick='returnToApp()' style='cursor:pointer;border:0;border-radius:8px;padding:10px 22px;font-size:14px;font-weight:600;background:#f1f5f9;color:#10141c'>Return to QuotoAI · 回到 QuotoAI 界面</button>\
+<button type='button' onclick='tryClose()' style='cursor:pointer;border:1px solid #475569;border-radius:8px;padding:9px 22px;font-size:13px;font-weight:600;background:transparent;color:#e2e8f0'>Close Page · 关闭页面</button>\
+</div>\
+<p id='h' style='display:none;margin-top:14px;font-size:12px;color:#94a3b8'>Your browser blocked auto-close — press Ctrl+W (Cmd+W on Mac).<br>浏览器限制自动关闭，请按 Ctrl+W（Mac 为 Cmd+W）手动关闭。</p>\
 </div></body></html>"
     );
     format!(

@@ -176,7 +176,11 @@ pub async fn start_oauth_login(
             tauri::async_runtime::spawn(async move {
                 // Cancelling the UI session also releases the loopback listener.
                 let callback = tokio::select! {
-                    result = oauth::wait_for_loopback_code(listener, &oauth_state) => result,
+                    result = oauth::wait_for_loopback_code(
+                        listener,
+                        &oauth_state,
+                        app_handle.config().product_name.as_deref().unwrap_or("QuotoAI"),
+                    ) => result,
                     _ = async {
                         while sessions.is_pending(&sid).await {
                             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
