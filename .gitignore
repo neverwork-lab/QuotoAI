@@ -28,6 +28,9 @@ Thumbs.db
 src-tauri/target/
 src-tauri/gen/
 
+# Local packaged installers / release binaries
+artifacts/
+
 # Secrets / environment files
 .env
 .env.*
