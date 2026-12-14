@@ -223,7 +223,7 @@
 
 .billing-row {
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr) 96px;
+  grid-template-columns: minmax(108px, 1.1fr) minmax(0, 1fr) minmax(96px, 0.95fr);
   gap: 8px;
   width: 100%;
 }
@@ -233,11 +233,55 @@
   width: 100%;
 }
 
+.billing-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.billing-cell-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.2;
+}
+
 .custom-inline-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
-  margin-top: 4px;
+  margin-top: 8px;
+}
+
+.modal-card.edit-account {
+  max-height: min(90vh, 680px);
+  overflow: hidden;
+  gap: 0;
+  padding: 0;
+}
+
+.edit-account > .modal-header {
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.edit-account-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+}
+
+.edit-account-actions {
+  margin-top: 0;
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-shell);
+  flex-shrink: 0;
 }
 
 .modal-actions {
