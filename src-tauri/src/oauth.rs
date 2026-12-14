@@ -96,10 +96,8 @@ pub fn generate_state() -> Result<String> {
     Ok(URL_SAFE_NO_PAD.encode(raw))
 }
 
-/// Codex OAuth loopback (release). High port to reduce collisions with system services.
-pub const CODEX_OAUTH_PORT_RELEASE: u16 = 51455;
-/// Codex OAuth loopback (dev / debug profile).
-pub const CODEX_OAUTH_PORT_DEV: u16 = 51456;
+/// Registered Codex OAuth loopback callback port.
+pub const CODEX_OAUTH_PORT: u16 = 1455;
 /// Antigravity public Google desktop client requires this exact redirect port.
 pub const ANTIGRAVITY_OAUTH_PORT: u16 = 51121;
 
