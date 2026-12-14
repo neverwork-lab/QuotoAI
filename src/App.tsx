@@ -9,6 +9,7 @@ import {
   Menu,
   Plus,
   RefreshCw,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -22,6 +23,11 @@ import { DashboardOverview } from "./components/DashboardOverview";
 import { DeleteAccountDialog } from "./components/DeleteAccountDialog";
 import { EditAccountDialog } from "./components/EditAccountDialog";
 import { ReauthorizeDialog } from "./components/ReauthorizeDialog";
+import { SettingsPage } from "./components/SettingsPage";
+import {
+  loadCardAppearance,
+  saveCardAppearance,
+} from "./dashboard/cardAppearance";
 import { useAccountDashboard } from "./dashboard/useAccountDashboard";
 import { useAppUpdate } from "./services/useAppUpdate";
 import "./App.scss";
@@ -30,6 +36,8 @@ import "./App.scss";
 export default function App() {
   const { t, i18n } = useTranslation();
   const [overviewOpen, setOverviewOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [cardAppearance, setCardAppearance] = useState(loadCardAppearance);
   const overviewId = useId();
   const overviewButton = useRef<HTMLButtonElement>(null);
   const {
@@ -83,6 +91,23 @@ export default function App() {
   const toggleLanguage = () => {
     void i18n.changeLanguage(i18n.language === "zh-CN" ? "en" : "zh-CN");
   };
+
+  if (settingsOpen) {
+    return (
+      <div className="app-shell">
+        <SettingsPage
+          accounts={accounts}
+          appearance={cardAppearance}
+          onClose={() => setSettingsOpen(false)}
+          onSave={(appearance) => {
+            saveCardAppearance(appearance);
+            setCardAppearance(appearance);
+            setSettingsOpen(false);
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="app-shell">
@@ -162,6 +187,18 @@ export default function App() {
             <button className="primary-cta" onClick={openAdd}>
               <Plus size={14} />
               {t("addAccount")}
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={t("cardStyle.personalize")}
+              title={t("cardStyle.personalizeHint")}
+              onClick={() => setSettingsOpen(true)}
+            >
+              <SlidersHorizontal size={15} aria-hidden="true" />
+              <span className="header-secondary-label">
+                {t("cardStyle.personalize")}
+              </span>
             </button>
             {isDev && (
               <button
@@ -294,6 +331,7 @@ export default function App() {
         ) : (
           <AccountGroups
             accounts={accounts}
+            appearance={cardAppearance}
             visibleProviders={visibleProviders}
             filter={filter}
             onEdit={setEditingAccount}

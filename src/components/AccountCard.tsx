@@ -9,6 +9,7 @@ import {
 } from "../types/account";
 import type { AccountRecord } from "../types/account";
 import { isFreePlan } from "../dashboard/accountSummary";
+import type { CardAppearance } from "../dashboard/cardAppearance";
 import { ProviderIcon } from "./ProviderIcon";
 import { QuotaRow } from "./QuotaRow";
 import { OpenUsageDialog } from "./OpenUsageDialog";
@@ -16,9 +17,11 @@ import { OpenUsageDialog } from "./OpenUsageDialog";
 interface Props {
   acc: AccountRecord;
   now: number;
-  onEdit: (account: AccountRecord) => void;
-  onDelete: (account: AccountRecord) => void;
-  onReauthorize: (account: AccountRecord) => void;
+  appearance: CardAppearance;
+  preview?: boolean;
+  onEdit?: (account: AccountRecord) => void;
+  onDelete?: (account: AccountRecord) => void;
+  onReauthorize?: (account: AccountRecord) => void;
 }
 
 async function openUsageDashboard(url: string) {
@@ -32,6 +35,8 @@ async function openUsageDashboard(url: string) {
 export function AccountCard({
   acc,
   now,
+  appearance,
+  preview,
   onEdit,
   onDelete,
   onReauthorize,
@@ -40,6 +45,10 @@ export function AccountCard({
   const [confirmUsage, setConfirmUsage] = useState(false);
   const theme = PROVIDER_THEMES[acc.provider];
   const usageUrl = PROVIDER_USAGE_DASHBOARD_URLS[acc.provider];
+  const showOpen =
+    usageUrl && !acc.authExpired && !appearance.actions?.includes("open");
+  const showEdit = !appearance.actions?.includes("edit");
+  const showDelete = !appearance.actions?.includes("delete");
   const emailDomain = acc.email.trim().toLowerCase().split("@")[1];
   const usesAppleRelay =
     acc.provider === "codex" &&
@@ -95,40 +104,55 @@ export function AccountCard({
             )}
           </div>
 
-          <div className="card-header-actions">
-            {usageUrl && !acc.authExpired && (
-              <button
-                className="card-icon-btn"
-                type="button"
-                title={t("openUsageDashboard")}
-                aria-label={t("openUsageDashboard")}
-                onClick={() => setConfirmUsage(true)}
-              >
-                <ExternalLink size={13} />
-              </button>
-            )}
-            <button
-              className="card-icon-btn"
-              title={t("editAccount")}
-              onClick={() => onEdit(acc)}
-            >
-              <Pencil size={13} />
-            </button>
-            <button
-              className="card-icon-btn danger"
-              title={t("deleteAccount")}
-              onClick={() => onDelete(acc)}
-            >
-              <Trash2 size={13} />
-            </button>
-          </div>
+          {(showOpen || showEdit || showDelete) && (
+            <div className="card-header-actions">
+              {showOpen && (
+                <button
+                  className="card-icon-btn"
+                  type="button"
+                  title={t("openUsageDashboard")}
+                  aria-label={t("openUsageDashboard")}
+                  disabled={preview}
+                  onClick={() => setConfirmUsage(true)}
+                >
+                  <ExternalLink size={13} />
+                </button>
+              )}
+              {showEdit && (
+                <button
+                  className="card-icon-btn"
+                  type="button"
+                  title={t("editAccount")}
+                  aria-label={t("editAccount")}
+                  disabled={preview}
+                  onClick={() => onEdit?.(acc)}
+                >
+                  <Pencil size={13} />
+                </button>
+              )}
+              {showDelete && (
+                <button
+                  className="card-icon-btn danger"
+                  type="button"
+                  title={t("deleteAccount")}
+                  aria-label={t("deleteAccount")}
+                  disabled={preview}
+                  onClick={() => onDelete?.(acc)}
+                >
+                  <Trash2 size={13} />
+                </button>
+              )}
+            </div>
+          )}
           <div className="account-meta">
             {(() => {
               const parts: string[] = [];
               const free = isFreePlan(acc.plan);
-              if (acc.plan) parts.push(acc.plan);
+              if (acc.plan && !appearance.membership?.includes("plan"))
+                parts.push(acc.plan);
               if (
                 !free &&
+                !appearance.membership?.includes("price") &&
                 (acc.billing.amount > 0 || acc.billing.currency !== "NONE")
               ) {
                 const sym =
@@ -145,7 +169,11 @@ export function AccountCard({
                       : `/${t(`cycle_${acc.billing.cycle}`)}`;
                 parts.push(`${sym}${acc.billing.amount}${cycleStr}`);
               }
-              if (!free && acc.renewalDate) {
+              if (
+                !free &&
+                acc.renewalDate &&
+                !appearance.membership?.includes("renewal")
+              ) {
                 parts.push(t("expiresOn", { date: acc.renewalDate }));
               }
               return parts.map((text, idx) => (
@@ -163,7 +191,8 @@ export function AccountCard({
             type="button"
             className="stale-badge auth-expired-badge"
             title={t("signInAgainHint")}
-            onClick={() => onReauthorize(acc)}
+            disabled={preview}
+            onClick={() => onReauthorize?.(acc)}
           >
             {t("loginExpired")}
           </button>
@@ -172,15 +201,17 @@ export function AccountCard({
             {t("staleBadge")}
           </span>
         ) : null}
-        {acc.bars.map((bar) => (
-          <QuotaRow
-            key={bar.labelKey}
-            bar={bar}
-            iso={bar.resetTimeIso ?? singleWindowReset}
-            now={now}
-            accent={theme.accent}
-          />
-        ))}
+        {acc.bars
+          .filter((bar) => !appearance[acc.provider]?.includes(bar.labelKey))
+          .map((bar) => (
+            <QuotaRow
+              key={bar.labelKey}
+              bar={bar}
+              iso={bar.resetTimeIso ?? singleWindowReset}
+              now={now}
+              appearance={appearance.quotaStyle?.[acc.provider]}
+            />
+          ))}
       </div>
       {confirmUsage && usageUrl && (
         <OpenUsageDialog

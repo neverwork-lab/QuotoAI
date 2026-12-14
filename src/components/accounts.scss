@@ -304,7 +304,17 @@ $single-column-width: 580px;
 }
 
 .quota-row {
+  --quota-color: var(--green);
+  --quota-track: #252c38;
   margin-bottom: var(--card-space);
+}
+
+.quota-row.mid {
+  --quota-color: var(--amber);
+}
+
+.quota-row.zero {
+  --quota-color: var(--red);
 }
 
 .quota-row:last-child {
@@ -345,37 +355,16 @@ $single-column-width: 580px;
 }
 
 .quota-pct {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--quota-color);
   flex-shrink: 0;
   white-space: nowrap;
 }
 
-.quota-reset-compact,
-.quota-reset-terse {
-  display: none;
-}
-
 .quota-remaining-label {
   margin-inline-start: 0.3em;
-}
-
-@container quota-card (max-width: 285px) {
-  .quota-reset-full {
-    display: none;
-  }
-
-  .quota-reset-compact {
-    display: inline;
-  }
-}
-
-@container quota-card (max-width: 235px) {
-  .quota-reset-compact {
-    display: none;
-  }
-
-  .quota-reset-terse {
-    display: inline;
-  }
 }
 
 @container quota-card (max-width: 225px) {
@@ -390,27 +379,23 @@ $single-column-width: 580px;
   }
 }
 
-.quota-pct.high {
-  color: var(--text-primary);
-}
-
-.quota-pct.mid {
-  color: var(--amber);
-}
-
-.quota-pct.zero {
-  color: var(--red);
+.progress-ring {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  mask-image: radial-gradient(transparent 4.5px, #000 5px);
 }
 
 .progress-track {
   height: 5px;
   width: 100%;
-  background: #252c38;
+  background: var(--quota-track);
   border-radius: 999px;
   overflow: hidden;
 }
 
 .progress-fill {
+  background: var(--quota-color);
   height: 100%;
   border-radius: 999px;
   transition: width 0.35s ease;
