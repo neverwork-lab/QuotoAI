@@ -228,6 +228,30 @@ mod tests {
         assert_eq!(callback.await.unwrap().unwrap(), "fixture");
     }
 
+    #[tokio::test]
+    async fn antigravity_oauth_callback_path_accepts_matching_state() {
+        use tokio::net::TcpStream;
+
+        let (listener, port) = bind_loopback_listener(None).await.unwrap();
+        let callback = tokio::spawn(wait_for_loopback_code(
+            listener,
+            "agy-state",
+            "QuotoAI",
+            "/oauth-callback",
+        ));
+        let mut socket = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        socket
+            .write_all(
+                b"GET /oauth-callback?code=agy-code&state=agy-state HTTP/1.1\r\nHost: localhost\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        let mut response = String::new();
+        socket.read_to_string(&mut response).await.unwrap();
+        assert!(response.starts_with("HTTP/1.1 200 OK"));
+        assert_eq!(callback.await.unwrap().unwrap(), "agy-code");
+    }
+
     #[test]
     fn pkce_generates_valid_base64url_pair() {
         let (verifier, challenge) = generate_pkce().unwrap();
