@@ -1,0 +1,40 @@
+.date-field {
+  position: relative;
+  width: 100%;
+}
+
+.date-field-face {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 13px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.date-field.is-empty .date-field-face {
+  color: var(--text-muted);
+}
+
+.date-field:focus-within .date-field-face {
+  border-color: var(--accent);
+}
+
+.date-field-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}

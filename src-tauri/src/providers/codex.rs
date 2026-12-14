@@ -9,10 +9,13 @@ use crate::domain::{
     AccountRecord, BillingCycle, BillingInfo, CurrencyCode, ProviderKind, QuotaBar,
 };
 use crate::error::{AppError, Result};
-use crate::providers::{QuotaRefresh, decode_jwt_claims, format_reset_timestamp};
+use crate::providers::{
+    QuotaRefresh, decode_jwt_claims, format_renewal_date, format_reset_timestamp,
+};
 
 pub const CODEX_OAUTH_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 const WHAM_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
+const SUBSCRIPTIONS_URL: &str = "https://chatgpt.com/backend-api/subscriptions";
 const OPENAI_TOKEN_URL: &str = "https://auth.openai.com/oauth/token";
 
 pub fn auth_json_path() -> Result<PathBuf> {
@@ -193,7 +196,49 @@ pub async fn fetch_quota(http: &reqwest::Client, secret: &mut Value) -> Result<Q
     }
 
     let body: Value = response.json().await?;
-    Ok(parse_wham_usage(&body))
+    let mut quota = parse_wham_usage(&body);
+    if quota.updated_renewal_date.is_none() {
+        quota.updated_renewal_date = fetch_subscription_renewal(http, secret).await;
+    }
+    Ok(quota)
+}
+
+async fn fetch_subscription_renewal(http: &reqwest::Client, secret: &Value) -> Option<String> {
+    let access_token = secret["tokens"]["access_token"].as_str()?;
+    let account_id = secret["tokens"]["account_id"]
+        .as_str()
+        .filter(|s| !s.is_empty())?;
+    let url = format!(
+        "{SUBSCRIPTIONS_URL}?{}",
+        url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("account_id", account_id)
+            .finish()
+    );
+    let resp = http
+        .get(&url)
+        .bearer_auth(access_token)
+        .header("ChatGPT-Account-Id", account_id)
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let body: Value = resp.json().await.ok()?;
+    body["active_until"]
+        .as_str()
+        .or_else(|| body["activeUntil"].as_str())
+        .or_else(|| {
+            body["subscriptions"]
+                .as_array()
+                .and_then(|items| items.first())
+                .and_then(|item| {
+                    item["active_until"]
+                        .as_str()
+                        .or_else(|| item["activeUntil"].as_str())
+                })
+        })
+        .and_then(format_renewal_date)
 }
 
 async fn request_usage(http: &reqwest::Client, secret: &Value) -> Result<reqwest::Response> {
@@ -330,6 +375,7 @@ pub fn parse_wham_usage(body: &Value) -> QuotaRefresh {
         reset_time_label,
         updated_secret: None,
         updated_plan,
+        updated_renewal_date: None,
     }
 }
 
@@ -403,5 +449,19 @@ mod tests {
         });
         let res = parse_wham_usage(&body);
         assert!(res.bars.is_empty());
+    }
+
+    #[test]
+    fn subscription_active_until_formats_as_renewal_date() {
+        assert_eq!(
+            format_renewal_date("2027-08-20T00:00:00Z")
+                .as_deref()
+                .map(|s| &s[..10]),
+            Some("2027-08-20")
+        );
+        assert_eq!(
+            format_renewal_date("2027-08-20").as_deref(),
+            Some("2027-08-20")
+        );
     }
 }

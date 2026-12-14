@@ -1,10 +1,17 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pencil, Trash2 } from "lucide-react";
-import { CURRENCY_SYMBOLS, PROVIDER_THEMES } from "../types/account";
+import { ExternalLink, Pencil, Trash2 } from "lucide-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import {
+  CURRENCY_SYMBOLS,
+  PROVIDER_THEMES,
+  PROVIDER_USAGE_DASHBOARD_URLS,
+} from "../types/account";
 import type { AccountRecord } from "../types/account";
 import { isFreePlan } from "../dashboard/accountSummary";
 import { ProviderIcon } from "./ProviderIcon";
 import { QuotaRow } from "./QuotaRow";
+import { OpenUsageDialog } from "./OpenUsageDialog";
 
 interface Props {
   acc: AccountRecord;
@@ -12,6 +19,14 @@ interface Props {
   onEdit: (account: AccountRecord) => void;
   onDelete: (account: AccountRecord) => void;
   onReauthorize: (account: AccountRecord) => void;
+}
+
+async function openUsageDashboard(url: string) {
+  try {
+    await openUrl(url);
+  } catch {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
 }
 
 export function AccountCard({
@@ -22,7 +37,9 @@ export function AccountCard({
   onReauthorize,
 }: Props) {
   const { t } = useTranslation();
+  const [confirmUsage, setConfirmUsage] = useState(false);
   const theme = PROVIDER_THEMES[acc.provider];
+  const usageUrl = PROVIDER_USAGE_DASHBOARD_URLS[acc.provider];
   const emailDomain = acc.email.trim().toLowerCase().split("@")[1];
   const usesAppleRelay =
     acc.provider === "codex" &&
@@ -57,6 +74,17 @@ export function AccountCard({
           </div>
 
           <div className="card-header-actions">
+            {usageUrl && !acc.authExpired && (
+              <button
+                className="card-icon-btn"
+                type="button"
+                title={t("openUsageDashboard")}
+                aria-label={t("openUsageDashboard")}
+                onClick={() => setConfirmUsage(true)}
+              >
+                <ExternalLink size={13} />
+              </button>
+            )}
             <button
               className="card-icon-btn"
               title={t("editAccount")}
@@ -132,6 +160,16 @@ export function AccountCard({
           />
         ))}
       </div>
+      {confirmUsage && usageUrl && (
+        <OpenUsageDialog
+          account={acc}
+          onClose={() => setConfirmUsage(false)}
+          onConfirm={() => {
+            setConfirmUsage(false);
+            void openUsageDashboard(usageUrl);
+          }}
+        />
+      )}
     </article>
   );
 }

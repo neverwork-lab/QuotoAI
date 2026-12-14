@@ -92,6 +92,7 @@ export function AddAccountDialog({
                 const theme = PROVIDER_THEMES[provider];
                 const supportsOAuth = hasOAuth(provider);
                 const isAntigravity = provider === "antigravity";
+                const isCursor = provider === "cursor";
                 return (
                   <div
                     key={provider}
@@ -136,12 +137,14 @@ export function AddAccountDialog({
                       <div className="auth-provider-desc">
                         {t(`providerDesc_${provider}`)}
                       </div>
-                      {(!supportsOAuth || isAntigravity) && (
+                      {(!supportsOAuth || isAntigravity || isCursor) && (
                         <div className="auth-hint">
                           {t(
                             isAntigravity
                               ? "antigravityImportHint"
-                              : "importHint",
+                              : isCursor
+                                ? "cursorImportHint"
+                                : "importHint",
                           )}
                         </div>
                       )}

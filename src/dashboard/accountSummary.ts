@@ -6,7 +6,10 @@ export type FilterTab = "all" | ProviderKind;
 /** Providers that support an in-app login flow. */
 export function hasOAuth(provider: ProviderKind): boolean {
   return (
-    provider === "codex" || provider === "copilot" || provider === "antigravity"
+    provider === "codex" ||
+    provider === "copilot" ||
+    provider === "antigravity" ||
+    provider === "cursor"
   );
 }
 

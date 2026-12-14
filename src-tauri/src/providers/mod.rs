@@ -66,6 +66,42 @@ pub struct QuotaRefresh {
     pub reset_time_label: String,
     pub updated_secret: Option<Value>,
     pub updated_plan: Option<String>,
+    /// YYYY-MM-DD subscription renewal / billing-period end when the provider exposes one.
+    pub updated_renewal_date: Option<String>,
+}
+
+/// Formats an ISO-8601 timestamp or bare calendar date as `YYYY-MM-DD` in local time.
+pub fn format_renewal_date(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(trimmed) {
+        return Some(
+            dt.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d")
+                .to_string(),
+        );
+    }
+    if let Some(secs) = trimmed.parse::<i64>().ok() {
+        let secs = if secs > 1_000_000_000_000 {
+            secs / 1000
+        } else {
+            secs
+        };
+        return chrono::DateTime::<chrono::Utc>::from_timestamp(secs, 0).map(|dt| {
+            dt.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d")
+                .to_string()
+        });
+    }
+    if trimmed.len() >= 10
+        && trimmed.as_bytes().get(4) == Some(&b'-')
+        && trimmed.as_bytes().get(7) == Some(&b'-')
+    {
+        return Some(trimmed[..10].to_owned());
+    }
+    None
 }
 
 pub async fn fetch_quota(
@@ -84,19 +120,59 @@ pub async fn fetch_quota(
                 reset_time_label: label,
                 updated_secret: sec,
                 updated_plan: None,
+                updated_renewal_date: None,
             })
         }
         ProviderKind::Cursor => cursor::fetch_quota(http, secret).await,
         ProviderKind::Copilot => {
             let (bars, iso, label, sec) = copilot::fetch_quota(http, secret).await?;
+            let updated_renewal_date = iso.as_deref().and_then(format_renewal_date);
             Ok(QuotaRefresh {
                 bars,
                 reset_time_iso: iso,
                 reset_time_label: label,
                 updated_secret: sec,
                 updated_plan: None,
+                updated_renewal_date,
             })
         }
         ProviderKind::Muse => Err(AppError::Invalid("Muse integration is unavailable".into())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_renewal_date;
+
+    #[test]
+    fn format_renewal_date_parses_rfc3339_and_calendar_prefix() {
+        let rfc = format_renewal_date("2027-03-15T08:30:00.000Z").unwrap();
+        assert!(rfc.starts_with("2027-03-"));
+        assert_eq!(
+            format_renewal_date("2027-04-01").as_deref(),
+            Some("2027-04-01")
+        );
+        assert_eq!(
+            format_renewal_date("2027-04-01T12:00:00+08:00")
+                .as_deref()
+                .map(|s| &s[..10]),
+            Some("2027-04-01")
+        );
+    }
+
+    #[test]
+    fn format_renewal_date_parses_unix_seconds_and_millis() {
+        // 2027-01-01T00:00:00Z
+        let secs = format_renewal_date("1798761600").unwrap();
+        assert!(secs.starts_with("2026-") || secs.starts_with("2027-"));
+        let millis = format_renewal_date("1798761600000").unwrap();
+        assert_eq!(secs, millis);
+    }
+
+    #[test]
+    fn format_renewal_date_rejects_empty_and_garbage() {
+        assert!(format_renewal_date("").is_none());
+        assert!(format_renewal_date("   ").is_none());
+        assert!(format_renewal_date("not-a-date").is_none());
     }
 }

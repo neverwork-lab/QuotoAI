@@ -14,6 +14,19 @@ const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const USERINFO_URL: &str = "https://openidconnect.googleapis.com/v1/userinfo";
 const CLIENT_CONFIG_KEY: &str = "settings:antigravity-google-oauth";
 
+/// Public Cloud Code / Antigravity desktop OAuth client (installed-app; not a user secret).
+/// Same identifiers used by Antigravity and other quota tools; overridable via env.
+const PUBLIC_CLIENT_ID: &str =
+    "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com";
+const PUBLIC_CLIENT_SECRET: &str = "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";
+const PUBLIC_QUOTA_SCOPES: &str = concat!(
+    "https://www.googleapis.com/auth/cloud-platform ",
+    "https://www.googleapis.com/auth/userinfo.email ",
+    "https://www.googleapis.com/auth/userinfo.profile ",
+    "https://www.googleapis.com/auth/cclog ",
+    "https://www.googleapis.com/auth/experimentsandconfigs",
+);
+
 #[derive(Deserialize, Serialize)]
 pub(crate) struct DesktopClient {
     id: String,
@@ -22,6 +35,14 @@ pub(crate) struct DesktopClient {
 }
 
 impl DesktopClient {
+    pub(crate) fn public_desktop() -> Self {
+        Self {
+            id: PUBLIC_CLIENT_ID.into(),
+            secret: PUBLIC_CLIENT_SECRET.into(),
+            quota_scopes: PUBLIC_QUOTA_SCOPES.into(),
+        }
+    }
+
     pub(crate) fn from_environment() -> Option<Self> {
         let id = std::env::var("QUOTOAI_GOOGLE_OAUTH_CLIENT_ID").ok()?;
         let secret = std::env::var("QUOTOAI_GOOGLE_OAUTH_CLIENT_SECRET").ok()?;
@@ -31,15 +52,27 @@ impl DesktopClient {
         Some(Self {
             id,
             secret,
-            quota_scopes: std::env::var("QUOTOAI_GOOGLE_ANTIGRAVITY_SCOPES").unwrap_or_default(),
+            quota_scopes: std::env::var("QUOTOAI_GOOGLE_ANTIGRAVITY_SCOPES")
+                .unwrap_or_else(|_| PUBLIC_QUOTA_SCOPES.into()),
         })
     }
 
     pub(crate) fn configured(vault: &Vault) -> Result<Option<Self>> {
         match vault.get_secret(CLIENT_CONFIG_KEY)? {
             Some(value) => Ok(Some(serde_json::from_value(value)?)),
-            None => Ok(Self::from_environment()),
+            None => Ok(Some(
+                Self::from_environment().unwrap_or_else(Self::public_desktop),
+            )),
         }
+    }
+
+    fn resolve_for_client_id(client_id: &str) -> Option<Self> {
+        Self::from_environment()
+            .filter(|client| client.id == client_id)
+            .or_else(|| {
+                let public = Self::public_desktop();
+                (public.id == client_id).then_some(public)
+            })
     }
 
     pub(crate) fn authorize_url(
@@ -188,8 +221,7 @@ pub(super) async fn refresh_if_needed(
             secret: secret.into(),
             quota_scopes: String::new(),
         })
-        .or_else(DesktopClient::from_environment)
-        .filter(|client| client.id == client_id)
+        .or_else(|| DesktopClient::resolve_for_client_id(client_id))
         .ok_or_else(|| AppError::AuthExpired("Google Antigravity".into()))?;
     let refresh_token = saved["token"]["refresh_token"]
         .as_str()
@@ -237,5 +269,46 @@ mod tests {
         assert_eq!(params["scope"], "openid email test-quota-scope");
         assert_eq!(params["prompt"], "select_account consent");
         assert!(!url.as_str().contains("test-secret"));
+    }
+
+    #[test]
+    fn public_desktop_client_is_available_without_env() {
+        let client = DesktopClient::public_desktop();
+        assert_eq!(client.id, PUBLIC_CLIENT_ID);
+        assert!(!client.secret.is_empty());
+        assert!(
+            client
+                .quota_scopes
+                .contains("https://www.googleapis.com/auth/cloud-platform")
+        );
+    }
+
+    #[test]
+    fn resolve_for_client_id_falls_back_to_public_desktop() {
+        let resolved = DesktopClient::resolve_for_client_id(PUBLIC_CLIENT_ID).unwrap();
+        assert_eq!(resolved.id, PUBLIC_CLIENT_ID);
+        assert!(DesktopClient::resolve_for_client_id("unknown-client").is_none());
+    }
+
+    #[test]
+    fn public_authorize_url_includes_cloud_code_scopes() {
+        let client = DesktopClient::public_desktop();
+        let url = Url::parse(
+            &client
+                .authorize_url(
+                    "http://localhost:51121/oauth-callback",
+                    "state",
+                    "challenge",
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        let params: HashMap<_, _> = url.query_pairs().collect();
+        assert_eq!(
+            params["redirect_uri"],
+            "http://localhost:51121/oauth-callback"
+        );
+        assert!(params["scope"].contains("cloud-platform"));
+        assert!(params["scope"].contains("openid"));
     }
 }

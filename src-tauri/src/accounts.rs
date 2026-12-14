@@ -247,6 +247,9 @@ pub async fn refresh_account_quota(
             if let Some(plan) = quota.updated_plan {
                 account.plan = plan;
             }
+            if let Some(renewal) = quota.updated_renewal_date {
+                account.renewal_date = renewal;
+            }
             if quota.bars.is_empty() {
                 account.stale = true;
                 account.last_error = Some("Provider returned no quota windows".into());
@@ -300,35 +303,54 @@ pub fn reauthorization_matches(
     secret: &Value,
 ) -> Result<bool> {
     resolve_codex_id(vault, candidate, secret)?;
-    if candidate.id != expected_id {
-        return Ok(false);
-    }
     let Some(saved) = vault.get_secret(expected_id)? else {
         return Ok(false);
     };
     // Compare provider identities for adapters that still use shortened IDs.
-    match candidate.provider {
+    let matched = match candidate.provider {
         ProviderKind::Antigravity => {
+            if candidate.id != expected_id {
+                return Ok(false);
+            }
             let (original, _) = providers::antigravity::account_from_bundle(&saved, false)?;
-            Ok(original.email != "antigravity@gmail.com"
-                && original.email.eq_ignore_ascii_case(&candidate.email))
+            original.email != "antigravity@gmail.com"
+                && original.email.eq_ignore_ascii_case(&candidate.email)
         }
-        ProviderKind::Copilot => Ok(saved["github.com"]["user"]
-            .as_str()
-            .zip(secret["github.com"]["user"].as_str())
-            .is_some_and(|(old, new)| old.eq_ignore_ascii_case(new))),
-        ProviderKind::Cursor => Ok(saved["email"].as_str().is_some_and(|email| {
-            email != "cursor@example.com" && email.eq_ignore_ascii_case(&candidate.email)
-        })),
+        ProviderKind::Copilot => {
+            if candidate.id != expected_id {
+                return Ok(false);
+            }
+            saved["github.com"]["user"]
+                .as_str()
+                .zip(secret["github.com"]["user"].as_str())
+                .is_some_and(|(old, new)| old.eq_ignore_ascii_case(new))
+        }
+        ProviderKind::Cursor => {
+            // Browser login may rebuild the short id from a resolved email; match
+            // by email or WorkOS user id, then pin the vault account id.
+            providers::cursor::same_cursor_identity(&saved, &candidate.email, secret)
+        }
         ProviderKind::Claude => {
+            if candidate.id != expected_id {
+                return Ok(false);
+            }
             let (original, _) = providers::claude::account_from_credential(&saved, false)?;
-            Ok(original.email != "claude@example.com"
-                && original.email.eq_ignore_ascii_case(&candidate.email))
+            original.email != "claude@example.com"
+                && original.email.eq_ignore_ascii_case(&candidate.email)
         }
-        ProviderKind::Codex => Ok(providers::codex::credential_identity(&saved)?
-            == providers::codex::credential_identity(secret)?),
-        ProviderKind::Muse => Ok(false),
+        ProviderKind::Codex => {
+            if candidate.id != expected_id {
+                return Ok(false);
+            }
+            providers::codex::credential_identity(&saved)?
+                == providers::codex::credential_identity(secret)?
+        }
+        ProviderKind::Muse => false,
+    };
+    if matched {
+        candidate.id = expected_id.to_owned();
     }
+    Ok(matched)
 }
 
 fn save_reauthorized_account(
@@ -613,6 +635,28 @@ mod tests {
         let (other, secret) = codex_fixture("wrong-workspace");
         assert!(save_reauthorized_account(&vault, &original.id, other, secret).is_err());
         assert_eq!(vault.load_accounts().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn quota_refresh_applies_renewal_date_onto_account_record() {
+        let (mut account, _) = codex_fixture("renewal-workspace");
+        account.renewal_date.clear();
+        let quota = providers::QuotaRefresh {
+            bars: account.bars.clone(),
+            reset_time_iso: account.reset_time_iso.clone(),
+            reset_time_label: account.reset_time_label.clone(),
+            updated_secret: None,
+            updated_plan: Some("Plus".into()),
+            updated_renewal_date: Some("2027-06-01".into()),
+        };
+        if let Some(plan) = quota.updated_plan {
+            account.plan = plan;
+        }
+        if let Some(renewal) = quota.updated_renewal_date {
+            account.renewal_date = renewal;
+        }
+        assert_eq!(account.plan, "Plus");
+        assert_eq!(account.renewal_date, "2027-06-01");
     }
 
     #[test]

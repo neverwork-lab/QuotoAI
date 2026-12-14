@@ -72,7 +72,7 @@ export const PROVIDER_THEMES: Record<ProviderKind, ProviderTheme> = {
     softBg: "rgba(139, 92, 246, 0.13)",
     border: "rgba(139, 92, 246, 0.50)",
     badgeText: "#A78BFA",
-    shortTag: "CURSOR",
+    shortTag: "GROK",
   },
   copilot: {
     accent: "#38BDF8",
@@ -109,6 +109,17 @@ export const DEFAULT_BILLING: Record<
   cursor: { plan: "Pro", amount: 20 },
   copilot: { plan: "Pro", amount: 10 },
   muse: { plan: "Power", amount: 20 },
+};
+
+/** Official web pages that show plan usage / quota for each provider. */
+export const PROVIDER_USAGE_DASHBOARD_URLS: Partial<
+  Record<ProviderKind, string>
+> = {
+  codex: "https://chatgpt.com/settings/usage?tab=overview",
+  antigravity: "https://one.google.com/ai",
+  claude: "https://claude.ai/settings/usage",
+  cursor: "https://cursor.com/dashboard?tab=usage",
+  copilot: "https://github.com/settings/copilot",
 };
 
 export const CURRENCY_SYMBOLS: Record<string, string> = {

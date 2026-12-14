@@ -70,11 +70,8 @@ pub fn account_from_credential(
             cycle: BillingCycle::Monthly,
             custom_cycle_label: None,
         },
-        renewal_date: chrono::Local::now()
-            .date_naive()
-            .checked_add_days(chrono::Days::new(30))
-            .map(|d| d.format("%Y-%m-%d").to_string())
-            .unwrap_or_else(|| "2027-01-30".into()),
+        // Claude usage API only returns rate-limit window resets, not subscription end.
+        renewal_date: String::new(),
         is_current,
         bars: vec![
             QuotaBar {

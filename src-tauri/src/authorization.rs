@@ -120,6 +120,86 @@ pub async fn start_oauth_login(
             tauri::async_runtime::spawn(async move { cleanup.forget_after(session_id).await });
             Ok(session)
         }
+        ProviderKind::Cursor => {
+            let deep = providers::cursor::start_deep_login()?;
+            let session = OAuthPendingSession {
+                session_id: session_id.clone(),
+                provider,
+                mode: "oauth".into(),
+                auth_url: deep.login_url.clone(),
+                user_code: None,
+                status: "pending".into(),
+                error: None,
+                account: None,
+            };
+            state.oauth_sessions.insert(session.clone()).await;
+            if let Err(err) = app.opener().open_url(&deep.login_url, None::<&str>) {
+                state.oauth_sessions.cancel(&session_id).await;
+                return Err(AppError::OAuth(err.to_string()));
+            }
+
+            let http = state.http.clone();
+            let sessions = state.oauth_sessions.clone();
+            let app_handle = app.clone();
+            let sid = session_id.clone();
+            let uuid = deep.uuid;
+            let verifier = deep.verifier;
+            let expected = expected_account_id.clone();
+
+            tauri::async_runtime::spawn(async move {
+                use providers::cursor::DeepPoll;
+                let mut delay = Duration::from_secs(1);
+                for _ in 0..150 {
+                    if !sessions.is_pending(&sid).await {
+                        return;
+                    }
+                    tokio::time::sleep(delay).await;
+                    if !sessions.is_pending(&sid).await {
+                        return;
+                    }
+                    match providers::cursor::poll_deep_login_once(&http, &uuid, &verifier).await {
+                        Ok(DeepPoll::Pending) => {
+                            delay = (delay.mul_f32(1.2)).min(Duration::from_secs(10));
+                        }
+                        Ok(DeepPoll::Ready(mut acc, mut sec)) => {
+                            refresh_account_quota(&http, &mut acc, &mut sec).await;
+                            finish_login(
+                                &app_handle,
+                                &sessions,
+                                &sid,
+                                acc,
+                                sec,
+                                expected.as_deref(),
+                            )
+                            .await;
+                            return;
+                        }
+                        Err(err) => {
+                            sessions
+                                .update(&sid, |s| {
+                                    s.status = "failed".into();
+                                    s.error = Some(err.to_string());
+                                })
+                                .await;
+                            return;
+                        }
+                    }
+                }
+                sessions
+                    .update(&sid, |s| {
+                        s.status = "failed".into();
+                        s.error = Some(
+                            "Cursor authorization timed out. Complete sign-in in the browser and try again."
+                                .into(),
+                        );
+                    })
+                    .await;
+            });
+
+            let cleanup = state.oauth_sessions.clone();
+            tauri::async_runtime::spawn(async move { cleanup.forget_after(session_id).await });
+            Ok(session)
+        }
         ProviderKind::Codex | ProviderKind::Antigravity => {
             if requested_mode == "device-code" {
                 return Err(AppError::OAuth(
@@ -276,10 +356,7 @@ pub async fn start_local_reauthorization(
             .ok_or_else(|| AppError::NotFound(account_id.clone()))?
             .provider
     };
-    if !matches!(
-        provider,
-        ProviderKind::Antigravity | ProviderKind::Claude | ProviderKind::Cursor
-    ) {
+    if !matches!(provider, ProviderKind::Claude) {
         return Err(AppError::Invalid(
             "This provider requires browser authorization from QuotoAI".into(),
         ));
@@ -358,9 +435,8 @@ async fn wait_for_local_sign_in(
         account.bars.clear();
         refresh_account_quota(&state.http, &mut account, &mut secret).await;
         if account.stale {
-            if !account.auth_expired {
-                last_checked = None;
-            }
+            // Keep waiting for the local client credential to change. Clearing
+            // last_checked on every transient failure would hammer the provider.
             continue;
         }
         finish_login(app, sessions, sid, account, secret, Some(expected_id)).await;
