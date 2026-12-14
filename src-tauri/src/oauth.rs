@@ -96,6 +96,11 @@ pub fn generate_state() -> Result<String> {
     Ok(URL_SAFE_NO_PAD.encode(raw))
 }
 
+/// Registered Codex OAuth loopback callback port.
+pub const CODEX_OAUTH_PORT: u16 = 1455;
+/// Antigravity public Google desktop client requires this exact redirect port.
+pub const ANTIGRAVITY_OAUTH_PORT: u16 = 51121;
+
 /// Binds an IPv4 loopback listener. If the preferred port is busy, the OS chooses one.
 pub async fn bind_loopback_listener(preferred_port: Option<u16>) -> Result<(TcpListener, u16)> {
     if let Some(port) = preferred_port {
@@ -114,6 +119,7 @@ pub async fn wait_for_loopback_code(
     listener: TcpListener,
     expected_state: &str,
     product_name: &str,
+    deep_link_scheme: &str,
     callback_path: &str,
 ) -> Result<String> {
     use std::time::Duration;
@@ -148,24 +154,24 @@ pub async fn wait_for_loopback_code(
             let params: HashMap<_, _> = parsed.query_pairs().collect();
             if params.get("state").map(|state| state.as_ref()) != Some(expected_state) {
                 let _ = socket
-                    .write_all(callback_response(false, product_name).as_bytes())
+                    .write_all(callback_response(false, product_name, deep_link_scheme).as_bytes())
                     .await;
                 continue;
             }
             if params.contains_key("error") {
                 let _ = socket
-                    .write_all(callback_response(false, product_name).as_bytes())
+                    .write_all(callback_response(false, product_name, deep_link_scheme).as_bytes())
                     .await;
                 return Err(AppError::OAuth("Provider rejected authorization".into()));
             }
             if let Some(code) = params.get("code").filter(|code| !code.is_empty()) {
                 let _ = socket
-                    .write_all(callback_response(true, product_name).as_bytes())
+                    .write_all(callback_response(true, product_name, deep_link_scheme).as_bytes())
                     .await;
                 return Ok(code.to_string());
             }
             let _ = socket
-                .write_all(callback_response(false, product_name).as_bytes())
+                .write_all(callback_response(false, product_name, deep_link_scheme).as_bytes())
                 .await;
         }
     })
@@ -214,6 +220,7 @@ mod tests {
             listener,
             "expected",
             "QuotoAI",
+            "quotoai",
             "/auth/callback",
         ));
         for (state, status) in [("different", "400 Bad Request"), ("expected", "200 OK")] {
@@ -237,6 +244,7 @@ mod tests {
             listener,
             "agy-state",
             "QuotoAI",
+            "quotoai",
             "/oauth-callback",
         ));
         let mut socket = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
@@ -265,11 +273,16 @@ mod tests {
 
 /// Renders a bilingual acknowledgment. The app reports the final result
 /// after exchanging the code and saving the account.
-fn callback_response(success: bool, product_name: &str) -> String {
+fn callback_response(success: bool, product_name: &str, deep_link_scheme: &str) -> String {
     let product_name = product_name
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;");
+    let deep_link_scheme = deep_link_scheme
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('\'', "");
     let (status, icon, color, title_en, title_zh, desc_en, desc_zh) = if success {
         (
             "200 OK",
@@ -292,14 +305,13 @@ fn callback_response(success: bool, product_name: &str) -> String {
         )
     };
     // OAuth opens in the OS browser, so window.close() is usually blocked.
-    // "Return to QuotoAI" focuses the desktop app via the quotoai:// deep link;
-    // Close still tries window.close() and falls back to Ctrl/Cmd+W.
+    // "Return to app" focuses the matching profile via its deep link scheme.
     let body = format!(
         "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>{product_name}</title>\
 <script>\
 function showCloseHint(){{var h=document.getElementById('h');if(h)h.style.display='block'}}\
 function tryClose(){{window.close();setTimeout(showCloseHint,200)}}\
-function returnToApp(){{window.location.href='quotoai://open';setTimeout(tryClose,400)}}\
+function returnToApp(){{window.location.href='{deep_link_scheme}://open';setTimeout(tryClose,400)}}\
 </script>\
 </head>\
 <body style=\"margin:0;font-family:'Segoe UI',system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;background:#10141c;color:#f1f5f9;display:grid;place-items:center;height:100vh\">\
@@ -310,7 +322,7 @@ function returnToApp(){{window.location.href='quotoai://open';setTimeout(tryClos
 <p style='margin:0;font-size:14px'>{desc_en}</p>\
 <p style='margin:4px 0 22px;font-size:13px;color:#94a3b8'>{desc_zh}</p>\
 <div style='display:flex;flex-direction:column;align-items:center;gap:10px'>\
-<button type='button' onclick='returnToApp()' style='cursor:pointer;border:0;border-radius:8px;padding:10px 22px;font-size:14px;font-weight:600;background:#f1f5f9;color:#10141c'>Return to QuotoAI · 回到 QuotoAI 界面</button>\
+<button type='button' onclick='returnToApp()' style='cursor:pointer;border:0;border-radius:8px;padding:10px 22px;font-size:14px;font-weight:600;background:#f1f5f9;color:#10141c'>Return to {product_name} · 回到应用</button>\
 <button type='button' onclick='tryClose()' style='cursor:pointer;border:1px solid #475569;border-radius:8px;padding:9px 22px;font-size:13px;font-weight:600;background:transparent;color:#e2e8f0'>Close Page · 关闭页面</button>\
 </div>\
 <p id='h' style='display:none;margin-top:14px;font-size:12px;color:#94a3b8'>Your browser blocked auto-close — press Ctrl+W (Cmd+W on Mac).<br>浏览器限制自动关闭，请按 Ctrl+W（Mac 为 Cmd+W）手动关闭。</p>\

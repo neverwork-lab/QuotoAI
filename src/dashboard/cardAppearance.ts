@@ -1,0 +1,72 @@
+import type { ProviderKind } from "../types/account";
+
+export const CARD_ACTIONS = ["open", "edit", "delete"] as const;
+export const CARD_MEMBERSHIP = ["plan", "price", "renewal"] as const;
+export const QUOTA_OPTIONS: Record<ProviderKind, readonly string[]> = {
+  codex: ["window5h", "windowWeekly", "windowPrimary"],
+  antigravity: [
+    "agGemini5h",
+    "agGeminiWeekly",
+    "agClaude5h",
+    "agClaudeWeekly",
+    "geminiPro",
+    "geminiFlash",
+  ],
+  claude: ["window5h", "windowWeekly"],
+  cursor: ["autoUsage", "totalUsage", "monthlyQuota", "fastRequests"],
+  copilot: ["premiumRequests", "chatCompletions"],
+  muse: ["window5h", "weeklyTokens"],
+};
+
+export type CardSection = "actions" | "membership" | ProviderKind;
+export const RESET_FORMATS = ["full", "compact"] as const;
+export const PROGRESS_STYLES = ["bar", "ring", "none"] as const;
+export interface QuotaAppearance {
+  reset?: (typeof RESET_FORMATS)[number];
+  progress?: (typeof PROGRESS_STYLES)[number];
+}
+export type CardAppearance = Partial<Record<CardSection, string[]>> & {
+  quotaStyle?: Partial<Record<ProviderKind, QuotaAppearance>>;
+};
+
+const storageKey = "quotoai.cardAppearance.v1";
+
+export function loadCardAppearance(): CardAppearance {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
+    if (!saved || typeof saved !== "object") return {};
+    const appearance: CardAppearance = {};
+    for (const section of [
+      "actions",
+      "membership",
+      ...Object.keys(QUOTA_OPTIONS),
+    ] as CardSection[]) {
+      const hidden: unknown = (saved as Record<string, unknown>)[section];
+      if (Array.isArray(hidden)) {
+        appearance[section] = hidden.filter(
+          (item): item is string => typeof item === "string",
+        );
+      }
+    }
+    const styles: unknown = (saved as Record<string, unknown>).quotaStyle;
+    if (styles && typeof styles === "object") {
+      appearance.quotaStyle = {};
+      for (const provider of Object.keys(QUOTA_OPTIONS) as ProviderKind[]) {
+        const style: unknown = (styles as Record<string, unknown>)[provider];
+        if (!style || typeof style !== "object") continue;
+        const { reset, progress } = style as Record<string, unknown>;
+        appearance.quotaStyle[provider] = {
+          reset: RESET_FORMATS.find((value) => value === reset),
+          progress: PROGRESS_STYLES.find((value) => value === progress),
+        };
+      }
+    }
+    return appearance;
+  } catch {
+    return {};
+  }
+}
+
+export function saveCardAppearance(appearance: CardAppearance) {
+  localStorage.setItem(storageKey, JSON.stringify(appearance));
+}

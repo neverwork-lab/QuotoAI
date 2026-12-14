@@ -16,16 +16,16 @@ export default defineConfig(() => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
-  // 2. tauri expects a fixed port, fail if that port is not available
+  // 2. tauri expects a fixed high port (avoid clashing with common local tools)
   server: {
-    port: 9990,
+    port: 51490,
     strictPort: true,
     host: host || false,
     hmr: host
       ? {
           protocol: "ws",
           host,
-          port: 9991,
+          port: 51491,
         }
       : undefined,
     watch: {

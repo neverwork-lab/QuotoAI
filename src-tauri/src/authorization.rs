@@ -213,16 +213,16 @@ pub async fn start_oauth_login(
             } else {
                 None
             };
-            let preferred_port = match provider {
-                ProviderKind::Codex => Some(1455),
-                ProviderKind::Antigravity => Some(51121),
+            let required_port = match provider {
+                ProviderKind::Codex => Some(oauth::CODEX_OAUTH_PORT),
+                ProviderKind::Antigravity => Some(oauth::ANTIGRAVITY_OAUTH_PORT),
                 _ => None,
             };
-            let (listener, port) = oauth::bind_loopback_listener(preferred_port).await?;
-            if google_client.is_some() && port != 51121 {
-                return Err(AppError::OAuth(
-                    "Google authorization callback port 51121 is in use".into(),
-                ));
+            let (listener, port) = oauth::bind_loopback_listener(required_port).await?;
+            if let Some(required_port) = required_port.filter(|required| *required != port) {
+                return Err(AppError::OAuth(format!(
+                    "Required OAuth callback port {required_port} is unavailable"
+                )));
             }
             let callback_path = if google_client.is_some() {
                 "/oauth-callback"
@@ -269,6 +269,7 @@ pub async fn start_oauth_login(
                         listener,
                         &oauth_state,
                         app_handle.config().product_name.as_deref().unwrap_or("QuotoAI"),
+                        crate::profile::deep_link_scheme(),
                         callback_path,
                     ) => result,
                     _ = async {

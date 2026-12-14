@@ -5,14 +5,25 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, Runtime, WindowEvent};
 
 pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    let show_item = MenuItem::with_id(app, "show", "Show QuotoAI", true, None::<&str>)?;
+    let product = app
+        .config()
+        .product_name
+        .clone()
+        .unwrap_or_else(|| "QuotoAI".into());
+    let show_item = MenuItem::with_id(app, "show", format!("Show {product}"), true, None::<&str>)?;
     let refresh_item = MenuItem::with_id(app, "refresh", "Refresh All Quotas", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show_item, &refresh_item, &quit_item])?;
 
-    let mut builder = TrayIconBuilder::with_id("main-tray")
+    // Distinct tray ids keep a simultaneous Dev + Release pair from colliding.
+    let tray_id = if crate::profile::is_dev_profile() {
+        "main-tray-dev"
+    } else {
+        "main-tray"
+    };
+    let mut builder = TrayIconBuilder::with_id(tray_id)
         .menu(&menu)
-        .tooltip("QuotoAI")
+        .tooltip(&product)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => reveal_main_window(app),
@@ -59,6 +70,7 @@ pub fn reveal_main_window<R: Runtime>(app: &AppHandle<R>) {
         let _ = window.unminimize();
         let _ = window.set_always_on_top(true);
         let _ = window.set_focus();
+        let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
         let _ = window.set_always_on_top(false);
     }
 }

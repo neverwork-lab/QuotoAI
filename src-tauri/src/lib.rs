@@ -6,6 +6,7 @@ pub mod commands;
 pub mod domain;
 pub mod error;
 pub mod oauth;
+pub mod profile;
 pub mod providers;
 pub mod tray;
 pub mod vault;
@@ -16,8 +17,9 @@ use tauri_plugin_deep_link::DeepLinkExt;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Register the single-instance guard before plugins and state initialization.
-    // The deep-link feature forwards quotoai:// opens into this process on Windows/Linux.
+    // Single-instance must register first. Dev and release use different
+    // identifiers (see tauri.dev.conf.json), so each profile has its own mutex
+    // and a second launch focuses that profile's already-open window.
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             tray::reveal_main_window(app);
@@ -35,14 +37,19 @@ pub fn run() {
             // also covers `tauri dev` and portable Windows/Linux executables.
             #[cfg(any(windows, target_os = "linux"))]
             {
+                let scheme = profile::deep_link_scheme();
                 if let Err(err) = app.deep_link().register_all() {
-                    log::warn!("failed to register quotoai:// deep link: {err}");
+                    log::warn!("failed to register {scheme}:// deep link: {err}");
                 }
             }
 
             let deep_link_app = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
-                if event.urls().iter().any(|url| url.scheme() == "quotoai") {
+                if event
+                    .urls()
+                    .iter()
+                    .any(|url| url.scheme() == profile::deep_link_scheme())
+                {
                     tray::reveal_main_window(&deep_link_app);
                 }
             });

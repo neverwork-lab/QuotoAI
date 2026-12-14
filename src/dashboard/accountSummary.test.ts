@@ -86,9 +86,22 @@ describe("summarizeAccounts", () => {
     const { stats, visibleProviders } = summarizeAccounts(accounts, "all");
     expect(stats.total).toBe(3);
     expect(stats.available).toBe(2);
+    expect(stats.inUse).toBe(0);
     // Stale paid accounts still contribute to monthly spend.
     expect(stats.monthlyUsd).toBe("40.00");
     expect(visibleProviders).toEqual(["codex", "cursor"]);
     expect(isFreePlan("Free")).toBe(true);
+  });
+
+  it("filters visible providers to in-use accounts", () => {
+    const accounts = [
+      stubAccount({ id: "1", provider: "codex", isCurrent: true }),
+      stubAccount({ id: "2", provider: "codex", isCurrent: false }),
+      stubAccount({ id: "3", provider: "cursor", isCurrent: false }),
+      stubAccount({ id: "4", provider: "antigravity", isCurrent: true }),
+    ];
+    const { stats, visibleProviders } = summarizeAccounts(accounts, "in_use");
+    expect(stats.inUse).toBe(2);
+    expect(visibleProviders).toEqual(["codex", "antigravity"]);
   });
 });

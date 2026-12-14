@@ -4,6 +4,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { PROVIDER_THEMES } from "../types/account";
 import type { AccountRecord, ProviderKind } from "../types/account";
 import type { FilterTab } from "../dashboard/accountSummary";
+import type { CardAppearance } from "../dashboard/cardAppearance";
 import { AccountCard } from "./AccountCard";
 import { ProviderIcon } from "./ProviderIcon";
 
@@ -11,6 +12,7 @@ interface Props {
   accounts: AccountRecord[];
   visibleProviders: ProviderKind[];
   filter: FilterTab;
+  appearance: CardAppearance;
   onEdit: (account: AccountRecord) => void;
   onDelete: (account: AccountRecord) => void;
   onReauthorize: (account: AccountRecord) => void;
@@ -20,6 +22,7 @@ export function AccountGroups({
   accounts,
   visibleProviders,
   filter,
+  appearance,
   onEdit,
   onDelete,
   onReauthorize,
@@ -36,7 +39,10 @@ export function AccountGroups({
     <div className="groups-flow-grid">
       {visibleProviders.map((provider) => {
         const theme = PROVIDER_THEMES[provider];
-        const groupAccounts = accounts.filter((a) => a.provider === provider);
+        const groupAccounts = accounts.filter(
+          (a) =>
+            a.provider === provider && (filter !== "in_use" || a.isCurrent),
+        );
         const count = groupAccounts.length;
         // A filtered provider gets the full row. In the overview, its card count
         // determines how much space it requests in the outer grid.
@@ -84,6 +90,7 @@ export function AccountGroups({
                   key={acc.id}
                   acc={acc}
                   now={now}
+                  appearance={appearance}
                   onEdit={onEdit}
                   onDelete={onDelete}
                   onReauthorize={onReauthorize}

@@ -47,6 +47,14 @@ export function DashboardOverview({
         >
           {t("tabAll")} ({stats.total})
         </button>
+        <button
+          className={`tab-btn tab-btn-in-use ${filter === "in_use" ? "active" : ""}`}
+          aria-pressed={filter === "in_use"}
+          onClick={() => onFilterChange("in_use")}
+        >
+          <span className="brand-dot brand-dot-in-use" aria-hidden="true" />
+          {t("tabInUse")} ({stats.inUse})
+        </button>
         {PROVIDER_ORDER.map((provider) => {
           const theme = PROVIDER_THEMES[provider];
           return (

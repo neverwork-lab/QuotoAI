@@ -150,6 +150,7 @@ $single-column-width: 580px;
   transition:
     border-color 0.15s ease,
     background 0.15s ease,
+    box-shadow 0.15s ease,
     transform 0.15s ease;
 }
 
@@ -157,6 +158,33 @@ $single-column-width: 580px;
   background: var(--bg-card-hover);
   border-color: #343c4c;
   transform: translateY(-1px);
+}
+
+/* In-use: badge + border + left bar (not color-only). */
+.account-card.is-current {
+  border-color: var(--current-border, #34d399);
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--current-accent, #34d399) 14%, transparent),
+      transparent 42%
+    ),
+    var(--current-soft, rgba(52, 211, 153, 0.1));
+  box-shadow:
+    inset 3px 0 0 var(--current-accent, #34d399),
+    0 0 0 1px
+      color-mix(in srgb, var(--current-accent, #34d399) 35%, transparent);
+}
+
+.account-card.is-current:hover {
+  border-color: var(--current-accent, #34d399);
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--current-accent, #34d399) 18%, transparent),
+      transparent 48%
+    ),
+    var(--bg-card-hover);
 }
 
 .card-header {
@@ -213,6 +241,28 @@ $single-column-width: 580px;
   line-height: 1.2;
 }
 
+.account-current-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid
+    color-mix(in srgb, var(--current-accent, #34d399) 55%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--current-accent, #34d399) 22%,
+    transparent
+  );
+  color: var(--current-accent, #34d399);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
 .account-meta:empty {
   display: none;
 }
@@ -254,7 +304,17 @@ $single-column-width: 580px;
 }
 
 .quota-row {
+  --quota-color: var(--green);
+  --quota-track: #252c38;
   margin-bottom: var(--card-space);
+}
+
+.quota-row.mid {
+  --quota-color: var(--amber);
+}
+
+.quota-row.zero {
+  --quota-color: var(--red);
 }
 
 .quota-row:last-child {
@@ -295,37 +355,16 @@ $single-column-width: 580px;
 }
 
 .quota-pct {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--quota-color);
   flex-shrink: 0;
   white-space: nowrap;
 }
 
-.quota-reset-compact,
-.quota-reset-terse {
-  display: none;
-}
-
 .quota-remaining-label {
   margin-inline-start: 0.3em;
-}
-
-@container quota-card (max-width: 285px) {
-  .quota-reset-full {
-    display: none;
-  }
-
-  .quota-reset-compact {
-    display: inline;
-  }
-}
-
-@container quota-card (max-width: 235px) {
-  .quota-reset-compact {
-    display: none;
-  }
-
-  .quota-reset-terse {
-    display: inline;
-  }
 }
 
 @container quota-card (max-width: 225px) {
@@ -340,27 +379,23 @@ $single-column-width: 580px;
   }
 }
 
-.quota-pct.high {
-  color: var(--text-primary);
-}
-
-.quota-pct.mid {
-  color: var(--amber);
-}
-
-.quota-pct.zero {
-  color: var(--red);
+.progress-ring {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  mask-image: radial-gradient(transparent 4.5px, #000 5px);
 }
 
 .progress-track {
   height: 5px;
   width: 100%;
-  background: #252c38;
+  background: var(--quota-track);
   border-radius: 999px;
   overflow: hidden;
 }
 
 .progress-fill {
+  background: var(--quota-color);
   height: 100%;
   border-radius: 999px;
   transition: width 0.35s ease;

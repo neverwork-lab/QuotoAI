@@ -1,7 +1,7 @@
 import { PROVIDER_ORDER } from "../types/account";
 import type { AccountRecord, ProviderKind } from "../types/account";
 
-export type FilterTab = "all" | ProviderKind;
+export type FilterTab = "all" | "in_use" | ProviderKind;
 
 /** Providers that support an in-app login flow. */
 export function hasOAuth(provider: ProviderKind): boolean {
@@ -34,6 +34,7 @@ export function summarizeAccounts(
   const stats = (() => {
     const total = accounts.length;
     const available = accounts.filter(isAccountAvailable).length;
+    const inUse = accounts.filter((account) => account.isCurrent).length;
     // Count recurring USD charges. Other currencies need an exchange rate.
     const monthlyUsd = accounts.reduce((sum, acc) => {
       if (isFreePlan(acc.plan) || acc.billing.currency !== "USD") return sum;
@@ -46,6 +47,7 @@ export function summarizeAccounts(
     return {
       total,
       available,
+      inUse,
       exhausted: accounts.filter(
         (account) => !account.stale && account.bars[0]?.remainingPct === 0,
       ).length,
@@ -67,6 +69,13 @@ export function summarizeAccounts(
   })();
 
   const visibleProviders = (() => {
+    if (filter === "in_use") {
+      return PROVIDER_ORDER.filter((provider) =>
+        accounts.some(
+          (account) => account.provider === provider && account.isCurrent,
+        ),
+      );
+    }
     if (filter !== "all") return providerCounts[filter] ? [filter] : [];
     return PROVIDER_ORDER.filter((p) => providerCounts[p] > 0);
   })();
