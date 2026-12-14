@@ -341,6 +341,8 @@ pub async fn fetch_quota(http: &reqwest::Client, secret: &mut Value) -> Result<Q
         reset_time_label,
         updated_secret: None,
         updated_plan,
+        // Google One / Antigravity plan APIs do not expose a stable renewal date.
+        updated_renewal_date: None,
     })
 }
 

@@ -53,7 +53,7 @@
 | **OpenAI Codex** | Codex CLI (`~/.codex/auth.json`) 与 Codex Desktop | 5 小时窗口、每周额度、恢复时间 | OAuth PKCE / 本地凭证导入 |
 | **Google Antigravity** | Antigravity IDE 与 `agy` CLI | 分模型组额度（Gemini Pro / Flash 等） | 浏览器授权（需配置 OAuth）或系统钥匙串导入 |
 | **Claude Code** | Claude Code CLI 与 Claude Desktop | 5 小时窗口、每周额度 | 本地凭证导入（额度待真机验证） |
-| **Cursor** | Cursor IDE | 快速请求与月度额度 | `state.vscdb` 凭证导入 |
+| **Grok Build (Cursor)** | 原 Cursor IDE，现 Grok Build | 快速请求与月度额度 | 浏览器登录授权 / 可选导入本机会话 |
 | **GitHub Copilot** | GitHub Copilot CLI / IDE | 高级请求与补全额度 | 本地配置导入 / GitHub 设备码授权（额度待真机验证） |
 | **Meta Muse** | 开发演示 | — | — |
 

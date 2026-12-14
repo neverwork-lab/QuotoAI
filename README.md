@@ -53,7 +53,7 @@ The modern AI developer's biggest workflow killer isn't writing code—it's hitt
 | **OpenAI Codex** | Codex CLI (`~/.codex/auth.json`) & Codex Desktop | 5-hour window, Weekly window, Reset time | OAuth PKCE / Local credential import |
 | **Google Antigravity** | Antigravity IDE & `agy` CLI | Per-model group quotas (Gemini Pro, Gemini Flash, etc.) | Browser OAuth (configuration required) or OS keyring import |
 | **Claude Code** | Claude Code CLI & Claude Desktop | 5-hour window, Weekly window | Local credentials import (real-client quota validation pending) |
-| **Cursor** | Cursor IDE | Fast requests & Monthly quota | Local `state.vscdb` import |
+| **Grok Build (Cursor)** | Formerly Cursor IDE, now Grok Build | Fast requests & Monthly quota | Browser sign-in / optional local session import |
 | **GitHub Copilot** | GitHub Copilot CLI / IDE | Premium requests & Completions | Local hosts import / GitHub Device Flow (real-client quota validation pending) |
 | **Meta Muse** | Development demo | — | — |
 
