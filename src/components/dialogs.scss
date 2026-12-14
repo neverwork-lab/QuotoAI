@@ -223,7 +223,10 @@
 
 .billing-row {
   display: grid;
-  grid-template-columns: minmax(108px, 1.1fr) minmax(0, 1fr) minmax(96px, 0.95fr);
+  grid-template-columns: minmax(108px, 1.1fr) minmax(0, 1fr) minmax(
+      96px,
+      0.95fr
+    );
   gap: 8px;
   width: 100%;
 }
