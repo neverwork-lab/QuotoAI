@@ -433,11 +433,22 @@ body,
   border-color: #4b5563;
 }
 
+.tab-btn-in-use.active {
+  color: #a7f3d0;
+  border-color: rgba(52, 211, 153, 0.55);
+  background: rgba(52, 211, 153, 0.14);
+}
+
 .brand-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
   flex-shrink: 0;
+}
+
+.brand-dot-in-use {
+  background: #34d399;
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.25);
 }
 
 .recommend-banner {

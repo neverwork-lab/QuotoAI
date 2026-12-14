@@ -150,6 +150,7 @@ $single-column-width: 580px;
   transition:
     border-color 0.15s ease,
     background 0.15s ease,
+    box-shadow 0.15s ease,
     transform 0.15s ease;
 }
 
@@ -157,6 +158,33 @@ $single-column-width: 580px;
   background: var(--bg-card-hover);
   border-color: #343c4c;
   transform: translateY(-1px);
+}
+
+/* In-use: badge + border + left bar (not color-only). */
+.account-card.is-current {
+  border-color: var(--current-border, #34d399);
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--current-accent, #34d399) 14%, transparent),
+      transparent 42%
+    ),
+    var(--current-soft, rgba(52, 211, 153, 0.1));
+  box-shadow:
+    inset 3px 0 0 var(--current-accent, #34d399),
+    0 0 0 1px
+      color-mix(in srgb, var(--current-accent, #34d399) 35%, transparent);
+}
+
+.account-card.is-current:hover {
+  border-color: var(--current-accent, #34d399);
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--current-accent, #34d399) 18%, transparent),
+      transparent 48%
+    ),
+    var(--bg-card-hover);
 }
 
 .card-header {
@@ -211,6 +239,28 @@ $single-column-width: 580px;
   color: var(--text-secondary);
   font-size: 10px;
   line-height: 1.2;
+}
+
+.account-current-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid
+    color-mix(in srgb, var(--current-accent, #34d399) 55%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--current-accent, #34d399) 22%,
+    transparent
+  );
+  color: var(--current-accent, #34d399);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .account-meta:empty {

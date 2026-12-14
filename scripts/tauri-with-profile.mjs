@@ -13,12 +13,7 @@ const isDev = args[0] === "dev";
 const hasConfig = args.includes("--config") || args.includes("-c");
 
 if (isDev && !hasConfig) {
-  args.splice(
-    1,
-    0,
-    "--config",
-    path.join("src-tauri", "tauri.dev.conf.json"),
-  );
+  args.splice(1, 0, "--config", path.join("src-tauri", "tauri.dev.conf.json"));
 }
 
 const bin = process.platform === "win32" ? "tauri.cmd" : "tauri";

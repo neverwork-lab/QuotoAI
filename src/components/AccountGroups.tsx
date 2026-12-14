@@ -36,7 +36,10 @@ export function AccountGroups({
     <div className="groups-flow-grid">
       {visibleProviders.map((provider) => {
         const theme = PROVIDER_THEMES[provider];
-        const groupAccounts = accounts.filter((a) => a.provider === provider);
+        const groupAccounts = accounts.filter(
+          (a) =>
+            a.provider === provider && (filter !== "in_use" || a.isCurrent),
+        );
         const count = groupAccounts.length;
         // A filtered provider gets the full row. In the overview, its card count
         // determines how much space it requests in the outer grid.

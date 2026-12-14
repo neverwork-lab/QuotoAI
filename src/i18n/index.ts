@@ -27,6 +27,9 @@ const resources = {
         "点击「添加账号授权」导入本地已登录客户端或通过 OAuth 授权，也可以开启演示模式预览界面。",
       emptyDescProd:
         "点击「添加账号授权」通过 OAuth 安全授权，或导入本地已登录客户端凭证。",
+      emptyInUseTitle: "暂无使用中的账号",
+      emptyInUseDesc:
+        "刷新额度后会对照 Codex 等本地客户端，标记当前正在使用的账号。",
       enableDemoBtn: "开启演示模式 (DEV)",
       scanLocalBtn: "扫描本地账号",
       scanLocalFound: "已扫描并同步 {{count}} 个本机账号",
@@ -39,6 +42,9 @@ const resources = {
       exhaustedAccounts: "额度耗尽",
       monthlySpend: "月均订阅成本",
       tabAll: "全部",
+      tabInUse: "使用中",
+      inUseBadge: "使用中",
+      inUseHint: "当前本地客户端（如 Codex）正在使用此账号",
       tab_codex: "Codex",
       tab_antigravity: "Antigravity",
       tab_claude: "Claude Code",
@@ -194,6 +200,9 @@ const resources = {
         "Click 'Add Account' to authorize via OAuth or import from a signed-in local client, or enable Demo Mode to preview.",
       emptyDescProd:
         "Click 'Add Account' to authorize via OAuth or import from a signed-in local client.",
+      emptyInUseTitle: "No accounts in use",
+      emptyInUseDesc:
+        "Refreshing quotas compares local clients like Codex and marks the signed-in account.",
       enableDemoBtn: "Enable Demo Mode (DEV)",
       scanLocalBtn: "Scan Local",
       scanLocalFound: "Synced {{count}} local signed-in account(s)",
@@ -206,6 +215,9 @@ const resources = {
       exhaustedAccounts: "Exhausted",
       monthlySpend: "Est. Monthly",
       tabAll: "All",
+      tabInUse: "In use",
+      inUseBadge: "In use",
+      inUseHint: "This account matches the signed-in local client (e.g. Codex)",
       tab_codex: "Codex",
       tab_antigravity: "Antigravity",
       tab_claude: "Claude Code",

@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { ExternalLink, Pencil, Trash2 } from "lucide-react";
+import { CircleDot, ExternalLink, Pencil, Trash2 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   CURRENCY_SYMBOLS,
@@ -49,7 +49,19 @@ export function AccountCard({
   const singleWindowReset =
     acc.bars.length === 1 ? acc.resetTimeIso : undefined;
   return (
-    <article className="account-card">
+    <article
+      className={`account-card${acc.isCurrent ? " is-current" : ""}`}
+      style={
+        acc.isCurrent
+          ? ({
+              "--current-accent": theme.accent,
+              "--current-soft": theme.softBg,
+              "--current-border": theme.border,
+            } as CSSProperties)
+          : undefined
+      }
+      aria-current={acc.isCurrent ? "true" : undefined}
+    >
       <div>
         <div className="card-header">
           <div className="card-title-group">
@@ -62,6 +74,16 @@ export function AccountCard({
             >
               <span>{acc.name}</span>
             </div>
+            {acc.isCurrent && (
+              <span
+                className="account-current-badge"
+                title={t("inUseHint")}
+                aria-label={t("inUseHint")}
+              >
+                <CircleDot size={11} aria-hidden="true" />
+                {t("inUseBadge")}
+              </span>
+            )}
             {usesAppleRelay && (
               <span
                 className="account-identity-badge"

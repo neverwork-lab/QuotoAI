@@ -250,7 +250,7 @@ export default function App() {
               style={{ borderRadius: 14, marginBottom: 4 }}
             />
             <div style={{ fontSize: 16, fontWeight: 600 }}>
-              {t("emptyTitle")}
+              {filter === "in_use" ? t("emptyInUseTitle") : t("emptyTitle")}
             </div>
             <div
               style={{
@@ -259,7 +259,11 @@ export default function App() {
                 maxWidth: 460,
               }}
             >
-              {isDev ? t("emptyDesc") : t("emptyDescProd")}
+              {filter === "in_use"
+                ? t("emptyInUseDesc")
+                : isDev
+                  ? t("emptyDesc")
+                  : t("emptyDescProd")}
             </div>
             <div style={{ display: "flex", gap: 10, marginTop: 6 }}>
               <button className="primary-cta" onClick={openAdd}>
