@@ -5,7 +5,7 @@
   "identifier": "com.quotoai.app",
   "build": {
     "beforeDevCommand": "npm run dev",
-    "devUrl": "http://localhost:9990",
+    "devUrl": "http://localhost:51490",
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
   },

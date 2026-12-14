@@ -21,7 +21,8 @@
     "check:rust": "cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check && cargo test --locked --manifest-path src-tauri/Cargo.toml",
     "check": "npm run check:frontend && npm run check:rust",
     "preview": "vite preview",
-    "tauri": "tauri",
+    "tauri": "node scripts/tauri-with-profile.mjs",
+    "package:portable": "node scripts/package-portable.mjs",
     "menu": "node scripts/dev-menu.mjs",
     "c": "node scripts/dev-menu.mjs"
   },

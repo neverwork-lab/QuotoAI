@@ -15,7 +15,6 @@ use serde_json::Value;
 use crate::domain::AccountRecord;
 use crate::error::{AppError, Result};
 
-const KEYRING_SERVICE: &str = "com.quotoai.app";
 const KEYRING_USER: &str = "vault-master-key-v1";
 const NONCE_LEN: usize = 12;
 
@@ -46,14 +45,17 @@ impl Vault {
         }
     }
 
-    /// Opens or initializes the vault in `~/.quotoai`.
+    /// Opens or initializes the vault (`~/.quotoai` release, `~/.quotoai-dev` debug).
     pub fn open_default() -> Result<Self> {
         let home = dirs::home_dir()
             .ok_or_else(|| AppError::Invalid("Unable to locate home directory".into()))?;
-        let dir = home.join(".quotoai");
-        let previous = home.join(".quoto");
-        if !dir.try_exists()? && previous.try_exists()? {
-            return Self::migrate_previous(&previous, dir);
+        let dir = home.join(crate::profile::vault_dir_name());
+        // Only the release profile migrates the legacy `~/.quoto` install.
+        if !crate::profile::is_dev_profile() {
+            let previous = home.join(".quoto");
+            if !dir.try_exists()? && previous.try_exists()? {
+                return Self::migrate_previous(&previous, dir);
+            }
         }
         Self::open_at(dir)
     }
@@ -88,7 +90,12 @@ impl Vault {
             destination.save_secret_map(&map)?;
         }
 
-        store_master_key(staged.path(), KEYRING_SERVICE, KEYRING_USER, master_key)?;
+        store_master_key(
+            staged.path(),
+            crate::profile::keyring_service(),
+            KEYRING_USER,
+            master_key,
+        )?;
         fs::rename(staged.path(), &dir)?;
         Ok(Self { dir, master_key })
     }
@@ -202,7 +209,7 @@ impl Vault {
 }
 
 fn load_or_create_master_key(dir: &Path) -> Result<[u8; 32]> {
-    load_or_create_master_key_for(dir, KEYRING_SERVICE, KEYRING_USER)
+    load_or_create_master_key_for(dir, crate::profile::keyring_service(), KEYRING_USER)
 }
 
 fn load_or_create_master_key_for(dir: &Path, service: &str, user: &str) -> Result<[u8; 32]> {
@@ -341,14 +348,15 @@ mod tests {
             .unwrap();
         let key_path = dir.path().join(".vault.key");
         fs::write(&key_path, STANDARD.encode([7; 32])).unwrap();
+        let service = crate::profile::keyring_service();
         assert_eq!(
-            load_or_create_master_key_for(dir.path(), KEYRING_SERVICE, &user).unwrap(),
+            load_or_create_master_key_for(dir.path(), service, &user).unwrap(),
             [7; 32]
         );
 
         fs::write(&key_path, STANDARD.encode([8; 32])).unwrap();
         let before = fs::read(vault.vault_path()).unwrap();
-        assert!(load_or_create_master_key_for(dir.path(), KEYRING_SERVICE, &user).is_err());
+        assert!(load_or_create_master_key_for(dir.path(), service, &user).is_err());
         assert_eq!(fs::read(vault.vault_path()).unwrap(), before);
         assert_eq!(
             fs::read_to_string(key_path).unwrap(),
@@ -360,8 +368,9 @@ mod tests {
     fn master_key_persists_across_reopen() {
         let dir = tempdir().unwrap();
         let test_user = format!("test-master-key-{}", uuid::Uuid::new_v4());
+        let service = crate::profile::keyring_service();
 
-        let key1 = load_or_create_master_key_for(dir.path(), KEYRING_SERVICE, &test_user).unwrap();
+        let key1 = load_or_create_master_key_for(dir.path(), service, &test_user).unwrap();
         let vault1 = Vault {
             dir: dir.path().to_path_buf(),
             master_key: key1,
@@ -369,7 +378,7 @@ mod tests {
         let secret = serde_json::json!({ "access_token": "persist_check_token" });
         vault1.set_secret("acc-1", secret.clone()).unwrap();
 
-        let key2 = load_or_create_master_key_for(dir.path(), KEYRING_SERVICE, &test_user).unwrap();
+        let key2 = load_or_create_master_key_for(dir.path(), service, &test_user).unwrap();
         assert_eq!(
             key1, key2,
             "Master key must remain identical across restarts"
@@ -383,7 +392,7 @@ mod tests {
         assert_eq!(loaded, secret);
 
         // Clean up temporary OS keyring entry
-        if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, &test_user) {
+        if let Ok(entry) = keyring::Entry::new(service, &test_user) {
             let _ = entry.delete_credential();
         }
     }

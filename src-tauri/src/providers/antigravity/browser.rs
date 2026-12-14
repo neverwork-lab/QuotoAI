@@ -296,7 +296,10 @@ mod tests {
         let url = Url::parse(
             &client
                 .authorize_url(
-                    "http://localhost:51121/oauth-callback",
+                    &format!(
+                        "http://localhost:{}/oauth-callback",
+                        crate::oauth::ANTIGRAVITY_OAUTH_PORT
+                    ),
                     "state",
                     "challenge",
                 )
@@ -306,7 +309,10 @@ mod tests {
         let params: HashMap<_, _> = url.query_pairs().collect();
         assert_eq!(
             params["redirect_uri"],
-            "http://localhost:51121/oauth-callback"
+            format!(
+                "http://localhost:{}/oauth-callback",
+                crate::oauth::ANTIGRAVITY_OAUTH_PORT
+            )
         );
         assert!(params["scope"].contains("cloud-platform"));
         assert!(params["scope"].contains("openid"));

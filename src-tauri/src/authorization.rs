@@ -213,16 +213,24 @@ pub async fn start_oauth_login(
             } else {
                 None
             };
+            // High loopback ports avoid clashing with common system / CLI listeners.
+            // Antigravity's public Google client requires fixed port 51121.
+            // Codex: release 51455, debug 51456 so both profiles can run side-by-side.
             let preferred_port = match provider {
-                ProviderKind::Codex => Some(1455),
-                ProviderKind::Antigravity => Some(51121),
+                ProviderKind::Codex => Some(if crate::profile::is_dev_profile() {
+                    oauth::CODEX_OAUTH_PORT_DEV
+                } else {
+                    oauth::CODEX_OAUTH_PORT_RELEASE
+                }),
+                ProviderKind::Antigravity => Some(oauth::ANTIGRAVITY_OAUTH_PORT),
                 _ => None,
             };
             let (listener, port) = oauth::bind_loopback_listener(preferred_port).await?;
-            if google_client.is_some() && port != 51121 {
-                return Err(AppError::OAuth(
-                    "Google authorization callback port 51121 is in use".into(),
-                ));
+            if google_client.is_some() && port != oauth::ANTIGRAVITY_OAUTH_PORT {
+                return Err(AppError::OAuth(format!(
+                    "Google authorization callback port {} is in use",
+                    oauth::ANTIGRAVITY_OAUTH_PORT
+                )));
             }
             let callback_path = if google_client.is_some() {
                 "/oauth-callback"
@@ -269,6 +277,7 @@ pub async fn start_oauth_login(
                         listener,
                         &oauth_state,
                         app_handle.config().product_name.as_deref().unwrap_or("QuotoAI"),
+                        crate::profile::deep_link_scheme(),
                         callback_path,
                     ) => result,
                     _ = async {
