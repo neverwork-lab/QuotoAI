@@ -12,6 +12,7 @@ const resources = {
       demoModeOn: "DEV · 演示：开",
       demoModeOff: "DEV · 演示：关",
       staleBadge: "待刷新",
+      missingQuotaWindows: "接口未返回 5 小时或每周额度",
       loginExpired: "登录过期",
       signInAgainHint: "点击重新登录",
       signInAgainTitle: "重新登录",
@@ -45,6 +46,15 @@ const resources = {
       tabInUse: "使用中",
       inUseBadge: "使用中",
       inUseHint: "当前本地客户端（如 Codex）正在使用此账号",
+      antigravitySwitch: {
+        action: "切换",
+        hint: "切换到此账号并重新打开 Antigravity",
+        switching: "切换中",
+        switched: "Antigravity 已切换至 {{name}}",
+        reauthorize:
+          "{{name}} 的授权已失效。请点击该卡片的「登录已过期」重新授权。",
+        unconfirmed: "无法确认 Antigravity 已切换。请打开 IDE 检查当前账号。",
+      },
       tab_codex: "Codex",
       tab_antigravity: "Antigravity",
       tab_claude: "Claude Code",
@@ -222,6 +232,7 @@ const resources = {
       demoModeOn: "DEV · Demo: ON",
       demoModeOff: "DEV · Demo: OFF",
       staleBadge: "Stale",
+      missingQuotaWindows: "No 5-hour or weekly quota returned",
       loginExpired: "Sign-in expired",
       signInAgainHint: "Click to sign in again",
       signInAgainTitle: "Sign in again",
@@ -255,6 +266,16 @@ const resources = {
       tabInUse: "In use",
       inUseBadge: "In use",
       inUseHint: "This account matches the signed-in local client (e.g. Codex)",
+      antigravitySwitch: {
+        action: "Switch",
+        hint: "Switch to this account and reopen Antigravity",
+        switching: "Switching",
+        switched: "Antigravity switched to {{name}}",
+        reauthorize:
+          "Authorization for {{name}} expired. Use the card's sign-in action to reconnect.",
+        unconfirmed:
+          "The switch couldn't be confirmed. Open Antigravity to check the active account.",
+      },
       tab_codex: "Codex",
       tab_antigravity: "Antigravity",
       tab_claude: "Claude Code",

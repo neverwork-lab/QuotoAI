@@ -70,6 +70,9 @@ export default function App() {
     handleScanLocal,
     handleImportLocal,
     handleReauthorize,
+    canSwitchAntigravity,
+    switchingAccountId,
+    handleSwitchAntigravity,
     openAntigravitySignInHelp,
     completeSimulatedAuth,
     handleSaveEdit,
@@ -337,6 +340,10 @@ export default function App() {
             onEdit={setEditingAccount}
             onDelete={setDeletingAccount}
             onReauthorize={handleReauthorize}
+            onSwitchAntigravity={
+              canSwitchAntigravity ? handleSwitchAntigravity : undefined
+            }
+            switchingAccountId={switchingAccountId}
           />
         )}
       </div>

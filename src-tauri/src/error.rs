@@ -34,6 +34,15 @@ pub enum AppError {
 
     #[error("OAuth flow error: {0}")]
     OAuth(String),
+
+    #[error("Google authorization belongs to a different OAuth client")]
+    GoogleOAuthClientMismatch,
+
+    #[cfg(windows)]
+    #[error(
+        "Antigravity could not restore its previous credential. Check the IDE sign-in before retrying"
+    )]
+    AntigravityRollbackFailed,
 }
 
 // Tauri sends a readable string to the frontend while Rust callers can match variants.

@@ -133,6 +133,9 @@ impl Vault {
         let mut reg: RegistryFile = serde_json::from_str(&raw)?;
         // Older registries record authentication failures only as error text.
         for account in &mut reg.accounts {
+            if account.provider == crate::domain::ProviderKind::Antigravity {
+                crate::providers::antigravity::normalize_cached_quota(&mut account.bars);
+            }
             if account.stale && !account.auth_expired {
                 let legacy_error =
                     AppError::AuthExpired(account.provider.as_str().into()).to_string();

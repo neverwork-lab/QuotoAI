@@ -16,6 +16,8 @@ interface Props {
   onEdit: (account: AccountRecord) => void;
   onDelete: (account: AccountRecord) => void;
   onReauthorize: (account: AccountRecord) => void;
+  onSwitchAntigravity?: (account: AccountRecord) => void;
+  switchingAccountId: string | null;
 }
 
 export function AccountGroups({
@@ -26,6 +28,8 @@ export function AccountGroups({
   onEdit,
   onDelete,
   onReauthorize,
+  onSwitchAntigravity,
+  switchingAccountId,
 }: Props) {
   const { t } = useTranslation();
   // One clock keeps all quota windows in sync.
@@ -94,6 +98,8 @@ export function AccountGroups({
                   onEdit={onEdit}
                   onDelete={onDelete}
                   onReauthorize={onReauthorize}
+                  onSwitchAntigravity={onSwitchAntigravity}
+                  switchingAccountId={switchingAccountId}
                 />
               ))}
             </div>

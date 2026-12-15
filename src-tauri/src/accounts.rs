@@ -58,6 +58,88 @@ pub async fn scan_local_accounts(state: State<'_, AppState>) -> Result<LocalScan
     scan(&state.http, &vault).await
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AntigravitySwitchResult {
+    accounts: Vec<AccountRecord>,
+    status: &'static str,
+}
+
+#[tauri::command]
+pub async fn switch_antigravity_account(
+    account_id: String,
+    state: State<'_, AppState>,
+) -> Result<AntigravitySwitchResult> {
+    #[cfg(not(windows))]
+    {
+        let _ = (account_id, state);
+        Err(AppError::Invalid(
+            "Antigravity switching is available on Windows".into(),
+        ))
+    }
+    #[cfg(windows)]
+    {
+        use providers::antigravity::desktop;
+
+        let vault = state.vault.lock().await;
+        let mut accounts = vault.load_accounts()?;
+        let target = accounts
+            .iter_mut()
+            .find(|account| {
+                account.provider == ProviderKind::Antigravity && account.id == account_id
+            })
+            .ok_or_else(|| AppError::NotFound(account_id.clone()))?;
+        let saved = vault
+            .get_secret(&account_id)?
+            .ok_or_else(|| AppError::NotFound(account_id.clone()))?;
+        if let Some(live) = providers::antigravity::live_refresh_token()
+            && saved["token"]["refresh_token"].as_str() == Some(live.as_str())
+        {
+            sync_live_current_flags(&vault, &mut accounts);
+            vault.save_accounts(&accounts)?;
+            return Ok(AntigravitySwitchResult {
+                accounts,
+                status: "switched",
+            });
+        }
+        let (credential_identity, _) = providers::antigravity::account_from_bundle(&saved, false)?;
+        let expected_email = if credential_identity.email == "antigravity@gmail.com" {
+            &target.email
+        } else {
+            &credential_identity.email
+        };
+        let grant = match desktop::prepare_grant(&state.http, &saved, expected_email).await {
+            Ok(grant) => grant,
+            Err(error @ AppError::AuthExpired(_)) => {
+                target.auth_expired = true;
+                target.stale = true;
+                target.last_error = Some(error.to_string());
+                vault.save_accounts(&accounts)?;
+                return Ok(AntigravitySwitchResult {
+                    accounts,
+                    status: "reauthorize",
+                });
+            }
+            Err(error) => return Err(error),
+        };
+        // A refresh can rotate the token. Save it before touching the IDE.
+        vault.set_secret(&account_id, grant.clone())?;
+        if !desktop::switch(&grant).await? {
+            return Ok(AntigravitySwitchResult {
+                accounts,
+                status: "unconfirmed",
+            });
+        }
+        target.auth_expired = false;
+        sync_live_current_flags(&vault, &mut accounts);
+        vault.save_accounts(&accounts)?;
+        Ok(AntigravitySwitchResult {
+            accounts,
+            status: "switched",
+        })
+    }
+}
+
 async fn scan(http: &reqwest::Client, vault: &Vault) -> Result<LocalScanResult> {
     let mut accounts = vault.load_accounts()?;
     dedup_accounts(&mut accounts);
@@ -219,6 +301,19 @@ fn prefer_stored_secret_for_local_session(
             }
             true
         }
+        ProviderKind::Antigravity => {
+            let refresh_token = live["token"]["refresh_token"].as_str();
+            let expiry = |secret: &Value| {
+                secret["token"]["expires_at"].as_i64().or_else(|| {
+                    chrono::DateTime::parse_from_rfc3339(secret["token"]["expiry"].as_str()?)
+                        .ok()
+                        .map(|time| time.timestamp())
+                })
+            };
+            refresh_token.is_some()
+                && refresh_token == stored["token"]["refresh_token"].as_str()
+                && expiry(&stored) > expiry(live)
+        }
         _ => false,
     };
     if prefer_stored {
@@ -244,7 +339,9 @@ pub async fn refresh_account_quota(
             if let Some(updated) = quota.updated_secret {
                 *secret = updated;
             }
-            if let Some(plan) = quota.updated_plan {
+            if let Some(plan) = quota.updated_plan
+                && (!plan.is_empty() || account.plan.eq_ignore_ascii_case("free"))
+            {
                 account.plan = plan;
             }
             if let Some(renewal) = quota.updated_renewal_date {
@@ -263,7 +360,9 @@ pub async fn refresh_account_quota(
         }
         Err(err) => {
             if account.provider == ProviderKind::Antigravity {
-                if let Some(plan) = providers::antigravity::fetch_membership(http, secret).await {
+                if let Some(plan) = providers::antigravity::fetch_membership(http, secret).await
+                    && (!plan.is_empty() || account.plan.eq_ignore_ascii_case("free"))
+                {
                     account.plan = plan;
                 }
             }
@@ -434,6 +533,12 @@ fn upsert(accounts: &mut Vec<AccountRecord>, imported: &mut AccountRecord) {
         imported.email.clone_from(&existing.email);
         imported.billing.clone_from(&existing.billing);
         imported.renewal_date.clone_from(&existing.renewal_date);
+        if imported.provider == ProviderKind::Antigravity
+            && imported.plan.is_empty()
+            && !existing.plan.eq_ignore_ascii_case("free")
+        {
+            imported.plan.clone_from(&existing.plan);
+        }
         if imported.stale {
             imported.plan.clone_from(&existing.plan);
             imported.bars.clone_from(&existing.bars);

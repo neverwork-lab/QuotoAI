@@ -55,8 +55,8 @@ export const DEMO_ACCOUNTS: AccountRecord[] = [
     renewalDate: "2027-01-09",
     isCurrent: true,
     bars: [
-      { labelKey: "geminiPro", remainingPct: 0 },
-      { labelKey: "geminiFlash", remainingPct: 45 },
+      { labelKey: "agGemini5h", remainingPct: 0 },
+      { labelKey: "agGeminiWeekly", remainingPct: 45 },
     ],
     resetTimeLabel: "今天 13:00",
     stale: false,
@@ -71,8 +71,8 @@ export const DEMO_ACCOUNTS: AccountRecord[] = [
     renewalDate: "2027-01-15",
     isCurrent: false,
     bars: [
-      { labelKey: "geminiPro", remainingPct: 80 },
-      { labelKey: "geminiFlash", remainingPct: 65 },
+      { labelKey: "agGemini5h", remainingPct: 80 },
+      { labelKey: "agGeminiWeekly", remainingPct: 65 },
     ],
     resetTimeLabel: "今天 16:00",
     stale: false,
