@@ -20,8 +20,8 @@ function getDefaultBars(provider: ProviderKind): QuotaBar[] {
   switch (provider) {
     case "antigravity":
       return [
-        { labelKey: "geminiPro", remainingPct: 100 },
-        { labelKey: "geminiFlash", remainingPct: 100 },
+        { labelKey: "agGemini5h", remainingPct: 100 },
+        { labelKey: "agGeminiWeekly", remainingPct: 100 },
       ];
     case "cursor":
       return [
@@ -78,6 +78,12 @@ export function useAccountDashboard() {
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [switchingAccountId, setSwitchingAccountId] = useState<string | null>(
+    null,
+  );
+  const switchingAccount = useRef(false);
+  const canSwitchAntigravity =
+    !simulation && /Windows/i.test(navigator.userAgent);
   // Invalidate pending add-account UI responses when the dialog closes.
   const addRequest = useRef(0);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -396,6 +402,32 @@ export function useAccountDashboard() {
     void handleStartOAuth(account.provider, mode, account.id);
   };
 
+  const handleSwitchAntigravity = async (account: AccountRecord) => {
+    if (!canSwitchAntigravity || switchingAccount.current) return;
+    switchingAccount.current = true;
+    setSwitchingAccountId(account.id);
+    let switched = false;
+    try {
+      await enqueueAccountRequest(async () => {
+        const { accounts, status } = await api.switchAntigravityAccount(
+          account.id,
+        );
+        setRealAccounts(accounts);
+        switched = status === "switched";
+        showToast(
+          t(`antigravitySwitch.${status}`, { name: account.name }),
+          status !== "switched",
+        );
+      });
+    } catch (error) {
+      showToast(t("errorPrefix", { msg: String(error) }), true);
+    } finally {
+      switchingAccount.current = false;
+      setSwitchingAccountId(null);
+    }
+    if (switched) void runQuotaRefresh({ silent: true, force: true });
+  };
+
   const completeSimulatedAuth = (provider: ProviderKind) => {
     const nextIndex = providerCounts[provider] + 1;
     const padded = String(nextIndex).padStart(2, "0");
@@ -518,6 +550,9 @@ export function useAccountDashboard() {
     handleScanLocal,
     handleImportLocal,
     handleReauthorize,
+    canSwitchAntigravity,
+    switchingAccountId,
+    handleSwitchAntigravity,
     openAntigravitySignInHelp,
     completeSimulatedAuth,
     handleSaveEdit,

@@ -4,19 +4,29 @@ export const CARD_ACTIONS = ["open", "edit", "delete"] as const;
 export const CARD_MEMBERSHIP = ["plan", "price", "renewal"] as const;
 export const QUOTA_OPTIONS: Record<ProviderKind, readonly string[]> = {
   codex: ["window5h", "windowWeekly", "windowPrimary"],
-  antigravity: [
-    "agGemini5h",
-    "agGeminiWeekly",
-    "agClaude5h",
-    "agClaudeWeekly",
-    "geminiPro",
-    "geminiFlash",
-  ],
+  antigravity: ["agGemini5h", "agGeminiWeekly", "agClaude5h", "agClaudeWeekly"],
   claude: ["window5h", "windowWeekly"],
   cursor: ["autoUsage", "totalUsage", "monthlyQuota", "fastRequests"],
   copilot: ["premiumRequests", "chatCompletions"],
   muse: ["window5h", "weeklyTokens"],
 };
+
+export function isConfigurableQuota(
+  provider: ProviderKind,
+  key: string,
+): boolean {
+  return provider !== "antigravity" || QUOTA_OPTIONS.antigravity.includes(key);
+}
+
+export function isQuotaVisible(
+  provider: ProviderKind,
+  key: string,
+  appearance: CardAppearance,
+): boolean {
+  return (
+    isConfigurableQuota(provider, key) && !appearance[provider]?.includes(key)
+  );
+}
 
 export type CardSection = "actions" | "membership" | ProviderKind;
 export const RESET_FORMATS = ["full", "compact"] as const;
@@ -44,7 +54,9 @@ export function loadCardAppearance(): CardAppearance {
       const hidden: unknown = (saved as Record<string, unknown>)[section];
       if (Array.isArray(hidden)) {
         appearance[section] = hidden.filter(
-          (item): item is string => typeof item === "string",
+          (item): item is string =>
+            typeof item === "string" &&
+            (section !== "antigravity" || isConfigurableQuota(section, item)),
         );
       }
     }

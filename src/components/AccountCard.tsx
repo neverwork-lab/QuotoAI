@@ -1,6 +1,13 @@
 import { useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { CircleDot, ExternalLink, Pencil, Trash2 } from "lucide-react";
+import {
+  ArrowLeftRight,
+  CircleDot,
+  ExternalLink,
+  Loader2,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   CURRENCY_SYMBOLS,
@@ -9,7 +16,10 @@ import {
 } from "../types/account";
 import type { AccountRecord } from "../types/account";
 import { isFreePlan } from "../dashboard/accountSummary";
-import type { CardAppearance } from "../dashboard/cardAppearance";
+import {
+  isQuotaVisible,
+  type CardAppearance,
+} from "../dashboard/cardAppearance";
 import { ProviderIcon } from "./ProviderIcon";
 import { QuotaRow } from "./QuotaRow";
 import { OpenUsageDialog } from "./OpenUsageDialog";
@@ -22,6 +32,8 @@ interface Props {
   onEdit?: (account: AccountRecord) => void;
   onDelete?: (account: AccountRecord) => void;
   onReauthorize?: (account: AccountRecord) => void;
+  onSwitchAntigravity?: (account: AccountRecord) => void;
+  switchingAccountId?: string | null;
 }
 
 async function openUsageDashboard(url: string) {
@@ -40,6 +52,8 @@ export function AccountCard({
   onEdit,
   onDelete,
   onReauthorize,
+  onSwitchAntigravity,
+  switchingAccountId,
 }: Props) {
   const { t } = useTranslation();
   const [confirmUsage, setConfirmUsage] = useState(false);
@@ -49,6 +63,12 @@ export function AccountCard({
     usageUrl && !acc.authExpired && !appearance.actions?.includes("open");
   const showEdit = !appearance.actions?.includes("edit");
   const showDelete = !appearance.actions?.includes("delete");
+  const showSwitch =
+    acc.provider === "antigravity" &&
+    onSwitchAntigravity &&
+    !acc.isCurrent &&
+    !acc.authExpired;
+  const switching = switchingAccountId === acc.id;
   const emailDomain = acc.email.trim().toLowerCase().split("@")[1];
   const usesAppleRelay =
     acc.provider === "codex" &&
@@ -104,8 +124,32 @@ export function AccountCard({
             )}
           </div>
 
-          {(showOpen || showEdit || showDelete) && (
+          {(showSwitch || showOpen || showEdit || showDelete) && (
             <div className="card-header-actions">
+              {showSwitch && (
+                <button
+                  type="button"
+                  className="card-icon-btn account-switch-button"
+                  title={t("antigravitySwitch.hint")}
+                  aria-label={t("antigravitySwitch.action")}
+                  aria-busy={switching}
+                  disabled={Boolean(switchingAccountId)}
+                  onClick={() => onSwitchAntigravity(acc)}
+                >
+                  {switching ? (
+                    <Loader2 size={13} className="spin" aria-hidden="true" />
+                  ) : (
+                    <ArrowLeftRight size={13} aria-hidden="true" />
+                  )}
+                  <span>
+                    {t(
+                      switching
+                        ? "antigravitySwitch.switching"
+                        : "antigravitySwitch.action",
+                    )}
+                  </span>
+                </button>
+              )}
               {showOpen && (
                 <button
                   className="card-icon-btn"
@@ -198,11 +242,16 @@ export function AccountCard({
           </button>
         ) : acc.stale ? (
           <span className="stale-badge" title={acc.lastError}>
-            {t("staleBadge")}
+            {acc.provider === "antigravity" &&
+            acc.lastError === "Provider returned no quota windows"
+              ? t("missingQuotaWindows")
+              : t("staleBadge")}
           </span>
         ) : null}
         {acc.bars
-          .filter((bar) => !appearance[acc.provider]?.includes(bar.labelKey))
+          .filter((bar) =>
+            isQuotaVisible(acc.provider, bar.labelKey, appearance),
+          )
           .map((bar) => (
             <QuotaRow
               key={bar.labelKey}

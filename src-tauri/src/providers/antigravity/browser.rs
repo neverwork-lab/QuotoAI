@@ -19,6 +19,10 @@ const CLIENT_CONFIG_KEY: &str = "settings:antigravity-google-oauth";
 const PUBLIC_CLIENT_ID: &str =
     "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com";
 const PUBLIC_CLIENT_SECRET: &str = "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";
+const UNIFIED_CLIENT_ID: &str =
+    "884354919052-36trc1jjb3tguiac32ov6cod268c5blh.apps.googleusercontent.com";
+const UNIFIED_CLIENT_SECRET: &str = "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";
+const NATIVE_CLIENT_KEY: &str = "quotoai_antigravity_native_client";
 const PUBLIC_QUOTA_SCOPES: &str = concat!(
     "https://www.googleapis.com/auth/cloud-platform ",
     "https://www.googleapis.com/auth/userinfo.email ",
@@ -39,6 +43,14 @@ impl DesktopClient {
         Self {
             id: PUBLIC_CLIENT_ID.into(),
             secret: PUBLIC_CLIENT_SECRET.into(),
+            quota_scopes: PUBLIC_QUOTA_SCOPES.into(),
+        }
+    }
+
+    fn unified_desktop() -> Self {
+        Self {
+            id: UNIFIED_CLIENT_ID.into(),
+            secret: UNIFIED_CLIENT_SECRET.into(),
             quota_scopes: PUBLIC_QUOTA_SCOPES.into(),
         }
     }
@@ -157,8 +169,12 @@ impl DesktopClient {
         if !response.status().is_success() {
             let status = response.status().as_u16();
             let error = response.json::<GoogleTokenError>().await.ok();
-            if error.is_some_and(|body| body.error == "invalid_grant") {
-                return Err(AppError::AuthExpired("Google Antigravity".into()));
+            match error.as_ref().map(|body| body.error.as_str()) {
+                Some("invalid_grant") => {
+                    return Err(AppError::AuthExpired("Google Antigravity".into()));
+                }
+                Some("unauthorized_client") => return Err(AppError::GoogleOAuthClientMismatch),
+                _ => {}
             }
             return Err(AppError::ProviderHttp {
                 endpoint: "Google OAuth token".into(),
@@ -180,6 +196,61 @@ struct GoogleToken {
     access_token: String,
     refresh_token: Option<String>,
     expires_in: u32,
+    #[cfg(windows)]
+    id_token: Option<String>,
+}
+
+#[cfg(windows)]
+pub(super) async fn prepare_desktop_grant(
+    http: &reqwest::Client,
+    saved: &Value,
+    expected_email: &str,
+) -> Result<Value> {
+    if saved["quotoai_google_client_id"]
+        .as_str()
+        .is_some_and(|id| id != PUBLIC_CLIENT_ID)
+    {
+        return Err(AppError::Invalid(
+            "This authorization belongs to a custom OAuth client. Import the account from Antigravity first.".into(),
+        ));
+    }
+    let refresh_token = saved["token"]["refresh_token"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| AppError::AuthExpired("Google Antigravity".into()))?;
+    let (grant, client_id) = refresh_desktop_session(http, saved, refresh_token).await?;
+    let identity: GoogleIdentity = http
+        .get(USERINFO_URL)
+        .bearer_auth(&grant.access_token)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    if !identity.email_verified || !identity.email.eq_ignore_ascii_case(expected_email) {
+        return Err(AppError::Invalid(
+            "Antigravity authorization does not match the selected Google account".into(),
+        ));
+    }
+    let expires = Utc::now() + chrono::TimeDelta::seconds(i64::from(grant.expires_in));
+    let mut updated = saved.clone();
+    if !is_browser_session(saved) {
+        updated[NATIVE_CLIENT_KEY] = json!(client_id);
+    }
+    updated["id_token_email"] = json!(identity.email);
+    updated["token"]["access_token"] = json!(grant.access_token);
+    updated["token"]["refresh_token"] =
+        json!(grant.refresh_token.as_deref().unwrap_or(refresh_token));
+    updated["token"]["expires_at"] = json!(expires.timestamp());
+    updated["token"]["expiry"] = json!(expires.to_rfc3339());
+    updated["token"]["token_type"] = json!("Bearer");
+    if let Some(object) = updated.as_object_mut() {
+        object.remove("id_token");
+        if let Some(id_token) = grant.id_token {
+            object.insert("id_token".into(), json!(id_token));
+        }
+    }
+    Ok(updated)
 }
 
 impl GoogleToken {
@@ -201,28 +272,74 @@ pub(crate) fn is_browser_session(secret: &Value) -> bool {
     secret["quotoai_google_client_id"].is_string()
 }
 
+async fn refresh_desktop_session(
+    http: &reqwest::Client,
+    saved: &Value,
+    refresh_token: &str,
+) -> Result<(GoogleToken, String)> {
+    let fields = [
+        ("grant_type", "refresh_token"),
+        ("refresh_token", refresh_token),
+    ];
+    let public = DesktopClient::public_desktop();
+    let unified = DesktopClient::unified_desktop();
+    if is_browser_session(saved) {
+        return Ok((public.request_token(http, &fields).await?, public.id));
+    }
+    let prefers_unified = saved[NATIVE_CLIENT_KEY].as_str() == Some(UNIFIED_CLIENT_ID)
+        || (saved[NATIVE_CLIENT_KEY].is_null() && saved["unified"].as_bool() == Some(true));
+    let (primary, fallback) = if prefers_unified {
+        (unified, public)
+    } else {
+        (public, unified)
+    };
+    match primary.request_token(http, &fields).await {
+        Ok(token) => Ok((token, primary.id)),
+        Err(AppError::GoogleOAuthClientMismatch) => {
+            Ok((fallback.request_token(http, &fields).await?, fallback.id))
+        }
+        Err(error) => Err(error),
+    }
+}
+
 pub(super) async fn refresh_if_needed(
     http: &reqwest::Client,
     saved: &Value,
 ) -> Result<Option<Value>> {
-    let Some(client_id) = saved["quotoai_google_client_id"].as_str() else {
-        return Ok(None);
-    };
-    if saved["token"]["expires_at"]
-        .as_i64()
-        .is_some_and(|expiry| expiry > Utc::now().timestamp() + 60)
+    let client_id = saved["quotoai_google_client_id"].as_str();
+    let expiry = saved["token"]["expires_at"].as_i64().or_else(|| {
+        let expiry = saved["token"]["expiry"].as_str()?;
+        chrono::DateTime::parse_from_rfc3339(expiry)
+            .ok()
+            .map(|expiry| expiry.timestamp())
+    });
+    if expiry.is_some_and(|expiry| expiry > Utc::now().timestamp() + 60)
+        || (client_id.is_none() && expiry.is_none())
     {
         return Ok(None);
     }
-    let client = saved["quotoai_google_client_secret"]
-        .as_str()
-        .map(|secret| DesktopClient {
-            id: client_id.into(),
-            secret: secret.into(),
-            quota_scopes: String::new(),
-        })
-        .or_else(|| DesktopClient::resolve_for_client_id(client_id))
-        .ok_or_else(|| AppError::AuthExpired("Google Antigravity".into()))?;
+    let client = match client_id {
+        Some(id) => saved["quotoai_google_client_secret"]
+            .as_str()
+            .map(|secret| DesktopClient {
+                id: id.into(),
+                secret: secret.into(),
+                quota_scopes: String::new(),
+            })
+            .or_else(|| DesktopClient::resolve_for_client_id(id))
+            .ok_or_else(|| AppError::AuthExpired("Google Antigravity".into()))?,
+        None => {
+            let refresh_token = saved["token"]["refresh_token"]
+                .as_str()
+                .ok_or_else(|| AppError::AuthExpired("Google Antigravity".into()))?;
+            let (grant, client_id) = refresh_desktop_session(http, saved, refresh_token).await?;
+            let mut updated = saved.clone();
+            updated[NATIVE_CLIENT_KEY] = json!(client_id);
+            updated["token"] =
+                grant.bundle(grant.refresh_token.as_deref().unwrap_or(refresh_token));
+            return Ok(Some(updated));
+        }
+    };
     let refresh_token = saved["token"]["refresh_token"]
         .as_str()
         .ok_or_else(|| AppError::AuthExpired("Google Antigravity".into()))?;

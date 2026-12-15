@@ -1,6 +1,8 @@
 //! Antigravity local session import and quota summaries grouped by model family.
 
 pub(crate) mod browser;
+#[cfg(windows)]
+pub(crate) mod desktop;
 
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
@@ -121,9 +123,7 @@ fn cloudcode_ua() -> String {
 fn keyring_entry() -> Result<keyring::Entry> {
     #[cfg(target_os = "windows")]
     {
-        let target = format!("{KEYRING_SERVICE}:{KEYRING_USER}");
-        keyring::Entry::new_with_target(&target, KEYRING_SERVICE, KEYRING_USER)
-            .map_err(|e| AppError::Invalid(format!("Keyring init failed: {e}")))
+        windows_keyring_entry(KEYRING_USER)
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -132,11 +132,25 @@ fn keyring_entry() -> Result<keyring::Entry> {
     }
 }
 
+#[cfg(windows)]
+fn windows_keyring_entry(user: &str) -> Result<keyring::Entry> {
+    keyring::Entry::new_with_target(&format!("{KEYRING_SERVICE}:{user}"), KEYRING_SERVICE, user)
+        .map_err(|error| AppError::Invalid(format!("Antigravity keyring: {error}")))
+}
+
 fn fallback_token_path() -> Option<PathBuf> {
     dirs::home_dir().map(|h| h.join(".gemini").join("jetski-standalone-oauth-token"))
 }
 
 fn read_live_raw() -> Result<String> {
+    #[cfg(windows)]
+    if desktop::uses_unified_session()? {
+        return desktop::read_unified_session();
+    }
+    read_legacy_raw()
+}
+
+fn read_legacy_raw() -> Result<String> {
     if let Ok(entry) = keyring_entry() {
         // go-keyring on Windows stores raw UTF-8 bytes in the credential blob
         if let Ok(bytes) = entry.get_secret() {
@@ -222,7 +236,7 @@ pub fn account_from_bundle(bundle: &Value, is_current: bool) -> Result<(AccountR
         provider: ProviderKind::Antigravity,
         name: email.split('@').next().unwrap_or("Antigravity").to_owned(),
         email,
-        plan: "Free".into(),
+        plan: String::new(),
         billing: BillingInfo {
             currency: CurrencyCode::NONE,
             custom_currency_symbol: None,
@@ -232,18 +246,7 @@ pub fn account_from_bundle(bundle: &Value, is_current: bool) -> Result<(AccountR
         },
         renewal_date: String::new(),
         is_current,
-        bars: vec![
-            QuotaBar {
-                label_key: "geminiPro".into(),
-                remaining_pct: 100,
-                reset_time_iso: None,
-            },
-            QuotaBar {
-                label_key: "geminiFlash".into(),
-                remaining_pct: 100,
-                reset_time_iso: None,
-            },
-        ],
+        bars: Vec::new(),
         reset_time_iso: None,
         reset_time_label: String::new(),
         stale: false,
@@ -308,6 +311,41 @@ pub async fn fetch_quota(http: &reqwest::Client, secret: &mut Value) -> Result<Q
     if let Some(updated) = browser::refresh_if_needed(http, secret).await? {
         *secret = updated;
     }
+    let result = fetch_session_quota(http, secret).await;
+    if secret["unified"].as_bool() != Some(true)
+        || !matches!(&result, Ok(quota) if quota.bars.is_empty())
+    {
+        return result;
+    }
+
+    // A unified grant can return per-model data only. Reuse the old quota
+    // grant if it belongs to this account, without replacing the switch grant.
+    if let Some(legacy) = read_legacy_raw()
+        .ok()
+        .and_then(|raw| decode_keyring_value(&raw).ok())
+        .filter(|legacy| can_use_legacy_quota(secret, legacy))
+        && let Ok(quota) = fetch_session_quota(http, &legacy).await
+        && !quota.bars.is_empty()
+    {
+        return Ok(quota);
+    }
+    result
+}
+
+fn can_use_legacy_quota(current: &Value, legacy: &Value) -> bool {
+    const UNKNOWN_EMAIL: &str = "antigravity@gmail.com";
+    let Ok((current, _)) = account_from_bundle(current, false) else {
+        return false;
+    };
+    let Ok((legacy_account, _)) = account_from_bundle(legacy, false) else {
+        return false;
+    };
+    legacy["unified"].as_bool() != Some(true)
+        && !current.email.eq_ignore_ascii_case(UNKNOWN_EMAIL)
+        && current.email.eq_ignore_ascii_case(&legacy_account.email)
+}
+
+async fn fetch_session_quota(http: &reqwest::Client, secret: &Value) -> Result<QuotaRefresh> {
     let user_agent = cloudcode_ua();
     let access_token = secret["token"]["access_token"]
         .as_str()
@@ -332,8 +370,47 @@ pub async fn fetch_quota(http: &reqwest::Client, secret: &mut Value) -> Result<Q
     }
 
     let body: Value = resp.json().await?;
-    let (bars, reset_time_iso, reset_time_label) = parse_cloudcode_quota(&body);
-    let updated_plan = fetch_plan(http, access_token, &user_agent).await;
+    if !body["groups"].is_array() {
+        return Err(AppError::Invalid(
+            "Antigravity quota summary is missing groups".into(),
+        ));
+    }
+    let mut summary = parse_cloudcode_quota(&body);
+    let metadata = fetch_metadata(http, access_token, &user_agent).await;
+    let updated_plan = metadata.as_ref().and_then(parse_plan);
+    if summary.0.is_empty() {
+        let project = metadata.as_ref().and_then(project_id);
+        let payload = project.map_or_else(
+            || serde_json::json!({}),
+            |id| serde_json::json!({"project": id}),
+        );
+        for url in [
+            CLOUDCODE_QUOTA_URL,
+            "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary",
+        ] {
+            if url == CLOUDCODE_QUOTA_URL && project.is_none() {
+                continue;
+            }
+            let Ok(response) = http
+                .post(url)
+                .header("User-Agent", &user_agent)
+                .bearer_auth(access_token)
+                .json(&payload)
+                .send()
+                .await
+                .and_then(reqwest::Response::error_for_status)
+            else {
+                continue;
+            };
+            if let Ok(data) = response.json::<Value>().await {
+                summary = parse_cloudcode_quota(&data);
+                if !summary.0.is_empty() {
+                    break;
+                }
+            }
+        }
+    }
+    let (bars, reset_time_iso, reset_time_label) = summary;
 
     Ok(QuotaRefresh {
         bars,
@@ -348,14 +425,23 @@ pub async fn fetch_quota(http: &reqwest::Client, secret: &mut Value) -> Result<Q
 
 pub async fn fetch_membership(http: &reqwest::Client, secret: &Value) -> Option<String> {
     let access_token = secret["token"]["access_token"].as_str()?;
-    fetch_plan(http, access_token, &cloudcode_ua()).await
+    parse_plan(&fetch_metadata(http, access_token, &cloudcode_ua()).await?)
 }
 
-async fn fetch_plan(
+fn project_id(body: &Value) -> Option<&str> {
+    let project = &body["cloudaicompanionProject"];
+    project
+        .as_str()
+        .or_else(|| project["id"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+async fn fetch_metadata(
     http: &reqwest::Client,
     access_token: &str,
     user_agent: &str,
-) -> Option<String> {
+) -> Option<Value> {
     let resp = http
         .post(CLOUDCODE_PLAN_URL)
         .header("User-Agent", user_agent)
@@ -367,20 +453,28 @@ async fn fetch_plan(
     if !resp.status().is_success() {
         return None;
     }
-    let body: Value = resp.json().await.ok()?;
-    let tier = body
-        .get("paidTier")
-        .filter(|v| !v.is_null())
-        .or_else(|| body.get("currentTier").filter(|v| !v.is_null()))?;
-    let id = tier["id"].as_str().unwrap_or("").to_ascii_lowercase();
+    resp.json().await.ok()
+}
+
+fn parse_plan(body: &Value) -> Option<String> {
+    let id = body["paidTier"]["id"]
+        .as_str()
+        .or_else(|| body["currentTier"]["id"].as_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     if id.contains("ultra") {
         Some("AI Ultra".into())
     } else if id.contains("plus") {
         Some("AI Plus".into())
     } else if id.contains("pro") {
         Some("AI Pro".into())
-    } else {
+    } else if matches!(id.as_str(), "free" | "free-tier") {
         Some("Free".into())
+    } else if body["allowedTiers"].is_array() {
+        // Eligible products do not establish the user's active subscription.
+        Some(String::new())
+    } else {
+        None
     }
 }
 
@@ -391,20 +485,15 @@ pub fn parse_cloudcode_quota(body: &Value) -> (Vec<QuotaBar>, Option<String>, St
     let mut weekly_reset = None;
 
     for g in &groups {
-        let raw_name = g["displayName"].as_str().unwrap_or("").trim();
-        let lower = raw_name.to_ascii_lowercase();
-        let (key5h, key_weekly) = if lower == "gemini models" {
-            ("agGemini5h".to_owned(), "agGeminiWeekly".to_owned())
-        } else if lower == "claude and gpt models" {
-            ("agClaude5h".to_owned(), "agClaudeWeekly".to_owned())
-        } else {
-            (format!("{raw_name} 5h"), format!("{raw_name} weekly"))
+        let Some(family) = quota_family(g["displayName"].as_str().unwrap_or("")) else {
+            continue;
         };
+        let [key5h, key_weekly] = family;
 
         let Some(buckets) = g["buckets"].as_array() else {
             continue;
         };
-        // 5-hour window first, then weekly; unknown windows are skipped.
+        // Prefer the service's windowed model groups when present.
         for (window, key) in [("5h", key5h), ("weekly", key_weekly)] {
             if let Some(bucket) = buckets
                 .iter()
@@ -421,7 +510,7 @@ pub fn parse_cloudcode_quota(body: &Value) -> (Vec<QuotaBar>, Option<String>, St
                         .map(|time| (iso, time))
                 });
                 bars.push(QuotaBar {
-                    label_key: key,
+                    label_key: key.to_owned(),
                     remaining_pct: (frac * 100.0).round() as u8,
                     reset_time_iso: reset_time.as_ref().map(|(iso, _)| (*iso).to_owned()),
                 });
@@ -448,9 +537,82 @@ pub fn parse_cloudcode_quota(body: &Value) -> (Vec<QuotaBar>, Option<String>, St
     (bars, Some(iso.to_owned()), label)
 }
 
+const GEMINI_QUOTA: [&str; 2] = ["agGemini5h", "agGeminiWeekly"];
+const CLAUDE_GPT_QUOTA: [&str; 2] = ["agClaude5h", "agClaudeWeekly"];
+
+fn quota_family(label: &str) -> Option<[&'static str; 2]> {
+    let label = label.trim().to_ascii_lowercase();
+    if label.starts_with("gemini") {
+        Some(GEMINI_QUOTA)
+    } else if label.starts_with("claude") || label.starts_with("gpt") {
+        Some(CLAUDE_GPT_QUOTA)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn normalize_cached_quota(bars: &mut Vec<QuotaBar>) {
+    bars.retain(|bar| {
+        GEMINI_QUOTA.contains(&bar.label_key.as_str())
+            || CLAUDE_GPT_QUOTA.contains(&bar.label_key.as_str())
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_quota_grant_requires_the_same_known_account() {
+        let current = serde_json::json!({"unified": true, "id_token_email": "name@example.com"});
+        let same = serde_json::json!({"id_token_email": "Name@example.com"});
+        let different = serde_json::json!({"id_token_email": "other@example.com"});
+        assert!(can_use_legacy_quota(&current, &same));
+        assert!(!can_use_legacy_quota(&current, &different));
+        assert!(!can_use_legacy_quota(&current, &current));
+        assert!(!can_use_legacy_quota(&Value::Null, &Value::Null));
+    }
+
+    #[test]
+    fn reads_quota_project_from_metadata() {
+        for value in [serde_json::json!("demo"), serde_json::json!({"id":"demo"})] {
+            assert_eq!(
+                project_id(&serde_json::json!({"cloudaicompanionProject":value})),
+                Some("demo")
+            );
+        }
+        assert_eq!(
+            project_id(&serde_json::json!({"cloudaicompanionProject":" "})),
+            None
+        );
+    }
+
+    #[test]
+    fn unified_model_buckets_do_not_create_quota_windows() {
+        let (bars, reset, _) = parse_cloudcode_quota(&serde_json::json!({
+            "groups": [{"displayName": "All Models", "buckets": [
+                {"bucketId": "neon", "displayName": "Gemini Neon", "remainingFraction": 0.75},
+                {"bucketId": "carbon", "displayName": "Gemini Carbon"},
+                {"bucketId": "opus", "displayName": "Claude Opus", "remainingFraction": 0.6},
+                {"bucketId": "gpt", "displayName": "GPT", "remainingFraction": 0.4},
+                {"bucketId": "other", "displayName": "Other", "remainingFraction": 0.1}
+            ]}]
+        }));
+        assert!(bars.is_empty());
+        assert!(reset.is_none());
+    }
+
+    #[test]
+    fn only_confirmed_tiers_set_the_plan() {
+        assert_eq!(
+            parse_plan(&serde_json::json!({"allowedTiers":[{"id":"standard-tier"}]})),
+            Some(String::new())
+        );
+        assert_eq!(
+            parse_plan(&serde_json::json!({"paidTier":{"id":"ai-plus-tier"}})).as_deref(),
+            Some("AI Plus")
+        );
+    }
 
     #[test]
     fn round_trips_keyring_value_and_parses_cloudcode_quota() {

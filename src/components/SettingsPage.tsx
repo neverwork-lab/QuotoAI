@@ -5,6 +5,7 @@ import {
   CARD_ACTIONS,
   CARD_MEMBERSHIP,
   QUOTA_OPTIONS,
+  isConfigurableQuota,
   PROGRESS_STYLES,
   RESET_FORMATS,
   type CardAppearance,
@@ -90,18 +91,15 @@ export function SettingsPage({ appearance, accounts, onClose, onSave }: Props) {
       ...QUOTA_OPTIONS[provider],
       ...accounts
         .filter((account) => account.provider === provider)
-        .flatMap((account) => account.bars.map((bar) => bar.labelKey)),
+        .flatMap((account) => account.bars.map((bar) => bar.labelKey))
+        .filter((key) => isConfigurableQuota(provider, key)),
     ]),
   );
   const examples =
     provider === "codex"
       ? [["window5h", "windowWeekly"], ["windowPrimary"]]
       : provider === "antigravity"
-        ? [
-            quotaKeys.filter((key) => key.startsWith("ag")),
-            ["agGeminiWeekly"],
-            ["geminiPro", "geminiFlash"],
-          ]
+        ? [[...QUOTA_OPTIONS.antigravity], ["agGeminiWeekly"]]
         : provider === "cursor"
           ? [
               ["autoUsage", "totalUsage"],

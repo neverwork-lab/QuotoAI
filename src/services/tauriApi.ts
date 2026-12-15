@@ -25,6 +25,13 @@ export async function scanLocalAccounts(): Promise<LocalScanResult> {
   return invoke<LocalScanResult>("scan_local_accounts");
 }
 
+export function switchAntigravityAccount(accountId: string) {
+  return invoke<{
+    accounts: AccountRecord[];
+    status: "switched" | "reauthorize" | "unconfirmed";
+  }>("switch_antigravity_account", { accountId });
+}
+
 export async function refreshAllQuotas(): Promise<AccountRecord[]> {
   return invoke<AccountRecord[]>("refresh_all_quotas");
 }
