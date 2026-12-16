@@ -16,7 +16,9 @@ interface Props {
   onDelete: (account: AccountRecord) => void;
   onReauthorize: (account: AccountRecord) => void;
   onSwitchDesktop?: (account: AccountRecord) => void;
+  onLaunchDesktop?: (account: AccountRecord) => void;
   switchingAccountId: string | null;
+  launchingProvider?: ProviderKind | null;
 }
 
 export function AccountGroups({
@@ -29,7 +31,9 @@ export function AccountGroups({
   onDelete,
   onReauthorize,
   onSwitchDesktop,
+  onLaunchDesktop,
   switchingAccountId,
+  launchingProvider = null,
 }: Props) {
   const gridRef = useRef<HTMLDivElement>(null);
   // One clock keeps all quota windows in sync.
@@ -107,7 +111,7 @@ export function AccountGroups({
       grid.classList.remove("is-measuring");
       grid.style.removeProperty("--equal-card-height");
     };
-  }, [orderedAccounts, appearance, now, switchingAccountId]);
+  }, [orderedAccounts, appearance, now, switchingAccountId, launchingProvider]);
 
   return (
     <div className="accounts-flow-grid" ref={gridRef}>
@@ -122,7 +126,9 @@ export function AccountGroups({
           onDelete={onDelete}
           onReauthorize={onReauthorize}
           onSwitchDesktop={onSwitchDesktop}
+          onLaunchDesktop={onLaunchDesktop}
           switchingAccountId={switchingAccountId}
+          launchingProvider={launchingProvider}
         />
       ))}
     </div>

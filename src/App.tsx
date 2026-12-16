@@ -94,8 +94,11 @@ export default function App() {
     handleImportLocal,
     handleReauthorize,
     canSwitchDesktop,
+    canLaunchDesktop,
     switchingAccountId,
+    launchingProvider,
     handleSwitchDesktop,
+    handleLaunchDesktop,
     openAntigravitySignInHelp,
     completeSimulatedAuth,
     handleSaveEdit,
@@ -517,7 +520,9 @@ export default function App() {
             onDelete={setDeletingAccount}
             onReauthorize={handleReauthorize}
             onSwitchDesktop={canSwitchDesktop ? handleSwitchDesktop : undefined}
+            onLaunchDesktop={canLaunchDesktop ? handleLaunchDesktop : undefined}
             switchingAccountId={switchingAccountId}
+            launchingProvider={launchingProvider}
           />
         )}
       </div>

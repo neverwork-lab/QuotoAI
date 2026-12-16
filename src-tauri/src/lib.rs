@@ -76,6 +76,7 @@ pub fn run() {
             accounts::scan_local_accounts,
             accounts::switch_antigravity_account,
             accounts::switch_codex_account,
+            accounts::open_desktop_client,
             accounts::refresh_all_quotas,
             accounts::import_local_account,
             authorization::start_oauth_login,

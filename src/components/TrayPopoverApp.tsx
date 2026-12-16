@@ -1,30 +1,48 @@
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DEMO_ACCOUNTS } from "../data/demoAccounts";
 import {
+  resolveTrayGridColumns,
+  resolveTrayPopoverWidth,
   sanitizeTrayAppearance,
+  selectTrayAccounts,
   type TrayAppearance,
 } from "../dashboard/trayAppearance";
 import * as api from "../services/tauriApi";
-import type { AccountRecord } from "../types/account";
+import type { AccountRecord, ProviderKind } from "../types/account";
 import { TrayPopoverCard } from "./TrayPopoverCard";
 import "../App.scss";
 import "./trayPopover.scss";
 
-const POPOVER_WINDOW_WIDTH = 268;
-
 export function TrayPopoverApp() {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const inTauri = api.isTauriRuntime();
+  const canSwitchDesktop = /Windows/i.test(navigator.userAgent);
+  const canLaunchDesktop = canSwitchDesktop;
   const [accounts, setAccounts] = useState<AccountRecord[]>(() =>
     inTauri ? [] : DEMO_ACCOUNTS,
   );
   const [appearance, setAppearance] = useState<TrayAppearance>({});
   const [isDev, setIsDev] = useState(import.meta.env.DEV);
   const [refreshing, setRefreshing] = useState(false);
+  const [switchingAccountId, setSwitchingAccountId] = useState<string | null>(
+    null,
+  );
+  const [launchingProvider, setLaunchingProvider] =
+    useState<ProviderKind | null>(null);
+  const [switchNotice, setSwitchNotice] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   const rootRef = useRef<HTMLDivElement>(null);
+  const switchingRef = useRef(false);
+  const launchingRef = useRef(false);
+
+  const visibleCount = useMemo(
+    () => selectTrayAccounts(accounts, appearance).length,
+    [accounts, appearance],
+  );
+  const columns = resolveTrayGridColumns(visibleCount);
+  const windowWidth = resolveTrayPopoverWidth(columns);
 
   const applyPreferences = useCallback(
     (preferences: api.AppPreferences | null | undefined) => {
@@ -42,6 +60,12 @@ export function TrayPopoverApp() {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!switchNotice) return;
+    const timer = window.setTimeout(() => setSwitchNotice(null), 2800);
+    return () => window.clearTimeout(timer);
+  }, [switchNotice]);
 
   useEffect(() => {
     if (!inTauri) return;
@@ -96,13 +120,20 @@ export function TrayPopoverApp() {
     const node = rootRef.current;
     if (!node) return;
 
+    let lastWidth = 0;
     let lastHeight = 0;
     const reportSize = () => {
       const rect = node.getBoundingClientRect();
+      const nextWidth = Math.ceil(rect.width);
       const nextHeight = Math.ceil(rect.height);
-      if (nextHeight > 0 && nextHeight !== lastHeight) {
+      if (
+        nextWidth > 0 &&
+        nextHeight > 0 &&
+        (nextWidth !== lastWidth || nextHeight !== lastHeight)
+      ) {
+        lastWidth = nextWidth;
         lastHeight = nextHeight;
-        void api.setTrayPopoverSize(POPOVER_WINDOW_WIDTH, nextHeight);
+        void api.setTrayPopoverSize(nextWidth, nextHeight);
       }
     };
 
@@ -110,7 +141,7 @@ export function TrayPopoverApp() {
     const observer = new ResizeObserver(reportSize);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [inTauri, accounts, appearance, i18n.language]);
+  }, [inTauri, accounts, appearance, i18n.language, windowWidth, switchNotice]);
 
   useEffect(() => {
     if (!inTauri) return;
@@ -138,10 +169,86 @@ export function TrayPopoverApp() {
     }
   };
 
+  const handleSwitchDesktop = async (account: AccountRecord) => {
+    if (!inTauri || !canSwitchDesktop || switchingRef.current) return;
+    const switchKey =
+      account.provider === "codex"
+        ? "codexSwitch"
+        : account.provider === "antigravity"
+          ? "antigravitySwitch"
+          : null;
+    if (!switchKey) return;
+
+    switchingRef.current = true;
+    setSwitchingAccountId(account.id);
+    setSwitchNotice(null);
+    try {
+      const { accounts: next, status } =
+        account.provider === "codex"
+          ? await api.switchCodexAccount(account.id)
+          : await api.switchAntigravityAccount(account.id);
+      setAccounts(next);
+      setNow(Date.now());
+      if (status === "switched") {
+        setSwitchNotice(t(`${switchKey}.switched`, { name: account.name }));
+      } else if (status === "reauthorize") {
+        setSwitchNotice(t(`${switchKey}.reauthorize`, { name: account.name }));
+        void api.trayOpenMainWindow();
+      } else if (status === "desktopLoginRequired") {
+        setSwitchNotice(t("antigravitySwitch.desktopLoginRequired"));
+      } else {
+        setSwitchNotice(t(`${switchKey}.${status}`, { name: account.name }));
+      }
+    } catch (err) {
+      console.warn("Failed to switch account from tray popover", err);
+      setSwitchNotice(
+        err instanceof Error ? err.message : t("errorDialog.switchTitle"),
+      );
+    } finally {
+      switchingRef.current = false;
+      setSwitchingAccountId(null);
+    }
+  };
+
+  const handleLaunchDesktop = async (account: AccountRecord) => {
+    if (
+      !inTauri ||
+      !canLaunchDesktop ||
+      launchingRef.current ||
+      !api.supportsDesktopLaunch(account.provider)
+    ) {
+      return;
+    }
+    launchingRef.current = true;
+    setLaunchingProvider(account.provider);
+    setSwitchNotice(null);
+    try {
+      const status = await api.openDesktopClient(account.provider);
+      const providerName = t(`tab_${account.provider}`);
+      setSwitchNotice(
+        t(
+          status === "focused"
+            ? "desktopClient.focused"
+            : "desktopClient.launched",
+          { provider: providerName },
+        ),
+      );
+    } catch (err) {
+      console.warn("Failed to launch desktop client from tray popover", err);
+      setSwitchNotice(
+        err instanceof Error ? err.message : t("desktopClient.failedTitle"),
+      );
+    } finally {
+      launchingRef.current = false;
+      setLaunchingProvider(null);
+    }
+  };
+
   return (
     <div
       ref={rootRef}
       className="tray-popover-window"
+      style={{ width: windowWidth }}
       onMouseEnter={() => {
         if (inTauri) void api.trayPopoverPointerEnter();
       }}
@@ -155,7 +262,13 @@ export function TrayPopoverApp() {
         now={now}
         isDev={isDev}
         refreshing={refreshing}
+        canSwitchDesktop={canSwitchDesktop}
+        canLaunchDesktop={canLaunchDesktop}
+        switchingAccountId={switchingAccountId}
+        launchingProvider={launchingProvider}
         onRefresh={() => void handleRefresh()}
+        onSwitchDesktop={(account) => void handleSwitchDesktop(account)}
+        onLaunchDesktop={(account) => void handleLaunchDesktop(account)}
         onOpenSettings={() => {
           if (inTauri) void api.trayOpenMainWindow("tray");
         }}
@@ -166,6 +279,11 @@ export function TrayPopoverApp() {
           if (inTauri) void api.trayQuitApp();
         }}
       />
+      {switchNotice && (
+        <div className="tray-popover-notice" role="status">
+          {switchNotice}
+        </div>
+      )}
     </div>
   );
 }

@@ -10,14 +10,18 @@ html.tray-popover-root #root {
 }
 
 .tray-popover-window {
-  width: 268px;
+  position: relative;
+  width: 280px;
+  max-width: 720px;
+  max-height: 640px;
   padding: 8px;
   background: transparent;
+  box-sizing: border-box;
 }
 
 .tray-popover-shell {
   width: 100%;
-  max-width: 252px;
+  max-height: 624px;
   background: rgba(16, 20, 28, 0.96);
   color: var(--text-primary);
   border: 1px solid #2b3444;
@@ -28,6 +32,7 @@ html.tray-popover-root #root {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  min-height: 0;
 }
 
 .tray-popover-shell.is-preview {
@@ -106,14 +111,23 @@ html.tray-popover-root #root {
 }
 
 .tray-popover-list {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
+  display: grid;
+  grid-template-columns: repeat(var(--tray-cols, 1), minmax(0, 1fr));
+  align-items: stretch;
+  align-content: start;
+  gap: 8px;
   padding: 9px 10px;
-  max-height: 360px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: #2e3746 transparent;
+}
+
+.tray-popover-list.is-measuring .tray-popover-account {
+  min-height: 0 !important;
+  height: auto !important;
 }
 
 .tray-popover-account {
@@ -125,6 +139,10 @@ html.tray-popover-root #root {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+  min-height: var(--equal-tray-card-height, auto);
+  height: 100%;
+  box-sizing: border-box;
 }
 
 .tray-popover-account.is-current {
@@ -186,7 +204,9 @@ html.tray-popover-root #root {
 .tray-popover-quotas {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   gap: 5px;
+  min-height: 0;
 }
 
 .tray-popover-quota-item {
@@ -272,15 +292,75 @@ html.tray-popover-root #root {
 }
 
 .tray-popover-status {
+  flex: 1 1 auto;
   font-size: 11px;
   color: var(--amber);
 }
 
+.tray-popover-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  flex-shrink: 0;
+}
+
+.tray-popover-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-height: 26px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease,
+    border-color 0.14s ease;
+
+  &:hover:not(:disabled) {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.09);
+    border-color: #3a4558;
+  }
+
+  &:disabled {
+    cursor: wait;
+    opacity: 0.7;
+  }
+}
+
 .tray-popover-empty {
+  grid-column: 1 / -1;
   padding: 18px 10px;
   text-align: center;
   font-size: 11.5px;
   color: var(--text-muted);
+}
+
+.tray-popover-notice {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 54px;
+  z-index: 2;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #3a4558;
+  background: rgba(18, 24, 34, 0.96);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  line-height: 1.35;
+  text-align: center;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
 }
 
 .tray-popover-footer {

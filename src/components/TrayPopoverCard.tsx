@@ -1,6 +1,9 @@
-import type { CSSProperties } from "react";
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import {
+  ArrowLeftRight,
   LayoutDashboard,
+  Loader2,
+  Play,
   Power,
   RefreshCw,
   SlidersHorizontal,
@@ -10,12 +13,19 @@ import {
   isTrayAccountNameVisible,
   isTrayQuotaVisible,
   isTrayResetTimeVisible,
+  resolveTrayGridColumns,
+  resolveTrayPopoverWidth,
   resolveTrayProgressStyle,
   resolveTrayScope,
   selectTrayAccounts,
   type TrayAppearance,
 } from "../dashboard/trayAppearance";
-import { PROVIDER_THEMES, type AccountRecord } from "../types/account";
+import { supportsDesktopLaunch } from "../services/tauriApi";
+import {
+  PROVIDER_THEMES,
+  type AccountRecord,
+  type ProviderKind,
+} from "../types/account";
 import { ProviderIcon } from "./ProviderIcon";
 import "./trayPopover.scss";
 
@@ -26,10 +36,16 @@ interface Props {
   isDev?: boolean;
   refreshing?: boolean;
   preview?: boolean;
+  canSwitchDesktop?: boolean;
+  canLaunchDesktop?: boolean;
+  switchingAccountId?: string | null;
+  launchingProvider?: ProviderKind | null;
   onRefresh?: () => void;
   onOpenSettings?: () => void;
   onOpenMain?: () => void;
   onQuit?: () => void;
+  onSwitchDesktop?: (account: AccountRecord) => void;
+  onLaunchDesktop?: (account: AccountRecord) => void;
 }
 
 function formatCompactReset(iso: string | undefined, now: number): string {
@@ -47,6 +63,12 @@ function formatCompactReset(iso: string | undefined, now: number): string {
   return `${minutes}m`;
 }
 
+function switchI18nKeyFor(provider: AccountRecord["provider"]): string | null {
+  if (provider === "codex") return "codexSwitch";
+  if (provider === "antigravity") return "antigravitySwitch";
+  return null;
+}
+
 export function TrayPopoverCard({
   accounts,
   appearance,
@@ -54,22 +76,98 @@ export function TrayPopoverCard({
   isDev,
   refreshing,
   preview,
+  canSwitchDesktop,
+  canLaunchDesktop,
+  switchingAccountId,
+  launchingProvider = null,
   onRefresh,
   onOpenSettings,
   onOpenMain,
   onQuit,
+  onSwitchDesktop,
+  onLaunchDesktop,
 }: Props) {
   const { t } = useTranslation();
+  const listRef = useRef<HTMLDivElement>(null);
   const scope = resolveTrayScope(appearance);
   const progressStyle = resolveTrayProgressStyle(appearance);
   const showAccountName = isTrayAccountNameVisible(appearance);
   const showResetTime = isTrayResetTimeVisible(appearance);
   const items = selectTrayAccounts(accounts, appearance);
+  const columns = resolveTrayGridColumns(items.length);
+  const shellWidth = preview
+    ? Math.max(0, resolveTrayPopoverWidth(columns) - 16)
+    : undefined;
+
+  // Same equal-height rule as the main dashboard cards.
+  useLayoutEffect(() => {
+    const grid = listRef.current;
+    if (!grid) return;
+
+    let frame = 0;
+    let lastApplied = "";
+
+    const syncEqualHeight = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const cards = [
+          ...grid.querySelectorAll<HTMLElement>(".tray-popover-account"),
+        ];
+        if (cards.length === 0) {
+          lastApplied = "";
+          grid.style.removeProperty("--equal-tray-card-height");
+          return;
+        }
+
+        grid.classList.add("is-measuring");
+        const tallest = Math.ceil(
+          cards.reduce((max, card) => Math.max(max, card.offsetHeight), 0),
+        );
+        grid.classList.remove("is-measuring");
+
+        const next = tallest > 0 ? `${tallest}px` : "";
+        if (next === lastApplied) return;
+        lastApplied = next;
+        if (next) {
+          grid.style.setProperty("--equal-tray-card-height", next);
+        } else {
+          grid.style.removeProperty("--equal-tray-card-height");
+        }
+      });
+    };
+
+    syncEqualHeight();
+    const resizeObserver = new ResizeObserver(syncEqualHeight);
+    resizeObserver.observe(grid);
+    window.addEventListener("resize", syncEqualHeight);
+    return () => {
+      cancelAnimationFrame(frame);
+      resizeObserver.disconnect();
+      window.removeEventListener("resize", syncEqualHeight);
+      grid.classList.remove("is-measuring");
+      grid.style.removeProperty("--equal-tray-card-height");
+    };
+  }, [
+    items,
+    appearance,
+    now,
+    columns,
+    switchingAccountId,
+    launchingProvider,
+    canLaunchDesktop,
+    canSwitchDesktop,
+  ]);
 
   return (
     <section
       className={`tray-popover-shell${preview ? " is-preview" : ""}`}
       aria-label={t("trayPopover.ariaLabel")}
+      style={
+        {
+          "--tray-cols": columns,
+          ...(shellWidth ? { width: shellWidth } : null),
+        } as CSSProperties
+      }
     >
       <header className="tray-popover-header">
         <div className="tray-popover-title-group">
@@ -106,7 +204,7 @@ export function TrayPopoverCard({
         </div>
       </header>
 
-      <div className="tray-popover-list">
+      <div className="tray-popover-list" ref={listRef}>
         {items.length === 0 ? (
           <div className="tray-popover-empty">
             {t(
@@ -123,6 +221,18 @@ export function TrayPopoverCard({
             );
             const singleReset =
               account.bars.length === 1 ? account.resetTimeIso : undefined;
+            const switchKey = switchI18nKeyFor(account.provider);
+            const showLaunch =
+              Boolean(canLaunchDesktop && onLaunchDesktop) &&
+              !preview &&
+              supportsDesktopLaunch(account.provider);
+            const showSwitch =
+              Boolean(canSwitchDesktop && switchKey && onSwitchDesktop) &&
+              !preview &&
+              !account.isCurrent &&
+              (account.provider === "codex" || !account.authExpired);
+            const switching = switchingAccountId === account.id;
+            const launching = launchingProvider === account.provider;
 
             return (
               <div
@@ -153,7 +263,7 @@ export function TrayPopoverCard({
                       </span>
                     )}
                   </div>
-                  {scope === "all" && account.isCurrent && (
+                  {account.isCurrent && (
                     <span
                       className="tray-popover-active-dot"
                       title={t("inUseBadge")}
@@ -227,6 +337,75 @@ export function TrayPopoverCard({
                         </div>
                       );
                     })}
+                  </div>
+                )}
+
+                {(showLaunch || showSwitch) && (
+                  <div className="tray-popover-account-actions">
+                    {showLaunch && (
+                      <button
+                        type="button"
+                        className="tray-popover-switch-btn"
+                        aria-label={t("desktopClient.launch")}
+                        aria-busy={launching}
+                        title={t(
+                          launching
+                            ? "desktopClient.launching"
+                            : "desktopClient.launchHint",
+                        )}
+                        disabled={Boolean(launchingProvider)}
+                        onClick={() => onLaunchDesktop?.(account)}
+                      >
+                        {launching ? (
+                          <Loader2
+                            size={12}
+                            className="spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Play size={12} aria-hidden="true" />
+                        )}
+                        <span>
+                          {t(
+                            launching
+                              ? "desktopClient.launching"
+                              : "desktopClient.launch",
+                          )}
+                        </span>
+                      </button>
+                    )}
+                    {showSwitch && switchKey && (
+                      <button
+                        type="button"
+                        className="tray-popover-switch-btn"
+                        aria-label={t(`${switchKey}.action`)}
+                        aria-busy={switching}
+                        title={t(
+                          switching
+                            ? `${switchKey}.switching`
+                            : `${switchKey}.hint`,
+                        )}
+                        disabled={Boolean(switchingAccountId)}
+                        onClick={() => onSwitchDesktop?.(account)}
+                      >
+                        {switching ? (
+                          <Loader2
+                            size={12}
+                            className="spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <ArrowLeftRight size={12} aria-hidden="true" />
+                        )}
+                        <span>
+                          {t(
+                            switching
+                              ? `${switchKey}.switching`
+                              : `${switchKey}.action`,
+                          )}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

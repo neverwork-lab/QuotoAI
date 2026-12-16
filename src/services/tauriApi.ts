@@ -68,6 +68,23 @@ export function switchCodexAccount(accountId: string) {
   }>("switch_codex_account", { accountId });
 }
 
+export type DesktopLaunchStatus = "launched" | "focused";
+
+export function openDesktopClient(provider: ProviderKind) {
+  return invoke<DesktopLaunchStatus>("open_desktop_client", { provider });
+}
+
+/** Providers that have a desktop app QuotoAI can launch/focus on Windows. */
+export function supportsDesktopLaunch(provider: ProviderKind): boolean {
+  return (
+    provider === "codex" ||
+    provider === "antigravity" ||
+    provider === "claude" ||
+    provider === "cursor" ||
+    provider === "copilot"
+  );
+}
+
 export async function refreshAllQuotas(): Promise<AccountRecord[]> {
   return invoke<AccountRecord[]>("refresh_all_quotas");
 }

@@ -87,8 +87,12 @@ export function useAccountDashboard() {
   const [switchingAccountId, setSwitchingAccountId] = useState<string | null>(
     null,
   );
+  const [launchingProvider, setLaunchingProvider] =
+    useState<ProviderKind | null>(null);
   const switchingAccount = useRef(false);
+  const launchingClient = useRef(false);
   const canSwitchDesktop = !simulation && /Windows/i.test(navigator.userAgent);
+  const canLaunchDesktop = canSwitchDesktop;
   // Invalidate pending add-account UI responses when the dialog closes.
   const addRequest = useRef(0);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -494,6 +498,35 @@ export function useAccountDashboard() {
     if (switched) void runQuotaRefresh({ silent: true, force: true });
   };
 
+  const handleLaunchDesktop = async (account: AccountRecord) => {
+    if (
+      !canLaunchDesktop ||
+      launchingClient.current ||
+      !api.supportsDesktopLaunch(account.provider)
+    ) {
+      return;
+    }
+    launchingClient.current = true;
+    setLaunchingProvider(account.provider);
+    try {
+      const status = await api.openDesktopClient(account.provider);
+      const providerName = t(`tab_${account.provider}`);
+      showToast(
+        t(
+          status === "focused"
+            ? "desktopClient.focused"
+            : "desktopClient.launched",
+          { provider: providerName },
+        ),
+      );
+    } catch (error) {
+      showError(formatErrorMessage(error), t("desktopClient.failedTitle"));
+    } finally {
+      launchingClient.current = false;
+      setLaunchingProvider(null);
+    }
+  };
+
   const completeSimulatedAuth = (provider: ProviderKind) => {
     const nextIndex = providerCounts[provider] + 1;
     const padded = String(nextIndex).padStart(2, "0");
@@ -619,8 +652,11 @@ export function useAccountDashboard() {
     handleImportLocal,
     handleReauthorize,
     canSwitchDesktop,
+    canLaunchDesktop,
     switchingAccountId,
+    launchingProvider,
     handleSwitchDesktop,
+    handleLaunchDesktop,
     openAntigravitySignInHelp,
     completeSimulatedAuth,
     handleSaveEdit,

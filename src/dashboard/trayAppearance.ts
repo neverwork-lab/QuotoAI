@@ -5,11 +5,16 @@ import {
 } from "../types/account";
 import { isConfigurableQuota, QUOTA_OPTIONS } from "./cardAppearance";
 
-export const TRAY_SCOPES = ["active", "all"] as const;
+export const TRAY_SCOPES = ["all", "active"] as const;
 export type TrayScope = (typeof TRAY_SCOPES)[number];
 
 export const TRAY_PROGRESS_STYLES = ["ring", "bar", "none"] as const;
 export type TrayProgressStyle = (typeof TRAY_PROGRESS_STYLES)[number];
+
+/** Native window clamps; keep in sync with src-tauri/src/tray.rs */
+export const TRAY_POPOVER_MAX_WIDTH = 720;
+export const TRAY_POPOVER_MAX_HEIGHT = 640;
+export const TRAY_POPOVER_MIN_WIDTH = 280;
 
 export interface TrayAppearance {
   scope?: TrayScope;
@@ -23,7 +28,20 @@ export interface TrayAppearance {
 const VALID_PROVIDERS = new Set<string>(PROVIDER_ORDER);
 
 export function resolveTrayScope(appearance: TrayAppearance): TrayScope {
-  return appearance.scope === "all" ? "all" : "active";
+  return appearance.scope === "active" ? "active" : "all";
+}
+
+/** Prefer compact grids: 1 / 2×N / 3×N before scrolling. */
+export function resolveTrayGridColumns(accountCount: number): number {
+  if (accountCount <= 1) return 1;
+  if (accountCount <= 6) return 2;
+  return 3;
+}
+
+export function resolveTrayPopoverWidth(columns: number): number {
+  if (columns <= 1) return TRAY_POPOVER_MIN_WIDTH;
+  if (columns === 2) return 488;
+  return TRAY_POPOVER_MAX_WIDTH;
 }
 
 export function resolveTrayProgressStyle(

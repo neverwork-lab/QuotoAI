@@ -617,6 +617,47 @@ $exe = $env:QUOTO_CODEX_EXE
 $root = $env:QUOTO_CODEX_ROOT
 $clock = [Diagnostics.Stopwatch]::StartNew()
 
+if ($env:QUOTO_CODEX_MODE -eq 'focus') {
+    Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class QuotoFocus {
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  public static void Activate(IntPtr hwnd) {
+    if (IsIconic(hwnd)) { ShowWindow(hwnd, 9); }
+    IntPtr foreground = GetForegroundWindow();
+    uint foregroundPid;
+    uint foregroundTid = GetWindowThreadProcessId(foreground, out foregroundPid);
+    uint currentTid = GetCurrentThreadId();
+    if (foregroundTid != 0 && foregroundTid != currentTid) {
+      AttachThreadInput(currentTid, foregroundTid, true);
+    }
+    SetForegroundWindow(hwnd);
+    if (foregroundTid != 0 && foregroundTid != currentTid) {
+      AttachThreadInput(currentTid, foregroundTid, false);
+    }
+  }
+}
+"@
+    $rows = Get-ProcessSnapshot
+    $state = Get-CodexTargetState $rows $exe $root $PID $defaultDataDir
+    $focused = $false
+    foreach ($proc in $state.DesktopProcs) {
+        $gp = Get-Process -Id ([int]$proc.ProcessId) -ErrorAction SilentlyContinue
+        if ($null -eq $gp -or $gp.MainWindowHandle -eq [IntPtr]::Zero) { continue }
+        [QuotoFocus]::Activate($gp.MainWindowHandle)
+        $focused = $true
+    }
+    if ($focused) { exit 0 }
+    exit 1
+}
+
 if ($env:QUOTO_CODEX_MODE -eq 'ready') {
     $firstSeenAt = $null
     do {
@@ -779,6 +820,33 @@ fn launch(installation: &Installation) -> Result<()> {
     Ok(())
 }
 
+async fn focus_desktop(installation: &Installation) -> Result<()> {
+    process_command(
+        "focus",
+        Some(&installation.exe),
+        Some(&installation.package_root),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Opens Codex Desktop, or focuses its window when already running.
+pub(crate) async fn open_or_focus() -> Result<&'static str> {
+    let installation = discover().await?;
+    if installation.was_running {
+        if focus_desktop(&installation).await.is_ok() {
+            return Ok("focused");
+        }
+        // Tray-only / no HWND: AUMID or exe activation restores without a second app instance.
+        launch(&installation)
+            .map_err(|error| invalid(&format!("Could not focus Codex Desktop: {error}")))?;
+        return Ok("focused");
+    }
+    launch(&installation)
+        .map_err(|error| invalid(&format!("Could not launch Codex Desktop: {error}")))?;
+    Ok("launched")
+}
+
 async fn process_command(
     mode: &str,
     exe: Option<&Path>,
@@ -789,6 +857,7 @@ async fn process_command(
     let timeout_secs = match mode {
         "close" => 30,
         "ready" => 28,
+        "focus" => 8,
         _ => 20,
     };
     let powershell = PathBuf::from(system).join("System32/WindowsPowerShell/v1.0/powershell.exe");
@@ -817,6 +886,7 @@ async fn process_command(
 
     match output.status.code() {
         Some(0) => Ok(output),
+        Some(1) if mode == "focus" => Err(invalid("Codex Desktop window was not found")),
         Some(12) => Err(invalid(
             "Quit other Codex Desktop installations or custom profiles before switching",
         )),

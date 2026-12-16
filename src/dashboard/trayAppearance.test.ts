@@ -6,6 +6,8 @@ import {
   isTrayProviderVisible,
   isTrayQuotaVisible,
   isTrayResetTimeVisible,
+  resolveTrayGridColumns,
+  resolveTrayPopoverWidth,
   resolveTrayProgressStyle,
   resolveTrayScope,
   sanitizeTrayAppearance,
@@ -35,13 +37,26 @@ function makeAccount(
 
 describe("trayAppearance", () => {
   it("provides sensible defaults matching the tray popover design", () => {
-    expect(resolveTrayScope({})).toBe("active");
+    expect(resolveTrayScope({})).toBe("all");
     expect(resolveTrayProgressStyle({})).toBe("ring");
     expect(isTrayAccountNameVisible({})).toBe(true);
     expect(isTrayResetTimeVisible({})).toBe(false);
     expect(isTrayProviderVisible("codex", {})).toBe(true);
     expect(isTrayQuotaVisible("antigravity", "agGemini5h", {})).toBe(true);
     expect(isTrayQuotaVisible("antigravity", "geminiPro", {})).toBe(false);
+  });
+
+  it("picks grid columns that grow before scrolling", () => {
+    expect(resolveTrayGridColumns(0)).toBe(1);
+    expect(resolveTrayGridColumns(1)).toBe(1);
+    expect(resolveTrayGridColumns(2)).toBe(2);
+    expect(resolveTrayGridColumns(4)).toBe(2);
+    expect(resolveTrayGridColumns(6)).toBe(2);
+    expect(resolveTrayGridColumns(7)).toBe(3);
+    expect(resolveTrayGridColumns(9)).toBe(3);
+    expect(resolveTrayPopoverWidth(1)).toBe(280);
+    expect(resolveTrayPopoverWidth(2)).toBe(488);
+    expect(resolveTrayPopoverWidth(3)).toBe(720);
   });
 
   it("sanitizes persisted payloads and strips invalid values", () => {
@@ -79,21 +94,22 @@ describe("trayAppearance", () => {
 
     expect(selectTrayAccounts(accounts, {}).map((a) => a.id)).toEqual([
       "codex-main",
+      "codex-backup",
       "ag-1",
       "claude-1",
     ]);
 
     expect(
       selectTrayAccounts(accounts, {
-        scope: "all",
+        scope: "active",
         hiddenProviders: ["claude"],
       }).map((a) => a.id),
-    ).toEqual(["codex-main", "codex-backup", "ag-1"]);
+    ).toEqual(["codex-main", "ag-1"]);
   });
 
   it("compares normalized appearance equality accurately", () => {
     expect(
-      isTrayAppearanceEqual({}, { scope: "active", progressStyle: "ring" }),
+      isTrayAppearanceEqual({}, { scope: "all", progressStyle: "ring" }),
     ).toBe(true);
     expect(
       isTrayAppearanceEqual(

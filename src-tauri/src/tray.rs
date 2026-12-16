@@ -24,12 +24,12 @@ use crate::error::Result;
 
 pub const TRAY_POPOVER_LABEL: &str = "tray-popover";
 
-const DEFAULT_POPOVER_WIDTH: f64 = 268.0;
+const DEFAULT_POPOVER_WIDTH: f64 = 280.0;
 const DEFAULT_POPOVER_HEIGHT: f64 = 240.0;
-const MIN_POPOVER_WIDTH: f64 = 240.0;
-const MAX_POPOVER_WIDTH: f64 = 420.0;
+const MIN_POPOVER_WIDTH: f64 = 260.0;
+const MAX_POPOVER_WIDTH: f64 = 720.0;
 const MIN_POPOVER_HEIGHT: f64 = 120.0;
-const MAX_POPOVER_HEIGHT: f64 = 540.0;
+const MAX_POPOVER_HEIGHT: f64 = 640.0;
 const HOVER_HIDE_DELAY_MS: u64 = 280;
 const BLUR_GRACE_MS: u64 = 250;
 /// Maximum tooltip length accepted by Windows `NOTIFYICONDATAW.szTip` (128 minus NUL).

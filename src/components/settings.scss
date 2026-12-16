@@ -466,6 +466,9 @@
 .tray-settings-preview-stage {
   display: flex;
   justify-content: center;
+  align-items: flex-start;
+  overflow: auto;
+  max-height: min(70vh, 640px);
   padding: 18px 14px;
   border-radius: 12px;
   border: 1px dashed var(--border-subtle);
@@ -474,6 +477,11 @@
     rgba(56, 189, 248, 0.06),
     rgba(0, 0, 0, 0.22)
   );
+
+  .tray-popover-window,
+  .tray-popover-shell {
+    max-height: none;
+  }
 }
 
 @media (min-width: 960px) {

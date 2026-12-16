@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Loader2,
   Pencil,
+  Play,
   Trash2,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -14,7 +15,8 @@ import {
   PROVIDER_THEMES,
   PROVIDER_USAGE_DASHBOARD_URLS,
 } from "../types/account";
-import type { AccountRecord } from "../types/account";
+import type { AccountRecord, ProviderKind } from "../types/account";
+import { supportsDesktopLaunch } from "../services/tauriApi";
 import {
   maskAccountLabel,
   resolveAccountPrefix,
@@ -85,7 +87,9 @@ interface Props {
   onDelete?: (account: AccountRecord) => void;
   onReauthorize?: (account: AccountRecord) => void;
   onSwitchDesktop?: (account: AccountRecord) => void;
+  onLaunchDesktop?: (account: AccountRecord) => void;
   switchingAccountId?: string | null;
+  launchingProvider?: ProviderKind | null;
 }
 
 async function openUsageDashboard(url: string) {
@@ -127,12 +131,18 @@ export function AccountCard({
   onDelete,
   onReauthorize,
   onSwitchDesktop,
+  onLaunchDesktop,
   switchingAccountId,
+  launchingProvider = null,
 }: Props) {
   const { t } = useTranslation();
   const [confirmUsage, setConfirmUsage] = useState(false);
   const theme = PROVIDER_THEMES[acc.provider];
   const usageUrl = PROVIDER_USAGE_DASHBOARD_URLS[acc.provider];
+  const showLaunch =
+    Boolean(onLaunchDesktop) &&
+    supportsDesktopLaunch(acc.provider) &&
+    !appearance.actions?.includes("launch");
   const showOpen =
     Boolean(usageUrl) &&
     !acc.authExpired &&
@@ -159,9 +169,11 @@ export function AccountCard({
     !acc.isCurrent &&
     (acc.provider === "codex" || !acc.authExpired);
   const switching = switchingAccountId === acc.id;
+  const launching = launchingProvider === acc.provider;
   const singleWindowReset =
     acc.bars.length === 1 ? acc.resetTimeIso : undefined;
-  const hasFooterActions = showSwitch || showOpen || showEdit || showDelete;
+  const hasFooterActions =
+    showLaunch || showSwitch || showOpen || showEdit || showDelete;
   const priceLabel = showPrice ? formatPrice(acc, t) : null;
   const { label: accountPrefix, brand: mailboxBrand } = resolveAccountPrefix(
     acc.name,
@@ -283,6 +295,30 @@ export function AccountCard({
           )}
           {hasFooterActions && (
             <div className="card-footer-actions">
+              {showLaunch && (
+                <Tooltip
+                  content={t(
+                    launching
+                      ? "desktopClient.launching"
+                      : "desktopClient.launchHint",
+                  )}
+                >
+                  <button
+                    type="button"
+                    className="card-footer-btn account-launch-button"
+                    aria-label={t("desktopClient.launch")}
+                    aria-busy={launching}
+                    disabled={Boolean(launchingProvider)}
+                    onClick={() => onLaunchDesktop?.(acc)}
+                  >
+                    {launching ? (
+                      <Loader2 size={13} className="spin" aria-hidden="true" />
+                    ) : (
+                      <Play size={13} aria-hidden="true" />
+                    )}
+                  </button>
+                </Tooltip>
+              )}
               {showSwitch && switchI18nKey && (
                 <Tooltip
                   content={t(

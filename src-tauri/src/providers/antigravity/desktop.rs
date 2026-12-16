@@ -217,6 +217,44 @@ if ($env:QUOTO_AG_MODE -eq 'find') {
     $paths | ForEach-Object { [Console]::WriteLine($_) }
     exit 0
 }
+if ($env:QUOTO_AG_MODE -eq 'focus') {
+    Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class QuotoFocus {
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  public static void Activate(IntPtr hwnd) {
+    if (IsIconic(hwnd)) { ShowWindow(hwnd, 9); }
+    IntPtr foreground = GetForegroundWindow();
+    uint foregroundPid;
+    uint foregroundTid = GetWindowThreadProcessId(foreground, out foregroundPid);
+    uint currentTid = GetCurrentThreadId();
+    if (foregroundTid != 0 && foregroundTid != currentTid) {
+      AttachThreadInput(currentTid, foregroundTid, true);
+    }
+    SetForegroundWindow(hwnd);
+    if (foregroundTid != 0 && foregroundTid != currentTid) {
+      AttachThreadInput(currentTid, foregroundTid, false);
+    }
+  }
+}
+"@
+    $exe = $env:QUOTO_AG_EXE
+    $focused = $false
+    foreach ($proc in @(Get-Process -Name Antigravity -ErrorAction SilentlyContinue)) {
+        if ($proc.Path -ne $exe -or $proc.MainWindowHandle -eq [IntPtr]::Zero) { continue }
+        [QuotoFocus]::Activate($proc.MainWindowHandle)
+        $focused = $true
+    }
+    if ($focused) { exit 0 }
+    exit 1
+}
 $exe = $env:QUOTO_AG_EXE
 $initial = @{}
 if ($env:QUOTO_AG_MODE -eq 'close') {
@@ -270,8 +308,9 @@ exit 13
 async fn process_command(mode: &str, exe: Option<&Path>) -> Result<std::process::Output> {
     let system = std::env::var_os("SystemRoot")
         .ok_or_else(|| invalid("Windows system directory is unavailable"))?;
+    let timeout_secs = if mode == "focus" { 8 } else { 23 };
     let output = tokio::time::timeout(
-        std::time::Duration::from_secs(23),
+        std::time::Duration::from_secs(timeout_secs),
         tokio::process::Command::new(
             PathBuf::from(system).join("System32/WindowsPowerShell/v1.0/powershell.exe"),
         )
@@ -286,6 +325,7 @@ async fn process_command(mode: &str, exe: Option<&Path>) -> Result<std::process:
     .map_err(|_| invalid("Timed out checking Antigravity processes"))??;
     match output.status.code() {
         Some(0) => Ok(output),
+        Some(1) if mode == "focus" => Err(invalid("Antigravity window was not found")),
         Some(11) => Err(invalid(
             "Quit the running Antigravity CLI (agy) and try switching again",
         )),
@@ -337,6 +377,25 @@ fn launch(exe: &Path) -> Result<()> {
         .stderr(std::process::Stdio::null())
         .spawn()?;
     Ok(())
+}
+
+async fn focus(exe: &Path) -> Result<()> {
+    process_command("focus", Some(exe)).await.map(|_| ())
+}
+
+/// Opens Antigravity, or focuses its window when already running.
+pub(crate) async fn open_or_focus() -> Result<&'static str> {
+    let (exe, was_running) = installation().await?;
+    if was_running {
+        if focus(&exe).await.is_ok() {
+            return Ok("focused");
+        }
+        // No visible window yet: relaunching typically activates the existing instance.
+        launch(&exe).map_err(|error| invalid(&format!("Could not focus Antigravity: {error}")))?;
+        return Ok("focused");
+    }
+    launch(&exe).map_err(|error| invalid(&format!("Could not launch Antigravity: {error}")))?;
+    Ok("launched")
 }
 
 pub(crate) async fn prepare_grant(
