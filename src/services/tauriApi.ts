@@ -1,5 +1,6 @@
 // Keep Rust command names and IPC argument shapes in one place.
 import { invoke } from "@tauri-apps/api/core";
+import type { CardAppearance } from "../dashboard/cardAppearance";
 import {
   AccountMetaPatch,
   AccountRecord,
@@ -7,8 +8,23 @@ import {
   ProviderKind,
 } from "../types/account";
 
+export interface AppPreferences {
+  cardAppearance?: CardAppearance;
+  dismissedUpdateVersion?: string | null;
+}
+
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export async function loadPreferences(): Promise<AppPreferences | null> {
+  return invoke<AppPreferences | null>("load_preferences");
+}
+
+export async function savePreferences(
+  preferences: AppPreferences,
+): Promise<void> {
+  return invoke<void>("save_preferences", { preferences });
 }
 
 export async function loadAccounts(): Promise<AccountRecord[]> {

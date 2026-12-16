@@ -39,46 +39,55 @@ export type CardAppearance = Partial<Record<CardSection, string[]>> & {
   quotaStyle?: Partial<Record<ProviderKind, QuotaAppearance>>;
 };
 
-const storageKey = "quotoai.cardAppearance.v1";
+const LEGACY_STORAGE_KEY = "quotoai.cardAppearance.v1";
 
-export function loadCardAppearance(): CardAppearance {
+export function sanitizeCardAppearance(saved: unknown): CardAppearance {
+  if (!saved || typeof saved !== "object") return {};
+  const appearance: CardAppearance = {};
+  for (const section of [
+    "actions",
+    "membership",
+    ...Object.keys(QUOTA_OPTIONS),
+  ] as CardSection[]) {
+    const hidden: unknown = (saved as Record<string, unknown>)[section];
+    if (Array.isArray(hidden)) {
+      appearance[section] = hidden.filter(
+        (item): item is string =>
+          typeof item === "string" &&
+          (section !== "antigravity" || isConfigurableQuota(section, item)),
+      );
+    }
+  }
+  const styles: unknown = (saved as Record<string, unknown>).quotaStyle;
+  if (styles && typeof styles === "object") {
+    appearance.quotaStyle = {};
+    for (const provider of Object.keys(QUOTA_OPTIONS) as ProviderKind[]) {
+      const style: unknown = (styles as Record<string, unknown>)[provider];
+      if (!style || typeof style !== "object") continue;
+      const { reset, progress } = style as Record<string, unknown>;
+      appearance.quotaStyle[provider] = {
+        reset: RESET_FORMATS.find((value) => value === reset),
+        progress: PROGRESS_STYLES.find((value) => value === progress),
+      };
+    }
+  }
+  return appearance;
+}
+
+export function readLegacyCardAppearance(): CardAppearance | null {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
-    if (!saved || typeof saved !== "object") return {};
-    const appearance: CardAppearance = {};
-    for (const section of [
-      "actions",
-      "membership",
-      ...Object.keys(QUOTA_OPTIONS),
-    ] as CardSection[]) {
-      const hidden: unknown = (saved as Record<string, unknown>)[section];
-      if (Array.isArray(hidden)) {
-        appearance[section] = hidden.filter(
-          (item): item is string =>
-            typeof item === "string" &&
-            (section !== "antigravity" || isConfigurableQuota(section, item)),
-        );
-      }
-    }
-    const styles: unknown = (saved as Record<string, unknown>).quotaStyle;
-    if (styles && typeof styles === "object") {
-      appearance.quotaStyle = {};
-      for (const provider of Object.keys(QUOTA_OPTIONS) as ProviderKind[]) {
-        const style: unknown = (styles as Record<string, unknown>)[provider];
-        if (!style || typeof style !== "object") continue;
-        const { reset, progress } = style as Record<string, unknown>;
-        appearance.quotaStyle[provider] = {
-          reset: RESET_FORMATS.find((value) => value === reset),
-          progress: PROGRESS_STYLES.find((value) => value === progress),
-        };
-      }
-    }
-    return appearance;
+    const raw = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (!raw) return null;
+    return sanitizeCardAppearance(JSON.parse(raw));
   } catch {
-    return {};
+    return null;
   }
 }
 
-export function saveCardAppearance(appearance: CardAppearance) {
-  localStorage.setItem(storageKey, JSON.stringify(appearance));
+export function clearLegacyCardAppearance() {
+  try {
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {
+    // Ignore storage cleanup errors in restricted webviews.
+  }
 }

@@ -5,15 +5,23 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 const STARTUP_DELAY_MS = 1000;
 const CHECK_TIMEOUT_MS = 15_000;
-const DISMISSED_VERSION_KEY = "quotoai:update:dismissedVersion";
+const LEGACY_DISMISSED_VERSION_KEY = "quotoai:update:dismissedVersion";
 
 type CheckStatus = "idle" | "checking" | "current" | "checkFailed";
 
-function dismissedVersion() {
+export function readLegacyDismissedUpdateVersion(): string | null {
   try {
-    return localStorage.getItem(DISMISSED_VERSION_KEY);
+    return window.localStorage.getItem(LEGACY_DISMISSED_VERSION_KEY);
   } catch {
     return null;
+  }
+}
+
+export function clearLegacyDismissedUpdateVersion() {
+  try {
+    window.localStorage.removeItem(LEGACY_DISMISSED_VERSION_KEY);
+  } catch {
+    // Ignore storage cleanup errors in restricted webviews.
   }
 }
 
@@ -26,7 +34,15 @@ type UpdatePhase =
   | "installFailed"
   | "restartFailed";
 
-export function useAppUpdate(enabled: boolean) {
+interface UseAppUpdateOptions {
+  dismissedVersion?: string | null;
+  onDismissVersion?: (version: string) => void;
+}
+
+export function useAppUpdate(
+  enabled: boolean,
+  options: UseAppUpdateOptions = {},
+) {
   const [update, setUpdate] = useState<Update | null>(null);
   const [manualInstall, setManualInstall] = useState(false);
   const [phase, setPhase] = useState<UpdatePhase>("available");
@@ -37,6 +53,8 @@ export function useAppUpdate(enabled: boolean) {
   const requested = useRef(false);
   const activeCheck = useRef<AbortController | null>(null);
   const resource = useRef<Update | null>(null);
+  const dismissedRef = useRef(options.dismissedVersion ?? null);
+  dismissedRef.current = options.dismissedVersion ?? null;
 
   const checkForUpdate = useCallback(async (manual: boolean) => {
     requested.current = true;
@@ -63,7 +81,7 @@ export function useAppUpdate(enabled: boolean) {
       resource.current = candidate;
       setUpdate(candidate);
       setCheckStatus(candidate ? "idle" : "current");
-      if (candidate && dismissedVersion() !== candidate.version) {
+      if (candidate && dismissedRef.current !== candidate.version) {
         setNoticeOpen(true);
       }
     } catch (error) {
@@ -141,11 +159,7 @@ export function useAppUpdate(enabled: boolean) {
     if (busy.current) return;
     setNoticeOpen(false);
     if (update && (phase === "available" || phase === "installFailed")) {
-      try {
-        localStorage.setItem(DISMISSED_VERSION_KEY, update.version);
-      } catch {
-        // Dismissing still works for this session.
-      }
+      options.onDismissVersion?.(update.version);
     }
   }
 

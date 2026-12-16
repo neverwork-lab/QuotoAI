@@ -119,6 +119,25 @@ impl Vault {
         self.dir.join("vault.enc")
     }
 
+    fn preferences_path(&self) -> PathBuf {
+        self.dir.join("preferences.json")
+    }
+
+    pub fn load_preferences(&self) -> Result<Option<Value>> {
+        let path = self.preferences_path();
+        if !path.exists() {
+            return Ok(None);
+        }
+        let raw = fs::read_to_string(path)?;
+        let value: Value = serde_json::from_str(&raw)?;
+        Ok(Some(value))
+    }
+
+    pub fn save_preferences(&self, preferences: &Value) -> Result<()> {
+        let raw = serde_json::to_string_pretty(preferences)?;
+        atomic_write(&self.preferences_path(), raw.as_bytes())
+    }
+
     /// Distinguishes a new installation from an existing empty registry.
     pub fn has_registry(&self) -> bool {
         self.registry_path().exists()
@@ -398,5 +417,21 @@ mod tests {
         if let Ok(entry) = keyring::Entry::new(service, &test_user) {
             let _ = entry.delete_credential();
         }
+    }
+
+    #[test]
+    fn preferences_round_trip_on_disk() {
+        let dir = tempdir().unwrap();
+        let vault = Vault {
+            dir: dir.path().to_path_buf(),
+            master_key: [7u8; 32],
+        };
+        assert_eq!(vault.load_preferences().unwrap(), None);
+        let prefs = serde_json::json!({
+            "cardAppearance": { "quotaStyle": { "codex": { "progress": "ring" } } },
+            "dismissedUpdateVersion": "1.0.1"
+        });
+        vault.save_preferences(&prefs).unwrap();
+        assert_eq!(vault.load_preferences().unwrap(), Some(prefs));
     }
 }

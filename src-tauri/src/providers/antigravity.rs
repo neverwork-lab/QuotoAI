@@ -25,6 +25,10 @@ const CLOUDCODE_QUOTA_URL: &str =
     "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary";
 const CLOUDCODE_PLAN_URL: &str =
     "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist";
+const CLOUDCODE_MODELS_URLS: [&str; 2] = [
+    "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
+    "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
+];
 /// Fallback when the installed Antigravity version cannot be read.
 /// The Cloud Code backend silently drops the Gemini quota group for stale client versions,
 /// so the User-Agent must carry the real installed version (same approach as OrbitSwitch, MIT).
@@ -48,6 +52,13 @@ fn installed_version() -> Option<String> {
                 .join("app.asar"),
         );
         candidates.push(local.join("Programs").join("antigravity").join("version"));
+    }
+    for env_var in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(root) = std::env::var_os(env_var).map(PathBuf::from) {
+            candidates.push(root.join("Antigravity").join("resources").join("app.asar"));
+            candidates.push(root.join("antigravity").join("resources").join("app.asar"));
+            candidates.push(root.join("Antigravity").join("version"));
+        }
     }
     candidates.push(PathBuf::from(
         "/Applications/Antigravity.app/Contents/Resources/app.asar",
@@ -311,25 +322,52 @@ pub async fn fetch_quota(http: &reqwest::Client, secret: &mut Value) -> Result<Q
     if let Some(updated) = browser::refresh_if_needed(http, secret).await? {
         *secret = updated;
     }
-    let result = fetch_session_quota(http, secret).await;
-    if secret["unified"].as_bool() != Some(true)
-        || !matches!(&result, Ok(quota) if quota.bars.is_empty())
-    {
-        return result;
+    let mut probe = fetch_session_quota_probe(http, secret).await?;
+    if !probe.quota.bars.is_empty() {
+        return Ok(probe.quota);
     }
 
     // A unified grant can return per-model data only. Reuse the old quota
     // grant if it belongs to this account, without replacing the switch grant.
-    if let Some(legacy) = read_legacy_raw()
-        .ok()
-        .and_then(|raw| decode_keyring_value(&raw).ok())
-        .filter(|legacy| can_use_legacy_quota(secret, legacy))
-        && let Ok(quota) = fetch_session_quota(http, &legacy).await
-        && !quota.bars.is_empty()
+    if secret["unified"].as_bool() == Some(true)
+        && let Some(legacy) = read_legacy_raw()
+            .ok()
+            .and_then(|raw| decode_keyring_value(&raw).ok())
+            .filter(|legacy| can_use_legacy_quota(secret, legacy))
+        && let Ok(legacy_probe) = fetch_session_quota_probe(http, &legacy).await
+        && !legacy_probe.quota.bars.is_empty()
     {
-        return Ok(quota);
+        return Ok(legacy_probe.quota);
     }
-    result
+
+    let mut fallback = probe
+        .summary_body
+        .as_ref()
+        .map(parse_unified_model_buckets)
+        .unwrap_or_else(|| (Vec::new(), None, String::new()));
+    if fallback.0.is_empty()
+        && let Some(access_token) = secret["token"]["access_token"].as_str()
+    {
+        fallback = fetch_available_models_quota(
+            http,
+            access_token,
+            probe.project.as_deref(),
+            &cloudcode_ua(),
+        )
+        .await;
+    }
+    if !fallback.0.is_empty() {
+        probe.quota.bars = fallback.0;
+        probe.quota.reset_time_iso = fallback.1;
+        probe.quota.reset_time_label = fallback.2;
+    }
+    Ok(probe.quota)
+}
+
+struct SessionQuotaProbe {
+    quota: QuotaRefresh,
+    summary_body: Option<Value>,
+    project: Option<String>,
 }
 
 fn can_use_legacy_quota(current: &Value, legacy: &Value) -> bool {
@@ -345,7 +383,10 @@ fn can_use_legacy_quota(current: &Value, legacy: &Value) -> bool {
         && current.email.eq_ignore_ascii_case(&legacy_account.email)
 }
 
-async fn fetch_session_quota(http: &reqwest::Client, secret: &Value) -> Result<QuotaRefresh> {
+async fn fetch_session_quota_probe(
+    http: &reqwest::Client,
+    secret: &Value,
+) -> Result<SessionQuotaProbe> {
     let user_agent = cloudcode_ua();
     let access_token = secret["token"]["access_token"]
         .as_str()
@@ -376,11 +417,12 @@ async fn fetch_session_quota(http: &reqwest::Client, secret: &Value) -> Result<Q
         ));
     }
     let mut summary = parse_cloudcode_quota(&body);
+    let mut summary_body = Some(body);
     let metadata = fetch_metadata(http, access_token, &user_agent).await;
     let updated_plan = metadata.as_ref().and_then(parse_plan);
+    let project = metadata.as_ref().and_then(project_id).map(str::to_owned);
     if summary.0.is_empty() {
-        let project = metadata.as_ref().and_then(project_id);
-        let payload = project.map_or_else(
+        let payload = project.as_deref().map_or_else(
             || serde_json::json!({}),
             |id| serde_json::json!({"project": id}),
         );
@@ -404,6 +446,7 @@ async fn fetch_session_quota(http: &reqwest::Client, secret: &Value) -> Result<Q
             };
             if let Ok(data) = response.json::<Value>().await {
                 summary = parse_cloudcode_quota(&data);
+                summary_body = Some(data);
                 if !summary.0.is_empty() {
                     break;
                 }
@@ -412,15 +455,51 @@ async fn fetch_session_quota(http: &reqwest::Client, secret: &Value) -> Result<Q
     }
     let (bars, reset_time_iso, reset_time_label) = summary;
 
-    Ok(QuotaRefresh {
-        bars,
-        reset_time_iso,
-        reset_time_label,
-        updated_secret: None,
-        updated_plan,
-        // Google One / Antigravity plan APIs do not expose a stable renewal date.
-        updated_renewal_date: None,
+    Ok(SessionQuotaProbe {
+        quota: QuotaRefresh {
+            bars,
+            reset_time_iso,
+            reset_time_label,
+            updated_secret: None,
+            updated_plan,
+            // Google One / Antigravity plan APIs do not expose a stable renewal date.
+            updated_renewal_date: None,
+        },
+        summary_body,
+        project,
     })
+}
+
+async fn fetch_available_models_quota(
+    http: &reqwest::Client,
+    access_token: &str,
+    project: Option<&str>,
+    user_agent: &str,
+) -> (Vec<QuotaBar>, Option<String>, String) {
+    let payload = project.map_or_else(
+        || serde_json::json!({}),
+        |id| serde_json::json!({ "project": id }),
+    );
+    for url in CLOUDCODE_MODELS_URLS {
+        let Ok(response) = http
+            .post(url)
+            .header("User-Agent", user_agent)
+            .bearer_auth(access_token)
+            .json(&payload)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+        else {
+            continue;
+        };
+        if let Ok(body) = response.json::<Value>().await {
+            let parsed = parse_available_models_quota(&body);
+            if !parsed.0.is_empty() {
+                return parsed;
+            }
+        }
+    }
+    (Vec::new(), None, String::new())
 }
 
 pub async fn fetch_membership(http: &reqwest::Client, secret: &Value) -> Option<String> {
@@ -556,6 +635,161 @@ pub(crate) fn normalize_cached_quota(bars: &mut Vec<QuotaBar>) {
         GEMINI_QUOTA.contains(&bar.label_key.as_str())
             || CLAUDE_GPT_QUOTA.contains(&bar.label_key.as_str())
     });
+}
+
+#[derive(Default)]
+struct FamilyQuotaAggregate {
+    min_pct: Option<u8>,
+    earliest_reset: Option<(String, chrono::DateTime<chrono::FixedOffset>)>,
+}
+
+impl FamilyQuotaAggregate {
+    fn observe(&mut self, pct: u8, reset_iso: Option<&str>) {
+        self.min_pct = Some(self.min_pct.map_or(pct, |prev| prev.min(pct)));
+        if let Some(iso) = reset_iso
+            && let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(iso)
+        {
+            let replace = self
+                .earliest_reset
+                .as_ref()
+                .is_none_or(|(_, existing)| parsed < *existing);
+            if replace {
+                self.earliest_reset = Some((iso.to_owned(), parsed));
+            }
+        }
+    }
+
+    fn into_bar(self, label_key: &str) -> Option<QuotaBar> {
+        let remaining_pct = self.min_pct?;
+        Some(QuotaBar {
+            label_key: label_key.to_owned(),
+            remaining_pct,
+            reset_time_iso: self.earliest_reset.map(|(iso, _)| iso),
+        })
+    }
+}
+
+fn family_from_model_name(name: &str) -> Option<&'static str> {
+    let lower = name.trim().to_ascii_lowercase();
+    if lower.is_empty()
+        || lower.contains("-disabled")
+        || lower.ends_with("_disabled")
+        || lower == "gemini-flash-worker-agy"
+        || lower.starts_with("chat_")
+    {
+        return None;
+    }
+    if lower.contains("gemini") {
+        Some("agGemini5h")
+    } else if lower.contains("claude") || lower.contains("gpt") {
+        Some("agClaude5h")
+    } else {
+        None
+    }
+}
+
+fn finish_family_aggregate(
+    gemini: FamilyQuotaAggregate,
+    claude: FamilyQuotaAggregate,
+) -> (Vec<QuotaBar>, Option<String>, String) {
+    let mut earliest = gemini.earliest_reset.clone();
+    if let Some((iso, dt)) = &claude.earliest_reset
+        && earliest
+            .as_ref()
+            .is_none_or(|(_, existing)| *dt < *existing)
+    {
+        earliest = Some((iso.clone(), *dt));
+    }
+    let mut bars = Vec::new();
+    if let Some(bar) = gemini.into_bar("agGemini5h") {
+        bars.push(bar);
+    }
+    if let Some(bar) = claude.into_bar("agClaude5h") {
+        bars.push(bar);
+    }
+    let Some((iso, time)) = earliest else {
+        return (bars, None, String::new());
+    };
+    let label = time
+        .with_timezone(&chrono::Local)
+        .format("%m-%d %H:%M")
+        .to_string();
+    (bars, Some(iso), label)
+}
+
+/// Aggregates per-model buckets returned by unified `retrieveUserQuotaSummary`
+/// responses into the standard Gemini and Claude/GPT quota bars.
+pub fn parse_unified_model_buckets(body: &Value) -> (Vec<QuotaBar>, Option<String>, String) {
+    let mut gemini = FamilyQuotaAggregate::default();
+    let mut claude = FamilyQuotaAggregate::default();
+
+    for group in body["groups"].as_array().into_iter().flatten() {
+        for bucket in group["buckets"].as_array().into_iter().flatten() {
+            let name = bucket["displayName"]
+                .as_str()
+                .or_else(|| bucket["bucketId"].as_str())
+                .unwrap_or("");
+            let Some(key) = family_from_model_name(name) else {
+                continue;
+            };
+            let has_frac = bucket["remainingFraction"].as_f64().is_some();
+            let reset_iso = bucket["resetTime"].as_str();
+            if !has_frac && reset_iso.is_none() {
+                continue;
+            }
+            let frac = bucket["remainingFraction"]
+                .as_f64()
+                .unwrap_or(0.0)
+                .clamp(0.0, 1.0);
+            let pct = (frac * 100.0).round() as u8;
+            if key == "agGemini5h" {
+                gemini.observe(pct, reset_iso);
+            } else {
+                claude.observe(pct, reset_iso);
+            }
+        }
+    }
+
+    finish_family_aggregate(gemini, claude)
+}
+
+/// Aggregates `fetchAvailableModels` `quotaInfo` entries into the standard
+/// Gemini and Claude/GPT quota bars when `retrieveUserQuotaSummary` has no windows.
+pub fn parse_available_models_quota(body: &Value) -> (Vec<QuotaBar>, Option<String>, String) {
+    let mut gemini = FamilyQuotaAggregate::default();
+    let mut claude = FamilyQuotaAggregate::default();
+
+    for (model_id, info) in body["models"].as_object().into_iter().flatten() {
+        if info["disabled"].as_bool() == Some(true) {
+            continue;
+        }
+        let label = info["displayName"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(model_id);
+        let Some(key) = family_from_model_name(label).or_else(|| family_from_model_name(model_id))
+        else {
+            continue;
+        };
+        let quota_info = &info["quotaInfo"];
+        let has_frac = quota_info["remainingFraction"].as_f64().is_some();
+        let reset_iso = quota_info["resetTime"].as_str();
+        if !has_frac && reset_iso.is_none() {
+            continue;
+        }
+        let frac = quota_info["remainingFraction"]
+            .as_f64()
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0);
+        let pct = (frac * 100.0).round() as u8;
+        if key == "agGemini5h" {
+            gemini.observe(pct, reset_iso);
+        } else {
+            claude.observe(pct, reset_iso);
+        }
+    }
+
+    finish_family_aggregate(gemini, claude)
 }
 
 #[cfg(test)]
@@ -695,5 +929,63 @@ mod tests {
         assert!(bars[0].reset_time_iso.is_none());
         assert_eq!(iso.as_deref(), Some(reset));
         assert!(!label.is_empty());
+    }
+
+    #[test]
+    fn unified_model_buckets_fallback_aggregates_by_family_minimum() {
+        let body = serde_json::json!({
+            "groups": [{
+                "displayName": "All Models",
+                "buckets": [
+                    {"bucketId": "neon", "displayName": "Gemini Neon", "remainingFraction": 0.75, "resetTime": "2026-12-16T08:00:00Z"},
+                    {"bucketId": "carbon", "displayName": "Gemini Carbon", "remainingFraction": 0.4, "resetTime": "2026-12-16T06:00:00Z"},
+                    {"bucketId": "opus", "displayName": "Claude Opus", "remainingFraction": 0.6},
+                    {"bucketId": "gpt", "displayName": "GPT", "remainingFraction": 0.25, "resetTime": "2026-12-16T07:00:00Z"},
+                    {"bucketId": "other", "displayName": "Other", "remainingFraction": 0.1}
+                ]
+            }]
+        });
+        let (bars, iso, label) = parse_unified_model_buckets(&body);
+        assert_eq!(bars.len(), 2);
+        assert_eq!(bars[0].label_key, "agGemini5h");
+        assert_eq!(bars[0].remaining_pct, 40);
+        assert_eq!(
+            bars[0].reset_time_iso.as_deref(),
+            Some("2026-12-16T06:00:00Z")
+        );
+        assert_eq!(bars[1].label_key, "agClaude5h");
+        assert_eq!(bars[1].remaining_pct, 25);
+        assert_eq!(iso.as_deref(), Some("2026-12-16T06:00:00Z"));
+        assert!(!label.is_empty());
+    }
+
+    #[test]
+    fn available_models_fallback_aggregates_active_families() {
+        let body = serde_json::json!({
+            "models": {
+                "gemini-3.5-pro": {
+                    "displayName": "Gemini Pro",
+                    "quotaInfo": { "remainingFraction": 0.85, "resetTime": "2026-12-16T09:00:00Z" }
+                },
+                "gemini-disabled": {
+                    "disabled": true,
+                    "quotaInfo": { "remainingFraction": 0.0 }
+                },
+                "claude-sonnet": {
+                    "displayName": "Claude Sonnet",
+                    "quotaInfo": { "resetTime": "2026-12-16T05:00:00Z" }
+                },
+                "model-without-quota": {
+                    "displayName": "Gemini Experimental"
+                }
+            }
+        });
+        let (bars, iso, _) = parse_available_models_quota(&body);
+        assert_eq!(bars.len(), 2);
+        assert_eq!(bars[0].label_key, "agGemini5h");
+        assert_eq!(bars[0].remaining_pct, 85);
+        assert_eq!(bars[1].label_key, "agClaude5h");
+        assert_eq!(bars[1].remaining_pct, 0);
+        assert_eq!(iso.as_deref(), Some("2026-12-16T05:00:00Z"));
     }
 }

@@ -26,6 +26,18 @@ pub struct LocalScanResult {
 }
 
 #[tauri::command]
+pub async fn load_preferences(state: State<'_, AppState>) -> Result<Option<Value>> {
+    let vault = state.vault.lock().await;
+    vault.load_preferences()
+}
+
+#[tauri::command]
+pub async fn save_preferences(preferences: Value, state: State<'_, AppState>) -> Result<()> {
+    let vault = state.vault.lock().await;
+    vault.save_preferences(&preferences)
+}
+
+#[tauri::command]
 pub async fn load_accounts(state: State<'_, AppState>) -> Result<Vec<AccountRecord>> {
     let vault = state.vault.lock().await;
     // An empty registry is valid after the user deletes every account.

@@ -11,7 +11,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { version } from "../package.json";
@@ -25,11 +25,18 @@ import { ErrorDialog } from "./components/ErrorDialog";
 import { ReauthorizeDialog } from "./components/ReauthorizeDialog";
 import { SettingsPage } from "./components/SettingsPage";
 import {
-  loadCardAppearance,
-  saveCardAppearance,
+  clearLegacyCardAppearance,
+  readLegacyCardAppearance,
+  sanitizeCardAppearance,
+  type CardAppearance,
 } from "./dashboard/cardAppearance";
 import { useAccountDashboard } from "./dashboard/useAccountDashboard";
-import { useAppUpdate } from "./services/useAppUpdate";
+import * as api from "./services/tauriApi";
+import {
+  clearLegacyDismissedUpdateVersion,
+  readLegacyDismissedUpdateVersion,
+  useAppUpdate,
+} from "./services/useAppUpdate";
 import "./App.scss";
 
 // The dashboard hook owns state and desktop commands. This component composes the UI.
@@ -37,7 +44,11 @@ export default function App() {
   const { t, i18n } = useTranslation();
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [cardAppearance, setCardAppearance] = useState(loadCardAppearance);
+  const [cardAppearance, setCardAppearance] = useState<CardAppearance>({});
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<
+    string | null
+  >(null);
+  const preferencesRef = useRef<api.AppPreferences>({});
   const overviewId = useId();
   const overviewButton = useRef<HTMLButtonElement>(null);
   const {
@@ -84,7 +95,65 @@ export default function App() {
     deleting,
   } = useAccountDashboard();
   const updatesEnabled = inTauri && !isDev;
-  const appUpdate = useAppUpdate(updatesEnabled);
+
+  useEffect(() => {
+    if (!inTauri) return;
+    let active = true;
+    void (async () => {
+      try {
+        const stored = await api.loadPreferences();
+        if (!active) return;
+        if (stored) {
+          const sanitized: api.AppPreferences = {
+            cardAppearance: sanitizeCardAppearance(stored.cardAppearance),
+            dismissedUpdateVersion: stored.dismissedUpdateVersion ?? null,
+          };
+          preferencesRef.current = sanitized;
+          setCardAppearance(sanitized.cardAppearance ?? {});
+          setDismissedUpdateVersion(sanitized.dismissedUpdateVersion ?? null);
+          return;
+        }
+        const legacyAppearance = readLegacyCardAppearance();
+        const legacyDismissed = readLegacyDismissedUpdateVersion();
+        if (legacyAppearance || legacyDismissed) {
+          const migrated: api.AppPreferences = {
+            ...(legacyAppearance ? { cardAppearance: legacyAppearance } : {}),
+            ...(legacyDismissed
+              ? { dismissedUpdateVersion: legacyDismissed }
+              : {}),
+          };
+          preferencesRef.current = migrated;
+          setCardAppearance(migrated.cardAppearance ?? {});
+          setDismissedUpdateVersion(migrated.dismissedUpdateVersion ?? null);
+          await api.savePreferences(migrated);
+          clearLegacyCardAppearance();
+          clearLegacyDismissedUpdateVersion();
+        }
+      } catch (err) {
+        console.warn("Failed to load preferences from disk", err);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [inTauri]);
+
+  const appUpdate = useAppUpdate(updatesEnabled, {
+    dismissedVersion: dismissedUpdateVersion,
+    onDismissVersion: (nextVersion) => {
+      const next: api.AppPreferences = {
+        ...preferencesRef.current,
+        dismissedUpdateVersion: nextVersion,
+      };
+      preferencesRef.current = next;
+      setDismissedUpdateVersion(nextVersion);
+      if (inTauri) {
+        void api.savePreferences(next).catch((err) => {
+          console.warn("Failed to save dismissed update version", err);
+        });
+      }
+    },
+  });
   const versionLabel = `v${version}`;
   const updateLabel = appUpdate.update ? t("update.label") : t("update.check");
   const overviewProps = { stats, providerCounts, filter };
@@ -104,8 +173,15 @@ export default function App() {
           accounts={accounts}
           appearance={cardAppearance}
           onClose={() => setSettingsOpen(false)}
-          onSave={(appearance) => {
-            saveCardAppearance(appearance);
+          onSave={async (appearance) => {
+            const next: api.AppPreferences = {
+              ...preferencesRef.current,
+              cardAppearance: appearance,
+            };
+            if (inTauri) {
+              await api.savePreferences(next);
+            }
+            preferencesRef.current = next;
             setCardAppearance(appearance);
             setSettingsOpen(false);
           }}

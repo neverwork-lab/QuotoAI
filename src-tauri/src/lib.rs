@@ -57,6 +57,8 @@ pub fn run() {
         })
         .on_window_event(tray::handle_window_event)
         .invoke_handler(tauri::generate_handler![
+            accounts::load_preferences,
+            accounts::save_preferences,
             accounts::load_accounts,
             accounts::scan_local_accounts,
             accounts::switch_antigravity_account,

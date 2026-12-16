@@ -26,7 +26,7 @@ interface Props {
   appearance: CardAppearance;
   accounts: AccountRecord[];
   onClose: () => void;
-  onSave: (appearance: CardAppearance) => void;
+  onSave: (appearance: CardAppearance) => void | Promise<void>;
 }
 
 function exampleAccount(
@@ -366,13 +366,14 @@ export function SettingsPage({ appearance, accounts, onClose, onSave }: Props) {
             <button
               type="button"
               className="primary-cta"
-              onClick={() => {
+              onClick={async () => {
                 if (!dirty) {
                   onClose();
                   return;
                 }
+                setSaveFailed(false);
                 try {
-                  onSave(draft);
+                  await onSave(draft);
                 } catch {
                   setSaveFailed(true);
                 }
