@@ -73,6 +73,12 @@ const SECTIONS = [
         desc: "TS 检查与 Vite 生产构建",
         cmd: `${npmBin()} run build`,
       },
+      {
+        key: "7",
+        label: "Portable Exe",
+        desc: "单文件便携版 .exe（免安装）",
+        cmd: `${npmBin()} run package:portable`,
+      },
     ],
   },
   {
