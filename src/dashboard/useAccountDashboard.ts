@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useTranslation } from "react-i18next";
@@ -8,6 +9,12 @@ import { DEMO_ACCOUNTS } from "../data/demoAccounts";
 import * as api from "../services/tauriApi";
 import { hasOAuth, summarizeAccounts } from "./accountSummary";
 import type { FilterTab } from "./accountSummary";
+import { formatErrorMessage } from "./errorFormatting";
+
+export interface ErrorNotice {
+  title: string;
+  message: string;
+}
 
 export interface PendingUiAuth {
   provider: ProviderKind;
@@ -60,9 +67,8 @@ export function useAccountDashboard() {
   const [filter, setFilter] = useState<FilterTab>("all");
   const [demoRefreshing, setDemoRefreshing] = useState(false);
   const [scanning, setScanning] = useState(false);
-  const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(
-    null,
-  );
+  const [toast, setToast] = useState<{ msg: string } | null>(null);
+  const [errorNotice, setErrorNotice] = useState<ErrorNotice | null>(null);
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [reauthorizingAccount, setReauthorizingAccount] =
@@ -81,9 +87,12 @@ export function useAccountDashboard() {
   const [switchingAccountId, setSwitchingAccountId] = useState<string | null>(
     null,
   );
+  const [launchingProvider, setLaunchingProvider] =
+    useState<ProviderKind | null>(null);
   const switchingAccount = useRef(false);
-  const canSwitchAntigravity =
-    !simulation && /Windows/i.test(navigator.userAgent);
+  const launchingClient = useRef(false);
+  const canSwitchDesktop = !simulation && /Windows/i.test(navigator.userAgent);
+  const canLaunchDesktop = canSwitchDesktop;
   // Invalidate pending add-account UI responses when the dialog closes.
   const addRequest = useRef(0);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -112,13 +121,45 @@ export function useAccountDashboard() {
     [enqueueAccountRequest],
   );
 
-  const showToast = useCallback((msg: string, isError = false) => {
+  const showToast = useCallback((msg: string) => {
     window.clearTimeout(toastTimer.current);
-    setToast({ msg, isError });
+    setToast({ msg });
     toastTimer.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
 
+  const showError = useCallback(
+    (message: string, title?: string) => {
+      setErrorNotice({
+        title: title ?? t("errorDialog.title"),
+        message,
+      });
+    },
+    [t],
+  );
+
+  const dismissError = useCallback(() => setErrorNotice(null), []);
+
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
+  useEffect(() => {
+    if (!inTauri || simulation) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen<AccountRecord[]>("accounts-updated", (event) => {
+      if (!disposed) {
+        setRealAccounts(event.payload);
+      }
+    })
+      .then((cleanup) => {
+        if (disposed) cleanup();
+        else unlisten = cleanup;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [inTauri, simulation]);
 
   const refreshQuotas = useCallback(
     () =>
@@ -135,6 +176,7 @@ export function useAccountDashboard() {
     refreshQuotas,
     reloadAccounts,
     showToast,
+    showError,
   });
 
   // Wait for each request before scheduling the next poll. Cleanup also
@@ -173,12 +215,11 @@ export function useAccountDashboard() {
           setReauthorizingAccount(null);
           reauthorizingRef.current = false;
           if (account.provider === "antigravity" && account.stale) {
-            showToast(
+            showError(
               t("antigravityQuotaNotLoaded", {
                 name: account.name,
                 error: account.lastError,
               }),
-              true,
             );
           } else {
             showToast(
@@ -191,15 +232,14 @@ export function useAccountDashboard() {
           setPendingAuth(null);
           setReauthorizingAccount(null);
           reauthorizingRef.current = false;
-          if (session.error)
-            showToast(t("errorPrefix", { msg: session.error }), true);
+          if (session.error) showError(formatErrorMessage(session.error));
         }
       } catch (err) {
         if (!active) return;
         setPendingAuth(null);
         setReauthorizingAccount(null);
         reauthorizingRef.current = false;
-        showToast(t("errorPrefix", { msg: String(err) }), true);
+        showError(formatErrorMessage(err));
       }
     };
     timer = window.setTimeout(poll, 1500);
@@ -213,6 +253,7 @@ export function useAccountDashboard() {
     enqueueAccountRequest,
     reloadAccounts,
     showToast,
+    showError,
     t,
   ]);
 
@@ -226,7 +267,7 @@ export function useAccountDashboard() {
     setPendingAuth(null);
     if (pendingAuth?.sessionId) {
       void api.cancelOAuthLogin(pendingAuth.sessionId).catch((err) => {
-        showToast(t("errorPrefix", { msg: String(err) }), true);
+        showError(formatErrorMessage(err));
       });
     }
   };
@@ -250,6 +291,7 @@ export function useAccountDashboard() {
     reauthorizingRef.current = false;
     setEditingAccount(null);
     setDeletingAccount(null);
+    setErrorNotice(null);
     setDemoAccounts(demoMode ? [] : DEMO_ACCOUNTS);
     setDemoMode(!demoMode);
   };
@@ -311,7 +353,7 @@ export function useAccountDashboard() {
           setReauthorizingAccount(null);
           reauthorizingRef.current = false;
         }
-        showToast(t("errorPrefix", { msg: String(err) }), true);
+        showError(formatErrorMessage(err));
       }
     } finally {
       setAdding(false);
@@ -333,7 +375,7 @@ export function useAccountDashboard() {
         showToast(t("scanLocalNone"));
       }
     } catch (err) {
-      showToast(t("errorPrefix", { msg: String(err) }), true);
+      showError(formatErrorMessage(err));
     } finally {
       setScanning(false);
     }
@@ -358,8 +400,7 @@ export function useAccountDashboard() {
       setShowAddModal(false);
       showToast(t("addedToast", { name: account.name }));
     } catch (err) {
-      if (request === addRequest.current)
-        showToast(t("errorPrefix", { msg: String(err) }), true);
+      if (request === addRequest.current) showError(formatErrorMessage(err));
     } finally {
       setAdding(false);
     }
@@ -369,7 +410,7 @@ export function useAccountDashboard() {
     try {
       await openUrl("https://antigravity.google/docs/install/");
     } catch (err) {
-      showToast(t("errorPrefix", { msg: String(err) }), true);
+      showError(formatErrorMessage(err));
     }
   };
 
@@ -402,30 +443,88 @@ export function useAccountDashboard() {
     void handleStartOAuth(account.provider, mode, account.id);
   };
 
-  const handleSwitchAntigravity = async (account: AccountRecord) => {
-    if (!canSwitchAntigravity || switchingAccount.current) return;
+  const handleSwitchDesktop = async (account: AccountRecord) => {
+    if (!canSwitchDesktop || switchingAccount.current) return;
+    const switchKey =
+      account.provider === "codex"
+        ? "codexSwitch"
+        : account.provider === "antigravity"
+          ? "antigravitySwitch"
+          : null;
+    if (!switchKey) return;
+    // Revoked credentials cannot be activated; open reauthorization instead.
+    if (account.authExpired) {
+      handleReauthorize(account);
+      return;
+    }
     switchingAccount.current = true;
     setSwitchingAccountId(account.id);
     let switched = false;
+    let reauthorizeTarget: AccountRecord | null = null;
     try {
       await enqueueAccountRequest(async () => {
-        const { accounts, status } = await api.switchAntigravityAccount(
-          account.id,
-        );
+        const { accounts, status } =
+          account.provider === "codex"
+            ? await api.switchCodexAccount(account.id)
+            : await api.switchAntigravityAccount(account.id);
         setRealAccounts(accounts);
         switched = status === "switched";
-        showToast(
-          t(`antigravitySwitch.${status}`, { name: account.name }),
-          status !== "switched",
-        );
+        if (account.provider === "codex" && status === "reauthorize") {
+          reauthorizeTarget =
+            accounts.find((entry) => entry.id === account.id) ?? account;
+          showToast(t(`${switchKey}.${status}`, { name: account.name }));
+        } else if (status === "switched") {
+          showToast(t(`${switchKey}.switched`, { name: account.name }));
+        } else {
+          showError(
+            status === "desktopLoginRequired"
+              ? t("antigravitySwitch.desktopLoginRequired")
+              : t(`${switchKey}.${status}`, { name: account.name }),
+            t("errorDialog.switchTitle"),
+          );
+        }
       });
     } catch (error) {
-      showToast(t("errorPrefix", { msg: String(error) }), true);
+      showError(formatErrorMessage(error), t("errorDialog.switchTitle"));
+      void reloadAccounts().catch(() => {});
     } finally {
       switchingAccount.current = false;
       setSwitchingAccountId(null);
     }
+    if (reauthorizeTarget) {
+      handleReauthorize(reauthorizeTarget);
+      return;
+    }
     if (switched) void runQuotaRefresh({ silent: true, force: true });
+  };
+
+  const handleLaunchDesktop = async (account: AccountRecord) => {
+    if (
+      !canLaunchDesktop ||
+      launchingClient.current ||
+      !api.supportsDesktopLaunch(account.provider)
+    ) {
+      return;
+    }
+    launchingClient.current = true;
+    setLaunchingProvider(account.provider);
+    try {
+      const status = await api.openDesktopClient(account.provider);
+      const providerName = t(`tab_${account.provider}`);
+      showToast(
+        t(
+          status === "focused"
+            ? "desktopClient.focused"
+            : "desktopClient.launched",
+          { provider: providerName },
+        ),
+      );
+    } catch (error) {
+      showError(formatErrorMessage(error), t("desktopClient.failedTitle"));
+    } finally {
+      launchingClient.current = false;
+      setLaunchingProvider(null);
+    }
   };
 
   const completeSimulatedAuth = (provider: ProviderKind) => {
@@ -488,7 +587,7 @@ export function useAccountDashboard() {
       showToast(t("savedToast", { name: saved.name }));
       setEditingAccount(null);
     } catch (err) {
-      showToast(t("errorPrefix", { msg: String(err) }), true);
+      showError(formatErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -514,7 +613,7 @@ export function useAccountDashboard() {
       setDeletingAccount(null);
       showToast(t("deletedToast", { name: removed.name }));
     } catch (err) {
-      showToast(t("errorPrefix", { msg: String(err) }), true);
+      showError(formatErrorMessage(err));
     } finally {
       setDeleting(false);
     }
@@ -530,6 +629,8 @@ export function useAccountDashboard() {
     refreshing: simulation ? demoRefreshing : refreshing,
     scanning,
     toast,
+    errorNotice,
+    dismissError,
     showAddModal,
     reauthorizingAccount,
     closeReauthorization,
@@ -550,9 +651,12 @@ export function useAccountDashboard() {
     handleScanLocal,
     handleImportLocal,
     handleReauthorize,
-    canSwitchAntigravity,
+    canSwitchDesktop,
+    canLaunchDesktop,
     switchingAccountId,
-    handleSwitchAntigravity,
+    launchingProvider,
+    handleSwitchDesktop,
+    handleLaunchDesktop,
     openAntigravitySignInHelp,
     completeSimulatedAuth,
     handleSaveEdit,

@@ -1,5 +1,7 @@
 // Keep Rust command names and IPC argument shapes in one place.
 import { invoke } from "@tauri-apps/api/core";
+import type { CardAppearance } from "../dashboard/cardAppearance";
+import type { TrayAppearance } from "../dashboard/trayAppearance";
 import {
   AccountMetaPatch,
   AccountRecord,
@@ -7,8 +9,33 @@ import {
   ProviderKind,
 } from "../types/account";
 
+export interface AppPreferences {
+  cardAppearance?: CardAppearance;
+  trayAppearance?: TrayAppearance;
+  dismissedUpdateVersion?: string | null;
+  language?: "zh-CN" | "en";
+  /** When true, homepage cards show full account names. */
+  revealAccountNames?: boolean;
+}
+
+export interface TraySnapshot {
+  accounts: AccountRecord[];
+  preferences: AppPreferences | null;
+  isDev: boolean;
+}
+
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export async function loadPreferences(): Promise<AppPreferences | null> {
+  return invoke<AppPreferences | null>("load_preferences");
+}
+
+export async function savePreferences(
+  preferences: AppPreferences,
+): Promise<void> {
+  return invoke<void>("save_preferences", { preferences });
 }
 
 export async function loadAccounts(): Promise<AccountRecord[]> {
@@ -25,11 +52,37 @@ export async function scanLocalAccounts(): Promise<LocalScanResult> {
   return invoke<LocalScanResult>("scan_local_accounts");
 }
 
+export type DesktopSwitchStatus = "switched" | "reauthorize" | "unconfirmed";
+
 export function switchAntigravityAccount(accountId: string) {
   return invoke<{
     accounts: AccountRecord[];
-    status: "switched" | "reauthorize" | "unconfirmed";
+    status: DesktopSwitchStatus | "desktopLoginRequired";
   }>("switch_antigravity_account", { accountId });
+}
+
+export function switchCodexAccount(accountId: string) {
+  return invoke<{
+    accounts: AccountRecord[];
+    status: DesktopSwitchStatus;
+  }>("switch_codex_account", { accountId });
+}
+
+export type DesktopLaunchStatus = "launched" | "focused";
+
+export function openDesktopClient(provider: ProviderKind) {
+  return invoke<DesktopLaunchStatus>("open_desktop_client", { provider });
+}
+
+/** Providers that have a desktop app QuotoAI can launch/focus on Windows. */
+export function supportsDesktopLaunch(provider: ProviderKind): boolean {
+  return (
+    provider === "codex" ||
+    provider === "antigravity" ||
+    provider === "claude" ||
+    provider === "cursor" ||
+    provider === "copilot"
+  );
 }
 
 export async function refreshAllQuotas(): Promise<AccountRecord[]> {
@@ -80,4 +133,39 @@ export async function updateAccountMeta(
 
 export async function deleteAccount(accountId: string): Promise<void> {
   return invoke<void>("delete_account", { accountId });
+}
+
+export async function getTraySnapshot(): Promise<TraySnapshot> {
+  return invoke<TraySnapshot>("get_tray_snapshot");
+}
+
+export async function trayPopoverPointerEnter(): Promise<void> {
+  return invoke<void>("tray_popover_pointer_enter");
+}
+
+export async function trayPopoverPointerLeave(): Promise<void> {
+  return invoke<void>("tray_popover_pointer_leave");
+}
+
+export async function setTrayPopoverSize(
+  width: number,
+  height: number,
+): Promise<void> {
+  return invoke<void>("set_tray_popover_size", { width, height });
+}
+
+export async function hideTrayPopover(): Promise<void> {
+  return invoke<void>("hide_tray_popover");
+}
+
+export async function trayOpenMainWindow(
+  settingsTab?: "card" | "tray",
+): Promise<void> {
+  return invoke<void>("tray_open_main_window", {
+    settingsTab: settingsTab ?? null,
+  });
+}
+
+export async function trayQuitApp(): Promise<void> {
+  return invoke<void>("tray_quit_app");
 }

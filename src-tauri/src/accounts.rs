@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 use serde_json::Value;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::commands::AppState;
 use crate::domain::{AccountMetaPatch, AccountRecord, ProviderKind};
@@ -26,7 +26,29 @@ pub struct LocalScanResult {
 }
 
 #[tauri::command]
-pub async fn load_accounts(state: State<'_, AppState>) -> Result<Vec<AccountRecord>> {
+pub async fn load_preferences(state: State<'_, AppState>) -> Result<Option<Value>> {
+    let vault = state.vault.lock().await;
+    vault.load_preferences()
+}
+
+#[tauri::command]
+pub async fn save_preferences(
+    app: AppHandle,
+    preferences: Value,
+    state: State<'_, AppState>,
+) -> Result<()> {
+    let vault = state.vault.lock().await;
+    vault.save_preferences(&preferences)?;
+    let accounts = vault.load_accounts().unwrap_or_default();
+    crate::tray::sync_preferences(&app, &preferences, &accounts);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn load_accounts(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<AccountRecord>> {
     let vault = state.vault.lock().await;
     // An empty registry is valid after the user deletes every account.
     // Bootstrap from local sessions only when the registry file is absent.
@@ -41,6 +63,7 @@ pub async fn load_accounts(state: State<'_, AppState>) -> Result<Vec<AccountReco
             }
         }
         vault.save_accounts(&discovered)?;
+        crate::tray::sync_accounts(&app, &discovered);
         return Ok(discovered);
     }
     let mut accounts = vault.load_accounts()?;
@@ -49,30 +72,37 @@ pub async fn load_accounts(state: State<'_, AppState>) -> Result<Vec<AccountReco
     if deduplicated || synced {
         vault.save_accounts(&accounts)?;
     }
+    crate::tray::sync_accounts(&app, &accounts);
     Ok(accounts)
 }
 
 #[tauri::command]
-pub async fn scan_local_accounts(state: State<'_, AppState>) -> Result<LocalScanResult> {
+pub async fn scan_local_accounts(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<LocalScanResult> {
     let vault = state.vault.lock().await;
-    scan(&state.http, &vault).await
+    let result = scan(&state.http, &vault).await?;
+    crate::tray::sync_accounts(&app, &result.accounts);
+    Ok(result)
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AntigravitySwitchResult {
+pub struct DesktopSwitchResult {
     accounts: Vec<AccountRecord>,
     status: &'static str,
 }
 
 #[tauri::command]
 pub async fn switch_antigravity_account(
+    app: AppHandle,
     account_id: String,
     state: State<'_, AppState>,
-) -> Result<AntigravitySwitchResult> {
+) -> Result<DesktopSwitchResult> {
     #[cfg(not(windows))]
     {
-        let _ = (account_id, state);
+        let _ = (&app, account_id, state);
         Err(AppError::Invalid(
             "Antigravity switching is available on Windows".into(),
         ))
@@ -97,10 +127,21 @@ pub async fn switch_antigravity_account(
         {
             sync_live_current_flags(&vault, &mut accounts);
             vault.save_accounts(&accounts)?;
-            return Ok(AntigravitySwitchResult {
+            crate::tray::sync_accounts(&app, &accounts);
+            return Ok(DesktopSwitchResult {
                 accounts,
                 status: "switched",
             });
+        }
+        match providers::antigravity::import_local() {
+            Ok(_) => {}
+            Err(AppError::NotFound(_)) => {
+                return Ok(DesktopSwitchResult {
+                    accounts,
+                    status: "desktopLoginRequired",
+                });
+            }
+            Err(error) => return Err(error),
         }
         let (credential_identity, _) = providers::antigravity::account_from_bundle(&saved, false)?;
         let expected_email = if credential_identity.email == "antigravity@gmail.com" {
@@ -115,7 +156,8 @@ pub async fn switch_antigravity_account(
                 target.stale = true;
                 target.last_error = Some(error.to_string());
                 vault.save_accounts(&accounts)?;
-                return Ok(AntigravitySwitchResult {
+                crate::tray::sync_accounts(&app, &accounts);
+                return Ok(DesktopSwitchResult {
                     accounts,
                     status: "reauthorize",
                 });
@@ -125,7 +167,7 @@ pub async fn switch_antigravity_account(
         // A refresh can rotate the token. Save it before touching the IDE.
         vault.set_secret(&account_id, grant.clone())?;
         if !desktop::switch(&grant).await? {
-            return Ok(AntigravitySwitchResult {
+            return Ok(DesktopSwitchResult {
                 accounts,
                 status: "unconfirmed",
             });
@@ -133,11 +175,153 @@ pub async fn switch_antigravity_account(
         target.auth_expired = false;
         sync_live_current_flags(&vault, &mut accounts);
         vault.save_accounts(&accounts)?;
-        Ok(AntigravitySwitchResult {
+        crate::tray::sync_accounts(&app, &accounts);
+        Ok(DesktopSwitchResult {
             accounts,
             status: "switched",
         })
     }
+}
+
+#[tauri::command]
+pub async fn switch_codex_account(
+    app: AppHandle,
+    account_id: String,
+    state: State<'_, AppState>,
+) -> Result<DesktopSwitchResult> {
+    #[cfg(not(windows))]
+    {
+        let _ = (&app, account_id, state);
+        Err(AppError::Invalid(
+            "Codex Desktop switching is available on Windows".into(),
+        ))
+    }
+    #[cfg(windows)]
+    {
+        use providers::codex::desktop;
+
+        let vault = state.vault.lock().await;
+        let mut accounts = vault.load_accounts()?;
+        let target_email = accounts
+            .iter()
+            .find(|account| account.provider == ProviderKind::Codex && account.id == account_id)
+            .map(|account| account.email.clone())
+            .ok_or_else(|| AppError::NotFound(account_id.clone()))?;
+        let saved = vault
+            .get_secret(&account_id)?
+            .ok_or_else(|| AppError::NotFound(account_id.clone()))?;
+        if let Some(live) = providers::codex::live_refresh_token()
+            && saved["tokens"]["refresh_token"].as_str() == Some(live.as_str())
+        {
+            sync_live_current_flags(&vault, &mut accounts);
+            vault.save_accounts(&accounts)?;
+            crate::tray::sync_accounts(&app, &accounts);
+            return Ok(DesktopSwitchResult {
+                accounts,
+                status: "switched",
+            });
+        }
+        let (credential_identity, _) = providers::codex::account_from_credential(&saved, false)?;
+        let expected_email = if credential_identity.email == "codex@example.com" {
+            target_email
+        } else {
+            credential_identity.email
+        };
+        let grant = match providers::codex::prepare_credential(&state.http, &saved, &expected_email)
+            .await
+        {
+            Ok(grant) => grant,
+            Err(error @ AppError::AuthExpired(_)) => {
+                if let Some(target) = accounts.iter_mut().find(|account| account.id == account_id) {
+                    target.auth_expired = true;
+                    target.stale = true;
+                    target.last_error = Some(error.to_string());
+                }
+                vault.save_accounts(&accounts)?;
+                crate::tray::sync_accounts(&app, &accounts);
+                return Ok(DesktopSwitchResult {
+                    accounts,
+                    status: "reauthorize",
+                });
+            }
+            Err(error) => return Err(error),
+        };
+        // A refresh can rotate the token. Save it before touching Desktop.
+        vault.set_secret(&account_id, grant.clone())?;
+        let outcome = desktop::switch(&grant).await?;
+        // Keep the previous Desktop session's possibly-rotated tokens in vault.
+        if let Some(previous) = outcome.previous_live.as_ref() {
+            let _ = persist_codex_live_backup(&vault, &mut accounts, previous);
+        }
+        if let Some(reopen_error) = outcome.reopen_error {
+            sync_live_current_flags(&vault, &mut accounts);
+            vault.save_accounts(&accounts)?;
+            crate::tray::sync_accounts(&app, &accounts);
+            return Err(AppError::Invalid(reopen_error));
+        }
+        if !outcome.confirmed {
+            sync_live_current_flags(&vault, &mut accounts);
+            vault.save_accounts(&accounts)?;
+            crate::tray::sync_accounts(&app, &accounts);
+            return Ok(DesktopSwitchResult {
+                accounts,
+                status: "unconfirmed",
+            });
+        }
+        if let Some(target) = accounts.iter_mut().find(|account| account.id == account_id) {
+            target.auth_expired = false;
+            target.stale = false;
+            target.last_error = None;
+        }
+        sync_live_current_flags(&vault, &mut accounts);
+        vault.save_accounts(&accounts)?;
+        crate::tray::sync_accounts(&app, &accounts);
+        Ok(DesktopSwitchResult {
+            accounts,
+            status: "switched",
+        })
+    }
+}
+
+/// Launch the desktop client for a provider, or focus it when already running.
+#[tauri::command]
+pub async fn open_desktop_client(provider: ProviderKind) -> Result<&'static str> {
+    #[cfg(not(windows))]
+    {
+        let _ = provider;
+        Err(AppError::Invalid(
+            "Opening desktop clients is available on Windows".into(),
+        ))
+    }
+    #[cfg(windows)]
+    {
+        providers::desktop_launch::open_or_focus(provider).await
+    }
+}
+
+#[cfg(windows)]
+fn persist_codex_live_backup(
+    vault: &Vault,
+    accounts: &mut [AccountRecord],
+    previous: &Value,
+) -> Result<()> {
+    let identity = providers::codex::credential_identity(previous)?;
+    for account in accounts
+        .iter_mut()
+        .filter(|account| account.provider == ProviderKind::Codex)
+    {
+        let Some(saved) = vault.get_secret(&account.id)? else {
+            continue;
+        };
+        if providers::codex::credential_identity(&saved)? != identity {
+            continue;
+        }
+        // Prefer the just-closed Desktop session so A→B→A keeps Desktop's latest tokens.
+        vault.set_secret(&account.id, previous.clone())?;
+        account.auth_expired = false;
+        return Ok(());
+    }
+    Ok(())
 }
 
 async fn scan(http: &reqwest::Client, vault: &Vault) -> Result<LocalScanResult> {
@@ -163,7 +347,10 @@ async fn scan(http: &reqwest::Client, vault: &Vault) -> Result<LocalScanResult> 
 }
 
 #[tauri::command]
-pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<AccountRecord>> {
+pub async fn refresh_all_quotas(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<AccountRecord>> {
     // A refresh is a read/modify/write operation. Hold the store guard until the
     // changes are saved so queued edits and imports see the latest data.
     let vault = state.vault.lock().await;
@@ -220,11 +407,13 @@ pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<Accoun
             vault.delete_secret(&id)?;
         }
     }
+    crate::tray::sync_accounts(&app, &accounts);
     Ok(accounts)
 }
 
 #[tauri::command]
 pub async fn import_local_account(
+    app: AppHandle,
     provider: ProviderKind,
     state: State<'_, AppState>,
 ) -> Result<AccountRecord> {
@@ -234,6 +423,9 @@ pub async fn import_local_account(
     prefer_stored_secret_for_local_session(&vault, &account, &mut secret)?;
     refresh_account_quota(&state.http, &mut account, &mut secret).await;
     save_import(&vault, &mut account, secret)?;
+    if let Ok(all_accounts) = vault.load_accounts() {
+        crate::tray::sync_accounts(&app, &all_accounts);
+    }
     Ok(account)
 }
 
@@ -562,6 +754,7 @@ fn dedup_accounts(accounts: &mut Vec<AccountRecord>) -> bool {
 
 #[tauri::command]
 pub async fn update_account_meta(
+    app: AppHandle,
     patch: AccountMetaPatch,
     state: State<'_, AppState>,
 ) -> Result<AccountRecord> {
@@ -579,11 +772,16 @@ pub async fn update_account_meta(
     accounts[idx].renewal_date = patch.renewal_date;
     let updated = accounts[idx].clone();
     vault.save_accounts(&accounts)?;
+    crate::tray::sync_accounts(&app, &accounts);
     Ok(updated)
 }
 
 #[tauri::command]
-pub async fn delete_account(account_id: String, state: State<'_, AppState>) -> Result<()> {
+pub async fn delete_account(
+    app: AppHandle,
+    account_id: String,
+    state: State<'_, AppState>,
+) -> Result<()> {
     let vault = state.vault.lock().await;
     let original = vault.load_accounts()?;
     let remaining: Vec<_> = original
@@ -597,6 +795,7 @@ pub async fn delete_account(account_id: String, state: State<'_, AppState>) -> R
         vault.save_accounts(&original)?;
         return Err(err);
     }
+    crate::tray::sync_accounts(&app, &remaining);
     Ok(())
 }
 

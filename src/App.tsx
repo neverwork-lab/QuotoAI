@@ -1,9 +1,11 @@
+import { listen } from "@tauri-apps/api/event";
 import {
-  AlertCircle,
   ArrowUpCircle,
   CheckCircle2,
   FlaskConical,
   FolderInput,
+  Eye,
+  EyeOff,
   Globe,
   Loader2,
   Menu,
@@ -12,7 +14,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { version } from "../package.json";
@@ -22,14 +24,26 @@ import { AppUpdateNotice } from "./components/AppUpdateNotice";
 import { DashboardOverview } from "./components/DashboardOverview";
 import { DeleteAccountDialog } from "./components/DeleteAccountDialog";
 import { EditAccountDialog } from "./components/EditAccountDialog";
+import { ErrorDialog } from "./components/ErrorDialog";
 import { ReauthorizeDialog } from "./components/ReauthorizeDialog";
-import { SettingsPage } from "./components/SettingsPage";
+import { SettingsPage, type SettingsTab } from "./components/SettingsPage";
 import {
-  loadCardAppearance,
-  saveCardAppearance,
+  clearLegacyCardAppearance,
+  readLegacyCardAppearance,
+  sanitizeCardAppearance,
+  type CardAppearance,
 } from "./dashboard/cardAppearance";
+import {
+  sanitizeTrayAppearance,
+  type TrayAppearance,
+} from "./dashboard/trayAppearance";
 import { useAccountDashboard } from "./dashboard/useAccountDashboard";
-import { useAppUpdate } from "./services/useAppUpdate";
+import * as api from "./services/tauriApi";
+import {
+  clearLegacyDismissedUpdateVersion,
+  readLegacyDismissedUpdateVersion,
+  useAppUpdate,
+} from "./services/useAppUpdate";
 import "./App.scss";
 
 // The dashboard hook owns state and desktop commands. This component composes the UI.
@@ -37,7 +51,14 @@ export default function App() {
   const { t, i18n } = useTranslation();
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [cardAppearance, setCardAppearance] = useState(loadCardAppearance);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("card");
+  const [cardAppearance, setCardAppearance] = useState<CardAppearance>({});
+  const [trayAppearance, setTrayAppearance] = useState<TrayAppearance>({});
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<
+    string | null
+  >(null);
+  const [revealAccountNames, setRevealAccountNames] = useState(true);
+  const preferencesRef = useRef<api.AppPreferences>({});
   const overviewId = useId();
   const overviewButton = useRef<HTMLButtonElement>(null);
   const {
@@ -50,6 +71,8 @@ export default function App() {
     refreshing,
     scanning,
     toast,
+    errorNotice,
+    dismissError,
     showAddModal,
     reauthorizingAccount,
     closeReauthorization,
@@ -70,9 +93,12 @@ export default function App() {
     handleScanLocal,
     handleImportLocal,
     handleReauthorize,
-    canSwitchAntigravity,
+    canSwitchDesktop,
+    canLaunchDesktop,
     switchingAccountId,
-    handleSwitchAntigravity,
+    launchingProvider,
+    handleSwitchDesktop,
+    handleLaunchDesktop,
     openAntigravitySignInHelp,
     completeSimulatedAuth,
     handleSaveEdit,
@@ -82,7 +108,98 @@ export default function App() {
     deleting,
   } = useAccountDashboard();
   const updatesEnabled = inTauri && !isDev;
-  const appUpdate = useAppUpdate(updatesEnabled);
+
+  useEffect(() => {
+    if (!inTauri) return;
+    let active = true;
+    void (async () => {
+      try {
+        const stored = await api.loadPreferences();
+        if (!active) return;
+        if (stored) {
+          const lang =
+            stored.language === "zh-CN" || stored.language === "en"
+              ? stored.language
+              : undefined;
+          const sanitized: api.AppPreferences = {
+            cardAppearance: sanitizeCardAppearance(stored.cardAppearance),
+            trayAppearance: sanitizeTrayAppearance(stored.trayAppearance),
+            dismissedUpdateVersion: stored.dismissedUpdateVersion ?? null,
+            revealAccountNames: stored.revealAccountNames !== false,
+            ...(lang ? { language: lang } : {}),
+          };
+          preferencesRef.current = sanitized;
+          setCardAppearance(sanitized.cardAppearance ?? {});
+          setTrayAppearance(sanitized.trayAppearance ?? {});
+          setDismissedUpdateVersion(sanitized.dismissedUpdateVersion ?? null);
+          setRevealAccountNames(sanitized.revealAccountNames !== false);
+          if (lang && i18n.language !== lang) {
+            void i18n.changeLanguage(lang);
+          }
+          return;
+        }
+        const legacyAppearance = readLegacyCardAppearance();
+        const legacyDismissed = readLegacyDismissedUpdateVersion();
+        if (legacyAppearance || legacyDismissed) {
+          const migrated: api.AppPreferences = {
+            ...(legacyAppearance ? { cardAppearance: legacyAppearance } : {}),
+            ...(legacyDismissed
+              ? { dismissedUpdateVersion: legacyDismissed }
+              : {}),
+          };
+          preferencesRef.current = migrated;
+          setCardAppearance(migrated.cardAppearance ?? {});
+          setTrayAppearance(migrated.trayAppearance ?? {});
+          setDismissedUpdateVersion(migrated.dismissedUpdateVersion ?? null);
+          await api.savePreferences(migrated);
+          clearLegacyCardAppearance();
+          clearLegacyDismissedUpdateVersion();
+        }
+      } catch (err) {
+        console.warn("Failed to load preferences from disk", err);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [inTauri, i18n]);
+
+  useEffect(() => {
+    if (!inTauri) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen<string>("open-settings-tab", (event) => {
+      if (disposed) return;
+      setSettingsTab(event.payload === "tray" ? "tray" : "card");
+      setSettingsOpen(true);
+    })
+      .then((cleanup) => {
+        if (disposed) cleanup();
+        else unlisten = cleanup;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [inTauri]);
+
+  const appUpdate = useAppUpdate(updatesEnabled, {
+    dismissedVersion: dismissedUpdateVersion,
+    onDismissVersion: (nextVersion) => {
+      const next: api.AppPreferences = {
+        ...preferencesRef.current,
+        dismissedUpdateVersion: nextVersion,
+      };
+      preferencesRef.current = next;
+      setDismissedUpdateVersion(nextVersion);
+      if (inTauri) {
+        void api.savePreferences(next).catch((err) => {
+          console.warn("Failed to save dismissed update version", err);
+        });
+      }
+    },
+  });
   const versionLabel = `v${version}`;
   const updateLabel = appUpdate.update ? t("update.label") : t("update.check");
   const overviewProps = { stats, providerCounts, filter };
@@ -92,7 +209,33 @@ export default function App() {
   };
 
   const toggleLanguage = () => {
-    void i18n.changeLanguage(i18n.language === "zh-CN" ? "en" : "zh-CN");
+    const nextLang = i18n.language === "zh-CN" ? "en" : "zh-CN";
+    void i18n.changeLanguage(nextLang);
+    const nextPrefs: api.AppPreferences = {
+      ...preferencesRef.current,
+      language: nextLang,
+    };
+    preferencesRef.current = nextPrefs;
+    if (inTauri) {
+      void api.savePreferences(nextPrefs).catch((err) => {
+        console.warn("Failed to persist language preference", err);
+      });
+    }
+  };
+
+  const toggleRevealAccountNames = () => {
+    const next = !revealAccountNames;
+    setRevealAccountNames(next);
+    const nextPrefs: api.AppPreferences = {
+      ...preferencesRef.current,
+      revealAccountNames: next,
+    };
+    preferencesRef.current = nextPrefs;
+    if (inTauri) {
+      void api.savePreferences(nextPrefs).catch((err) => {
+        console.warn("Failed to persist account name visibility", err);
+      });
+    }
   };
 
   if (settingsOpen) {
@@ -101,11 +244,21 @@ export default function App() {
         <SettingsPage
           accounts={accounts}
           appearance={cardAppearance}
+          trayAppearance={trayAppearance}
+          initialTab={settingsTab}
           onClose={() => setSettingsOpen(false)}
-          onSave={(appearance) => {
-            saveCardAppearance(appearance);
-            setCardAppearance(appearance);
-            setSettingsOpen(false);
+          onSave={async (saved) => {
+            const next: api.AppPreferences = {
+              ...preferencesRef.current,
+              cardAppearance: saved.cardAppearance,
+              trayAppearance: saved.trayAppearance,
+            };
+            if (inTauri) {
+              await api.savePreferences(next);
+            }
+            preferencesRef.current = next;
+            setCardAppearance(saved.cardAppearance);
+            setTrayAppearance(saved.trayAppearance);
           }}
         />
       </div>
@@ -170,6 +323,28 @@ export default function App() {
               <RefreshCw size={13} className={refreshing ? "spin" : ""} />
               <span className="header-secondary-label">{t("refreshAll")}</span>
             </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={toggleRevealAccountNames}
+              aria-pressed={revealAccountNames}
+              aria-label={
+                revealAccountNames
+                  ? t("hideAccountNames")
+                  : t("revealAccountNames")
+              }
+              title={
+                revealAccountNames
+                  ? t("hideAccountNames")
+                  : t("revealAccountNames")
+              }
+            >
+              {revealAccountNames ? (
+                <Eye size={14} aria-hidden="true" />
+              ) : (
+                <EyeOff size={14} aria-hidden="true" />
+              )}
+            </button>
             {inTauri && !demoMode && (
               <button
                 className="icon-btn"
@@ -196,7 +371,10 @@ export default function App() {
               className="icon-btn"
               aria-label={t("cardStyle.personalize")}
               title={t("cardStyle.personalizeHint")}
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => {
+                setSettingsTab("card");
+                setSettingsOpen(true);
+              }}
             >
               <SlidersHorizontal size={15} aria-hidden="true" />
               <span className="header-secondary-label">
@@ -335,29 +513,24 @@ export default function App() {
           <AccountGroups
             accounts={accounts}
             appearance={cardAppearance}
+            revealAccountNames={revealAccountNames}
             visibleProviders={visibleProviders}
             filter={filter}
             onEdit={setEditingAccount}
             onDelete={setDeletingAccount}
             onReauthorize={handleReauthorize}
-            onSwitchAntigravity={
-              canSwitchAntigravity ? handleSwitchAntigravity : undefined
-            }
+            onSwitchDesktop={canSwitchDesktop ? handleSwitchDesktop : undefined}
+            onLaunchDesktop={canLaunchDesktop ? handleLaunchDesktop : undefined}
             switchingAccountId={switchingAccountId}
+            launchingProvider={launchingProvider}
           />
         )}
       </div>
 
-      <footer className="footer-hint">{t("trayHint")}</footer>
-
       {toast &&
         createPortal(
-          <div className="toast" role={toast.isError ? "alert" : "status"}>
-            {toast.isError ? (
-              <AlertCircle size={14} color="#ef4444" />
-            ) : (
-              <CheckCircle2 size={14} color="#10b981" />
-            )}
+          <div className="toast" role="status">
+            <CheckCircle2 size={14} color="#10b981" />
             <span>{toast.msg}</span>
           </div>,
           document.querySelector("dialog[open]") ?? document.body,
@@ -404,6 +577,13 @@ export default function App() {
           deleting={deleting}
           onClose={() => setDeletingAccount(null)}
           onConfirm={handleConfirmDelete}
+        />
+      )}
+      {errorNotice && (
+        <ErrorDialog
+          title={errorNotice.title}
+          message={errorNotice.message}
+          onClose={dismissError}
         />
       )}
     </div>

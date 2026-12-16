@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
 import type { AccountRecord } from "../types/account";
+import { formatErrorMessage } from "./errorFormatting";
 
 const FOCUS_REFRESH_COOLDOWN_MS = 30_000;
 const VISIBLE_POLL_INTERVAL_MS = 3 * 60 * 1000;
@@ -12,7 +13,8 @@ interface Options {
   canRefresh: () => boolean;
   refreshQuotas: () => Promise<void>;
   reloadAccounts: () => Promise<AccountRecord[]>;
-  showToast: (message: string, isError?: boolean) => void;
+  showToast: (message: string) => void;
+  showError: (message: string, title?: string) => void;
 }
 
 export function useQuotaRefresh({
@@ -22,6 +24,7 @@ export function useQuotaRefresh({
   refreshQuotas,
   reloadAccounts,
   showToast,
+  showError,
 }: Options) {
   const { t } = useTranslation();
   const [refreshing, setRefreshing] = useState(false);
@@ -53,14 +56,14 @@ export function useQuotaRefresh({
         }
       } catch (err) {
         if (!opts.silent) {
-          showToast(t("errorPrefix", { msg: String(err) }), true);
+          showError(formatErrorMessage(err));
         }
       } finally {
         refreshInFlightRef.current = false;
         setRefreshing(false);
       }
     },
-    [enabled, canRefresh, t, showToast, refreshQuotas],
+    [enabled, canRefresh, t, showToast, showError, refreshQuotas],
   );
 
   // Let the backend discover local sessions on first launch, then refresh their quotas.
@@ -75,12 +78,12 @@ export function useQuotaRefresh({
         }
       })
       .catch((err) => {
-        if (!cancelled) showToast(t("errorPrefix", { msg: String(err) }), true);
+        if (!cancelled) showError(formatErrorMessage(err));
       });
     return () => {
       cancelled = true;
     };
-  }, [enabled, runQuotaRefresh, reloadAccounts, showToast, t]);
+  }, [enabled, runQuotaRefresh, reloadAccounts, showError]);
 
   // Refresh on focus or visibility changes and poll only while the window is visible.
   useEffect(() => {
@@ -139,13 +142,13 @@ export function useQuotaRefresh({
         else unlisten = cleanup;
       })
       .catch((err) => {
-        if (!disposed) showToast(t("errorPrefix", { msg: String(err) }), true);
+        if (!disposed) showError(formatErrorMessage(err));
       });
     return () => {
       disposed = true;
       unlisten?.();
     };
-  }, [enabled, runQuotaRefresh, showToast, t]);
+  }, [enabled, runQuotaRefresh, showError]);
 
   return { refreshing, runQuotaRefresh };
 }

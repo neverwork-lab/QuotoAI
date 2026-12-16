@@ -35,13 +35,15 @@ export function QuotaRow({ bar, iso, now, appearance }: Props) {
       const hours = totalHours % 24;
       const minutes = totalMinutes % 60;
       let duration = t("quotaMinutes", { minutes });
-      terse = `${minutes}m`;
+      // Compact form stays language-neutral: 12h30m / 2d21h.
       if (days > 0) {
         duration = t("quotaDaysHours", { days, hours });
-        terse = `${days}d${hours}h${minutes}m`;
+        terse = `${days}d${hours}h${minutes > 0 ? `${minutes}m` : ""}`;
       } else if (hours > 0) {
         duration = t("quotaHoursMinutes", { hours, minutes });
-        terse = `${hours}h${minutes}m`;
+        terse = minutes > 0 ? `${hours}h${minutes}m` : `${hours}h`;
+      } else {
+        terse = `${minutes}m`;
       }
       detail = t("quotaResetAfter", { duration });
       exact = new Date(timestamp).toLocaleString(i18n.language, {
@@ -51,6 +53,7 @@ export function QuotaRow({ bar, iso, now, appearance }: Props) {
     }
   }
 
+  const preferCompact = appearance?.reset === "compact";
   const hoverText = [label, remaining, detail, exact]
     .filter(Boolean)
     .join(" · ");
@@ -60,9 +63,18 @@ export function QuotaRow({ bar, iso, now, appearance }: Props) {
         <span className="quota-window">
           <span className="quota-name">{label}</span>
           {detail && (
-            <time className="quota-reset" dateTime={iso}>
-              <span aria-hidden="true">·</span>
-              <span>{appearance?.reset === "compact" ? terse : detail}</span>
+            <time
+              className={`quota-reset${preferCompact ? " prefer-compact" : ""}`}
+              dateTime={iso}
+            >
+              <span className="quota-reset-full">
+                <span aria-hidden="true">· </span>
+                {detail}
+              </span>
+              <span className="quota-reset-compact">
+                <span aria-hidden="true">· </span>
+                {terse}
+              </span>
             </time>
           )}
         </span>
