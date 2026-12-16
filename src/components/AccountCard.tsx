@@ -1,8 +1,8 @@
-import { useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeftRight,
-  CircleDot,
+  Check,
   ExternalLink,
   Loader2,
   Pencil,
@@ -15,6 +15,10 @@ import {
   PROVIDER_USAGE_DASHBOARD_URLS,
 } from "../types/account";
 import type { AccountRecord } from "../types/account";
+import {
+  maskAccountLabel,
+  resolveAccountPrefix,
+} from "../dashboard/accountIdentity";
 import { isFreePlan } from "../dashboard/accountSummary";
 import {
   isQuotaVisible,
@@ -23,11 +27,59 @@ import {
 import { ProviderIcon } from "./ProviderIcon";
 import { QuotaRow } from "./QuotaRow";
 import { OpenUsageDialog } from "./OpenUsageDialog";
+import { Tooltip } from "./Tooltip";
+
+function AccountRenewal({
+  date,
+  label,
+  title,
+}: {
+  date: string;
+  label: string;
+  title: string;
+}) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const dateRef = useRef<HTMLSpanElement>(null);
+
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    const dateEl = dateRef.current;
+    if (!wrap || !dateEl) return;
+
+    const sync = () => {
+      // Show label first, then hide only if the date would ellipsis.
+      wrap.dataset.compact = "0";
+      const truncated = dateEl.scrollWidth > dateEl.clientWidth + 0.5;
+      wrap.dataset.compact = truncated ? "1" : "0";
+    };
+
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(wrap);
+    if (wrap.parentElement) observer.observe(wrap.parentElement);
+    return () => observer.disconnect();
+  }, [date, label]);
+
+  return (
+    <div
+      ref={wrapRef}
+      className="account-renewal"
+      title={title}
+      data-compact="0"
+    >
+      <span className="account-renewal-label">{label}</span>
+      <span ref={dateRef} className="account-renewal-date">
+        {date}
+      </span>
+    </div>
+  );
+}
 
 interface Props {
   acc: AccountRecord;
   now: number;
   appearance: CardAppearance;
+  revealAccountNames?: boolean;
   preview?: boolean;
   onEdit?: (account: AccountRecord) => void;
   onDelete?: (account: AccountRecord) => void;
@@ -44,10 +96,32 @@ async function openUsageDashboard(url: string) {
   }
 }
 
+function formatPrice(
+  acc: AccountRecord,
+  t: (key: string) => string,
+): string | null {
+  if (isFreePlan(acc.plan)) return null;
+  if (acc.billing.amount <= 0 && acc.billing.currency === "NONE") return null;
+  const sym =
+    acc.billing.currency === "NONE"
+      ? ""
+      : acc.billing.currency === "CUSTOM"
+        ? acc.billing.customCurrencySymbol || "$"
+        : CURRENCY_SYMBOLS[acc.billing.currency] || "";
+  const cycleStr =
+    acc.billing.cycle === "one_time"
+      ? ` (${t("cycle_one_time")})`
+      : acc.billing.cycle === "custom"
+        ? `/${acc.billing.customCycleLabel || "?"}`
+        : `/${t(`cycle_${acc.billing.cycle}`)}`;
+  return `${sym}${acc.billing.amount}${cycleStr}`;
+}
+
 export function AccountCard({
   acc,
   now,
   appearance,
+  revealAccountNames = true,
   preview,
   onEdit,
   onDelete,
@@ -60,9 +134,19 @@ export function AccountCard({
   const theme = PROVIDER_THEMES[acc.provider];
   const usageUrl = PROVIDER_USAGE_DASHBOARD_URLS[acc.provider];
   const showOpen =
-    usageUrl && !acc.authExpired && !appearance.actions?.includes("open");
+    Boolean(usageUrl) &&
+    !acc.authExpired &&
+    !appearance.actions?.includes("open");
   const showEdit = !appearance.actions?.includes("edit");
   const showDelete = !appearance.actions?.includes("delete");
+  const showPlan =
+    Boolean(acc.plan) && !appearance.membership?.includes("plan");
+  const showPrice =
+    !appearance.membership?.includes("price") && Boolean(formatPrice(acc, t));
+  const showRenewal =
+    !isFreePlan(acc.plan) &&
+    Boolean(acc.renewalDate) &&
+    !appearance.membership?.includes("renewal");
   const switchI18nKey =
     acc.provider === "codex"
       ? "codexSwitch"
@@ -75,165 +159,85 @@ export function AccountCard({
     !acc.isCurrent &&
     (acc.provider === "codex" || !acc.authExpired);
   const switching = switchingAccountId === acc.id;
-  const emailDomain = acc.email.trim().toLowerCase().split("@")[1];
-  const usesAppleRelay =
-    acc.provider === "codex" &&
-    (emailDomain === "privaterelay.appleid.com" ||
-      emailDomain === "private.icloud.com");
-  // A legacy account timestamp can only identify a window when there is one bar.
   const singleWindowReset =
     acc.bars.length === 1 ? acc.resetTimeIso : undefined;
+  const hasFooterActions = showSwitch || showOpen || showEdit || showDelete;
+  const priceLabel = showPrice ? formatPrice(acc, t) : null;
+  const { label: accountPrefix, brand: mailboxBrand } = resolveAccountPrefix(
+    acc.name,
+    acc.email,
+  );
+  const displayPrefix = revealAccountNames
+    ? accountPrefix
+    : maskAccountLabel(accountPrefix);
+  const identityHint = revealAccountNames
+    ? [acc.name, acc.email, mailboxBrand === "Apple" ? t("appleRelayHint") : ""]
+        .filter(Boolean)
+        .join("\n")
+    : displayPrefix;
+  const visibleBars = acc.bars.filter((bar) =>
+    isQuotaVisible(acc.provider, bar.labelKey, appearance),
+  );
+
   return (
     <article
       className={`account-card${acc.isCurrent ? " is-current" : ""}`}
       style={
-        acc.isCurrent
-          ? ({
-              "--current-accent": theme.accent,
-              "--current-soft": theme.softBg,
-              "--current-border": theme.border,
-            } as CSSProperties)
-          : undefined
+        {
+          "--provider-accent": theme.accent,
+          "--provider-soft": theme.softBg,
+          ...(acc.isCurrent
+            ? {
+                "--current-accent": theme.accent,
+                "--current-soft": theme.softBg,
+                "--current-border": theme.border,
+              }
+            : null),
+        } as CSSProperties
       }
       aria-current={acc.isCurrent ? "true" : undefined}
     >
-      <div>
+      <div className="card-body">
         <div className="card-header">
-          <div className="card-title-group">
-            <div className="provider-badge">
-              <ProviderIcon provider={acc.provider} size={22} />
-            </div>
-            <div
-              className="account-name"
-              title={acc.email ? `${acc.name}\n${acc.email}` : acc.name}
-            >
-              <span>{acc.name}</span>
-            </div>
-            {acc.isCurrent && (
-              <span
-                className="account-current-badge"
-                title={t("inUseHint")}
-                aria-label={t("inUseHint")}
-              >
-                <CircleDot size={11} aria-hidden="true" />
-                {t("inUseBadge")}
-              </span>
-            )}
-            {usesAppleRelay && (
-              <span
-                className="account-identity-badge"
-                title={`${t("appleRelayHint")}\n${acc.email}`}
-                aria-label={t("appleRelayHint")}
-              >
-                Apple
-              </span>
-            )}
+          <div className="provider-badge">
+            <ProviderIcon provider={acc.provider} size={22} />
           </div>
 
-          {(showSwitch || showOpen || showEdit || showDelete) && (
-            <div className="card-header-actions">
-              {showSwitch && switchI18nKey && (
-                <button
-                  type="button"
-                  className="card-icon-btn account-switch-button"
-                  title={t(`${switchI18nKey}.hint`)}
-                  aria-label={t(`${switchI18nKey}.action`)}
-                  aria-busy={switching}
-                  disabled={Boolean(switchingAccountId)}
-                  onClick={() => onSwitchDesktop?.(acc)}
+          <div className="card-identity">
+            <div className="card-identity-provider">
+              {t(`tab_${acc.provider}`)}
+              {acc.isCurrent && (
+                <span
+                  className="account-current-badge"
+                  title={t("inUseHint")}
+                  aria-label={t("inUseHint")}
                 >
-                  {switching ? (
-                    <Loader2 size={13} className="spin" aria-hidden="true" />
-                  ) : (
-                    <ArrowLeftRight size={13} aria-hidden="true" />
-                  )}
-                  <span>
-                    {t(
-                      switching
-                        ? `${switchI18nKey}.switching`
-                        : `${switchI18nKey}.action`,
-                    )}
-                  </span>
-                </button>
+                  <Check size={15} strokeWidth={2.75} aria-hidden="true" />
+                </span>
               )}
-              {showOpen && (
-                <button
-                  className="card-icon-btn"
-                  type="button"
-                  title={t("openUsageDashboard")}
-                  aria-label={t("openUsageDashboard")}
-                  disabled={preview}
-                  onClick={() => setConfirmUsage(true)}
-                >
-                  <ExternalLink size={13} />
-                </button>
+            </div>
+            <div className="card-identity-account" title={identityHint}>
+              <span className="card-account-prefix">{displayPrefix}</span>
+              {mailboxBrand && (
+                <span className="account-identity-badge">{mailboxBrand}</span>
               )}
-              {showEdit && (
-                <button
-                  className="card-icon-btn"
-                  type="button"
-                  title={t("editAccount")}
-                  aria-label={t("editAccount")}
-                  disabled={preview}
-                  onClick={() => onEdit?.(acc)}
-                >
-                  <Pencil size={13} />
-                </button>
+            </div>
+          </div>
+
+          {(showPlan || showPrice) && (
+            <div className="card-membership">
+              {showPlan && (
+                <span className="account-plan-badge" title={acc.plan}>
+                  {acc.plan}
+                </span>
               )}
-              {showDelete && (
-                <button
-                  className="card-icon-btn danger"
-                  type="button"
-                  title={t("deleteAccount")}
-                  aria-label={t("deleteAccount")}
-                  disabled={preview}
-                  onClick={() => onDelete?.(acc)}
-                >
-                  <Trash2 size={13} />
-                </button>
+              {priceLabel && (
+                <span className="card-price" title={priceLabel}>
+                  {priceLabel}
+                </span>
               )}
             </div>
           )}
-          <div className="account-meta">
-            {(() => {
-              const parts: string[] = [];
-              const free = isFreePlan(acc.plan);
-              if (acc.plan && !appearance.membership?.includes("plan"))
-                parts.push(acc.plan);
-              if (
-                !free &&
-                !appearance.membership?.includes("price") &&
-                (acc.billing.amount > 0 || acc.billing.currency !== "NONE")
-              ) {
-                const sym =
-                  acc.billing.currency === "NONE"
-                    ? ""
-                    : acc.billing.currency === "CUSTOM"
-                      ? acc.billing.customCurrencySymbol || "$"
-                      : CURRENCY_SYMBOLS[acc.billing.currency] || "";
-                const cycleStr =
-                  acc.billing.cycle === "one_time"
-                    ? ` (${t("cycle_one_time")})`
-                    : acc.billing.cycle === "custom"
-                      ? `/${acc.billing.customCycleLabel || "?"}`
-                      : `/${t(`cycle_${acc.billing.cycle}`)}`;
-                parts.push(`${sym}${acc.billing.amount}${cycleStr}`);
-              }
-              if (
-                !free &&
-                acc.renewalDate &&
-                !appearance.membership?.includes("renewal")
-              ) {
-                parts.push(t("expiresOn", { date: acc.renewalDate }));
-              }
-              return parts.map((text, idx) => (
-                <span key={idx} title={text}>
-                  {idx > 0 ? "· " : ""}
-                  {text}
-                </span>
-              ));
-            })()}
-          </div>
         </div>
 
         {acc.authExpired ? (
@@ -254,20 +258,99 @@ export function AccountCard({
               : t("staleBadge")}
           </span>
         ) : null}
-        {acc.bars
-          .filter((bar) =>
-            isQuotaVisible(acc.provider, bar.labelKey, appearance),
-          )
-          .map((bar) => (
-            <QuotaRow
-              key={bar.labelKey}
-              bar={bar}
-              iso={bar.resetTimeIso ?? singleWindowReset}
-              now={now}
-              appearance={appearance.quotaStyle?.[acc.provider]}
-            />
-          ))}
+
+        {visibleBars.map((bar) => (
+          <QuotaRow
+            key={bar.labelKey}
+            bar={bar}
+            iso={bar.resetTimeIso ?? singleWindowReset}
+            now={now}
+            appearance={appearance.quotaStyle?.[acc.provider]}
+          />
+        ))}
       </div>
+
+      {(showRenewal || hasFooterActions) && (
+        <div className="card-bottom">
+          {showRenewal ? (
+            <AccountRenewal
+              date={acc.renewalDate}
+              label={t("expiresOnLabel")}
+              title={t("expiresOn", { date: acc.renewalDate })}
+            />
+          ) : (
+            <span className="account-renewal-spacer" aria-hidden="true" />
+          )}
+          {hasFooterActions && (
+            <div className="card-footer-actions">
+              {showSwitch && switchI18nKey && (
+                <Tooltip
+                  content={t(
+                    switching
+                      ? `${switchI18nKey}.switching`
+                      : `${switchI18nKey}.action`,
+                  )}
+                >
+                  <button
+                    type="button"
+                    className="card-footer-btn account-switch-button"
+                    aria-label={t(`${switchI18nKey}.action`)}
+                    aria-busy={switching}
+                    disabled={Boolean(switchingAccountId)}
+                    onClick={() => onSwitchDesktop?.(acc)}
+                  >
+                    {switching ? (
+                      <Loader2 size={13} className="spin" aria-hidden="true" />
+                    ) : (
+                      <ArrowLeftRight size={13} aria-hidden="true" />
+                    )}
+                  </button>
+                </Tooltip>
+              )}
+              {showOpen && (
+                <Tooltip content={t("openUsageDashboard")}>
+                  <button
+                    className="card-footer-btn"
+                    type="button"
+                    aria-label={t("openUsageDashboard")}
+                    disabled={preview}
+                    onClick={() => setConfirmUsage(true)}
+                  >
+                    <ExternalLink size={13} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              )}
+              {showEdit && (
+                <Tooltip content={t("editAccount")}>
+                  <button
+                    className="card-footer-btn"
+                    type="button"
+                    aria-label={t("editAccount")}
+                    disabled={preview}
+                    onClick={() => onEdit?.(acc)}
+                  >
+                    <Pencil size={13} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              )}
+              {showDelete && (
+                <Tooltip content={t("deleteAccount")}>
+                  <button
+                    className="card-footer-btn danger"
+                    type="button"
+                    aria-label={t("deleteAccount")}
+                    disabled={preview}
+                    onClick={() => onDelete?.(acc)}
+                  >
+                    <Trash2 size={13} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {confirmUsage && usageUrl && (
         <OpenUsageDialog
           account={acc}

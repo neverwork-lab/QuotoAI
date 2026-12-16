@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 use serde_json::Value;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::commands::AppState;
 use crate::domain::{AccountMetaPatch, AccountRecord, ProviderKind};
@@ -32,13 +32,23 @@ pub async fn load_preferences(state: State<'_, AppState>) -> Result<Option<Value
 }
 
 #[tauri::command]
-pub async fn save_preferences(preferences: Value, state: State<'_, AppState>) -> Result<()> {
+pub async fn save_preferences(
+    app: AppHandle,
+    preferences: Value,
+    state: State<'_, AppState>,
+) -> Result<()> {
     let vault = state.vault.lock().await;
-    vault.save_preferences(&preferences)
+    vault.save_preferences(&preferences)?;
+    let accounts = vault.load_accounts().unwrap_or_default();
+    crate::tray::sync_preferences(&app, &preferences, &accounts);
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn load_accounts(state: State<'_, AppState>) -> Result<Vec<AccountRecord>> {
+pub async fn load_accounts(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<AccountRecord>> {
     let vault = state.vault.lock().await;
     // An empty registry is valid after the user deletes every account.
     // Bootstrap from local sessions only when the registry file is absent.
@@ -53,6 +63,7 @@ pub async fn load_accounts(state: State<'_, AppState>) -> Result<Vec<AccountReco
             }
         }
         vault.save_accounts(&discovered)?;
+        crate::tray::sync_accounts(&app, &discovered);
         return Ok(discovered);
     }
     let mut accounts = vault.load_accounts()?;
@@ -61,13 +72,19 @@ pub async fn load_accounts(state: State<'_, AppState>) -> Result<Vec<AccountReco
     if deduplicated || synced {
         vault.save_accounts(&accounts)?;
     }
+    crate::tray::sync_accounts(&app, &accounts);
     Ok(accounts)
 }
 
 #[tauri::command]
-pub async fn scan_local_accounts(state: State<'_, AppState>) -> Result<LocalScanResult> {
+pub async fn scan_local_accounts(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<LocalScanResult> {
     let vault = state.vault.lock().await;
-    scan(&state.http, &vault).await
+    let result = scan(&state.http, &vault).await?;
+    crate::tray::sync_accounts(&app, &result.accounts);
+    Ok(result)
 }
 
 #[derive(Serialize)]
@@ -79,12 +96,13 @@ pub struct DesktopSwitchResult {
 
 #[tauri::command]
 pub async fn switch_antigravity_account(
+    app: AppHandle,
     account_id: String,
     state: State<'_, AppState>,
 ) -> Result<DesktopSwitchResult> {
     #[cfg(not(windows))]
     {
-        let _ = (account_id, state);
+        let _ = (&app, account_id, state);
         Err(AppError::Invalid(
             "Antigravity switching is available on Windows".into(),
         ))
@@ -109,6 +127,7 @@ pub async fn switch_antigravity_account(
         {
             sync_live_current_flags(&vault, &mut accounts);
             vault.save_accounts(&accounts)?;
+            crate::tray::sync_accounts(&app, &accounts);
             return Ok(DesktopSwitchResult {
                 accounts,
                 status: "switched",
@@ -137,6 +156,7 @@ pub async fn switch_antigravity_account(
                 target.stale = true;
                 target.last_error = Some(error.to_string());
                 vault.save_accounts(&accounts)?;
+                crate::tray::sync_accounts(&app, &accounts);
                 return Ok(DesktopSwitchResult {
                     accounts,
                     status: "reauthorize",
@@ -155,6 +175,7 @@ pub async fn switch_antigravity_account(
         target.auth_expired = false;
         sync_live_current_flags(&vault, &mut accounts);
         vault.save_accounts(&accounts)?;
+        crate::tray::sync_accounts(&app, &accounts);
         Ok(DesktopSwitchResult {
             accounts,
             status: "switched",
@@ -164,12 +185,13 @@ pub async fn switch_antigravity_account(
 
 #[tauri::command]
 pub async fn switch_codex_account(
+    app: AppHandle,
     account_id: String,
     state: State<'_, AppState>,
 ) -> Result<DesktopSwitchResult> {
     #[cfg(not(windows))]
     {
-        let _ = (account_id, state);
+        let _ = (&app, account_id, state);
         Err(AppError::Invalid(
             "Codex Desktop switching is available on Windows".into(),
         ))
@@ -193,6 +215,7 @@ pub async fn switch_codex_account(
         {
             sync_live_current_flags(&vault, &mut accounts);
             vault.save_accounts(&accounts)?;
+            crate::tray::sync_accounts(&app, &accounts);
             return Ok(DesktopSwitchResult {
                 accounts,
                 status: "switched",
@@ -215,6 +238,7 @@ pub async fn switch_codex_account(
                     target.last_error = Some(error.to_string());
                 }
                 vault.save_accounts(&accounts)?;
+                crate::tray::sync_accounts(&app, &accounts);
                 return Ok(DesktopSwitchResult {
                     accounts,
                     status: "reauthorize",
@@ -232,11 +256,13 @@ pub async fn switch_codex_account(
         if let Some(reopen_error) = outcome.reopen_error {
             sync_live_current_flags(&vault, &mut accounts);
             vault.save_accounts(&accounts)?;
+            crate::tray::sync_accounts(&app, &accounts);
             return Err(AppError::Invalid(reopen_error));
         }
         if !outcome.confirmed {
             sync_live_current_flags(&vault, &mut accounts);
             vault.save_accounts(&accounts)?;
+            crate::tray::sync_accounts(&app, &accounts);
             return Ok(DesktopSwitchResult {
                 accounts,
                 status: "unconfirmed",
@@ -249,6 +275,7 @@ pub async fn switch_codex_account(
         }
         sync_live_current_flags(&vault, &mut accounts);
         vault.save_accounts(&accounts)?;
+        crate::tray::sync_accounts(&app, &accounts);
         Ok(DesktopSwitchResult {
             accounts,
             status: "switched",
@@ -304,7 +331,10 @@ async fn scan(http: &reqwest::Client, vault: &Vault) -> Result<LocalScanResult> 
 }
 
 #[tauri::command]
-pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<AccountRecord>> {
+pub async fn refresh_all_quotas(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<AccountRecord>> {
     // A refresh is a read/modify/write operation. Hold the store guard until the
     // changes are saved so queued edits and imports see the latest data.
     let vault = state.vault.lock().await;
@@ -361,11 +391,13 @@ pub async fn refresh_all_quotas(state: State<'_, AppState>) -> Result<Vec<Accoun
             vault.delete_secret(&id)?;
         }
     }
+    crate::tray::sync_accounts(&app, &accounts);
     Ok(accounts)
 }
 
 #[tauri::command]
 pub async fn import_local_account(
+    app: AppHandle,
     provider: ProviderKind,
     state: State<'_, AppState>,
 ) -> Result<AccountRecord> {
@@ -375,6 +407,9 @@ pub async fn import_local_account(
     prefer_stored_secret_for_local_session(&vault, &account, &mut secret)?;
     refresh_account_quota(&state.http, &mut account, &mut secret).await;
     save_import(&vault, &mut account, secret)?;
+    if let Ok(all_accounts) = vault.load_accounts() {
+        crate::tray::sync_accounts(&app, &all_accounts);
+    }
     Ok(account)
 }
 
@@ -703,6 +738,7 @@ fn dedup_accounts(accounts: &mut Vec<AccountRecord>) -> bool {
 
 #[tauri::command]
 pub async fn update_account_meta(
+    app: AppHandle,
     patch: AccountMetaPatch,
     state: State<'_, AppState>,
 ) -> Result<AccountRecord> {
@@ -720,11 +756,16 @@ pub async fn update_account_meta(
     accounts[idx].renewal_date = patch.renewal_date;
     let updated = accounts[idx].clone();
     vault.save_accounts(&accounts)?;
+    crate::tray::sync_accounts(&app, &accounts);
     Ok(updated)
 }
 
 #[tauri::command]
-pub async fn delete_account(account_id: String, state: State<'_, AppState>) -> Result<()> {
+pub async fn delete_account(
+    app: AppHandle,
+    account_id: String,
+    state: State<'_, AppState>,
+) -> Result<()> {
     let vault = state.vault.lock().await;
     let original = vault.load_accounts()?;
     let remaining: Vec<_> = original
@@ -738,6 +779,7 @@ pub async fn delete_account(account_id: String, state: State<'_, AppState>) -> R
         vault.save_accounts(&original)?;
         return Err(err);
     }
+    crate::tray::sync_accounts(&app, &remaining);
     Ok(())
 }
 

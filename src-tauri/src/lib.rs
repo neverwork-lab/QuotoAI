@@ -29,8 +29,21 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            app.manage(AppState::new()?);
-            tray::setup_tray(app.handle())?;
+            let state = AppState::new()?;
+            let (initial_accounts, initial_preferences) = {
+                let vault = state.vault.blocking_lock();
+                (
+                    vault.load_accounts().unwrap_or_default(),
+                    vault.load_preferences().ok().flatten(),
+                )
+            };
+            app.manage(state);
+            app.manage(tray::TrayPopoverState::default());
+            tray::setup_tray(
+                app.handle(),
+                &initial_accounts,
+                initial_preferences.as_ref(),
+            )?;
             tray::reveal_main_window(app.handle());
 
             // Installed builds register via the bundle config; runtime register_all
@@ -71,6 +84,13 @@ pub fn run() {
             authorization::cancel_oauth_login,
             accounts::update_account_meta,
             accounts::delete_account,
+            tray::get_tray_snapshot,
+            tray::tray_popover_pointer_enter,
+            tray::tray_popover_pointer_leave,
+            tray::set_tray_popover_size,
+            tray::hide_tray_popover,
+            tray::tray_open_main_window,
+            tray::tray_quit_app,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

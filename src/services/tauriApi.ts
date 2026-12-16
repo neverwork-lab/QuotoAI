@@ -1,6 +1,7 @@
 // Keep Rust command names and IPC argument shapes in one place.
 import { invoke } from "@tauri-apps/api/core";
 import type { CardAppearance } from "../dashboard/cardAppearance";
+import type { TrayAppearance } from "../dashboard/trayAppearance";
 import {
   AccountMetaPatch,
   AccountRecord,
@@ -10,7 +11,17 @@ import {
 
 export interface AppPreferences {
   cardAppearance?: CardAppearance;
+  trayAppearance?: TrayAppearance;
   dismissedUpdateVersion?: string | null;
+  language?: "zh-CN" | "en";
+  /** When true, homepage cards show full account names. */
+  revealAccountNames?: boolean;
+}
+
+export interface TraySnapshot {
+  accounts: AccountRecord[];
+  preferences: AppPreferences | null;
+  isDev: boolean;
 }
 
 export function isTauriRuntime(): boolean {
@@ -105,4 +116,39 @@ export async function updateAccountMeta(
 
 export async function deleteAccount(accountId: string): Promise<void> {
   return invoke<void>("delete_account", { accountId });
+}
+
+export async function getTraySnapshot(): Promise<TraySnapshot> {
+  return invoke<TraySnapshot>("get_tray_snapshot");
+}
+
+export async function trayPopoverPointerEnter(): Promise<void> {
+  return invoke<void>("tray_popover_pointer_enter");
+}
+
+export async function trayPopoverPointerLeave(): Promise<void> {
+  return invoke<void>("tray_popover_pointer_leave");
+}
+
+export async function setTrayPopoverSize(
+  width: number,
+  height: number,
+): Promise<void> {
+  return invoke<void>("set_tray_popover_size", { width, height });
+}
+
+export async function hideTrayPopover(): Promise<void> {
+  return invoke<void>("hide_tray_popover");
+}
+
+export async function trayOpenMainWindow(
+  settingsTab?: "card" | "tray",
+): Promise<void> {
+  return invoke<void>("tray_open_main_window", {
+    settingsTab: settingsTab ?? null,
+  });
+}
+
+export async function trayQuitApp(): Promise<void> {
+  return invoke<void>("tray_quit_app");
 }

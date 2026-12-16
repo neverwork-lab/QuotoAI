@@ -1,8 +1,11 @@
+import { listen } from "@tauri-apps/api/event";
 import {
   ArrowUpCircle,
   CheckCircle2,
   FlaskConical,
   FolderInput,
+  Eye,
+  EyeOff,
   Globe,
   Loader2,
   Menu,
@@ -23,13 +26,17 @@ import { DeleteAccountDialog } from "./components/DeleteAccountDialog";
 import { EditAccountDialog } from "./components/EditAccountDialog";
 import { ErrorDialog } from "./components/ErrorDialog";
 import { ReauthorizeDialog } from "./components/ReauthorizeDialog";
-import { SettingsPage } from "./components/SettingsPage";
+import { SettingsPage, type SettingsTab } from "./components/SettingsPage";
 import {
   clearLegacyCardAppearance,
   readLegacyCardAppearance,
   sanitizeCardAppearance,
   type CardAppearance,
 } from "./dashboard/cardAppearance";
+import {
+  sanitizeTrayAppearance,
+  type TrayAppearance,
+} from "./dashboard/trayAppearance";
 import { useAccountDashboard } from "./dashboard/useAccountDashboard";
 import * as api from "./services/tauriApi";
 import {
@@ -44,10 +51,13 @@ export default function App() {
   const { t, i18n } = useTranslation();
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("card");
   const [cardAppearance, setCardAppearance] = useState<CardAppearance>({});
+  const [trayAppearance, setTrayAppearance] = useState<TrayAppearance>({});
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<
     string | null
   >(null);
+  const [revealAccountNames, setRevealAccountNames] = useState(true);
   const preferencesRef = useRef<api.AppPreferences>({});
   const overviewId = useId();
   const overviewButton = useRef<HTMLButtonElement>(null);
@@ -104,13 +114,25 @@ export default function App() {
         const stored = await api.loadPreferences();
         if (!active) return;
         if (stored) {
+          const lang =
+            stored.language === "zh-CN" || stored.language === "en"
+              ? stored.language
+              : undefined;
           const sanitized: api.AppPreferences = {
             cardAppearance: sanitizeCardAppearance(stored.cardAppearance),
+            trayAppearance: sanitizeTrayAppearance(stored.trayAppearance),
             dismissedUpdateVersion: stored.dismissedUpdateVersion ?? null,
+            revealAccountNames: stored.revealAccountNames !== false,
+            ...(lang ? { language: lang } : {}),
           };
           preferencesRef.current = sanitized;
           setCardAppearance(sanitized.cardAppearance ?? {});
+          setTrayAppearance(sanitized.trayAppearance ?? {});
           setDismissedUpdateVersion(sanitized.dismissedUpdateVersion ?? null);
+          setRevealAccountNames(sanitized.revealAccountNames !== false);
+          if (lang && i18n.language !== lang) {
+            void i18n.changeLanguage(lang);
+          }
           return;
         }
         const legacyAppearance = readLegacyCardAppearance();
@@ -124,6 +146,7 @@ export default function App() {
           };
           preferencesRef.current = migrated;
           setCardAppearance(migrated.cardAppearance ?? {});
+          setTrayAppearance(migrated.trayAppearance ?? {});
           setDismissedUpdateVersion(migrated.dismissedUpdateVersion ?? null);
           await api.savePreferences(migrated);
           clearLegacyCardAppearance();
@@ -135,6 +158,26 @@ export default function App() {
     })();
     return () => {
       active = false;
+    };
+  }, [inTauri, i18n]);
+
+  useEffect(() => {
+    if (!inTauri) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen<string>("open-settings-tab", (event) => {
+      if (disposed) return;
+      setSettingsTab(event.payload === "tray" ? "tray" : "card");
+      setSettingsOpen(true);
+    })
+      .then((cleanup) => {
+        if (disposed) cleanup();
+        else unlisten = cleanup;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
     };
   }, [inTauri]);
 
@@ -163,7 +206,33 @@ export default function App() {
   };
 
   const toggleLanguage = () => {
-    void i18n.changeLanguage(i18n.language === "zh-CN" ? "en" : "zh-CN");
+    const nextLang = i18n.language === "zh-CN" ? "en" : "zh-CN";
+    void i18n.changeLanguage(nextLang);
+    const nextPrefs: api.AppPreferences = {
+      ...preferencesRef.current,
+      language: nextLang,
+    };
+    preferencesRef.current = nextPrefs;
+    if (inTauri) {
+      void api.savePreferences(nextPrefs).catch((err) => {
+        console.warn("Failed to persist language preference", err);
+      });
+    }
+  };
+
+  const toggleRevealAccountNames = () => {
+    const next = !revealAccountNames;
+    setRevealAccountNames(next);
+    const nextPrefs: api.AppPreferences = {
+      ...preferencesRef.current,
+      revealAccountNames: next,
+    };
+    preferencesRef.current = nextPrefs;
+    if (inTauri) {
+      void api.savePreferences(nextPrefs).catch((err) => {
+        console.warn("Failed to persist account name visibility", err);
+      });
+    }
   };
 
   if (settingsOpen) {
@@ -172,18 +241,21 @@ export default function App() {
         <SettingsPage
           accounts={accounts}
           appearance={cardAppearance}
+          trayAppearance={trayAppearance}
+          initialTab={settingsTab}
           onClose={() => setSettingsOpen(false)}
-          onSave={async (appearance) => {
+          onSave={async (saved) => {
             const next: api.AppPreferences = {
               ...preferencesRef.current,
-              cardAppearance: appearance,
+              cardAppearance: saved.cardAppearance,
+              trayAppearance: saved.trayAppearance,
             };
             if (inTauri) {
               await api.savePreferences(next);
             }
             preferencesRef.current = next;
-            setCardAppearance(appearance);
-            setSettingsOpen(false);
+            setCardAppearance(saved.cardAppearance);
+            setTrayAppearance(saved.trayAppearance);
           }}
         />
       </div>
@@ -248,6 +320,28 @@ export default function App() {
               <RefreshCw size={13} className={refreshing ? "spin" : ""} />
               <span className="header-secondary-label">{t("refreshAll")}</span>
             </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={toggleRevealAccountNames}
+              aria-pressed={revealAccountNames}
+              aria-label={
+                revealAccountNames
+                  ? t("hideAccountNames")
+                  : t("revealAccountNames")
+              }
+              title={
+                revealAccountNames
+                  ? t("hideAccountNames")
+                  : t("revealAccountNames")
+              }
+            >
+              {revealAccountNames ? (
+                <Eye size={14} aria-hidden="true" />
+              ) : (
+                <EyeOff size={14} aria-hidden="true" />
+              )}
+            </button>
             {inTauri && !demoMode && (
               <button
                 className="icon-btn"
@@ -274,7 +368,10 @@ export default function App() {
               className="icon-btn"
               aria-label={t("cardStyle.personalize")}
               title={t("cardStyle.personalizeHint")}
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => {
+                setSettingsTab("card");
+                setSettingsOpen(true);
+              }}
             >
               <SlidersHorizontal size={15} aria-hidden="true" />
               <span className="header-secondary-label">
@@ -413,6 +510,7 @@ export default function App() {
           <AccountGroups
             accounts={accounts}
             appearance={cardAppearance}
+            revealAccountNames={revealAccountNames}
             visibleProviders={visibleProviders}
             filter={filter}
             onEdit={setEditingAccount}
@@ -423,8 +521,6 @@ export default function App() {
           />
         )}
       </div>
-
-      <footer className="footer-hint">{t("trayHint")}</footer>
 
       {toast &&
         createPortal(

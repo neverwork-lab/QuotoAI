@@ -1,0 +1,329 @@
+html.tray-popover-root,
+html.tray-popover-root body,
+html.tray-popover-root #root {
+  background: transparent !important;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  overflow: hidden;
+  user-select: none;
+}
+
+.tray-popover-window {
+  width: 268px;
+  padding: 8px;
+  background: transparent;
+}
+
+.tray-popover-shell {
+  width: 100%;
+  max-width: 252px;
+  background: rgba(16, 20, 28, 0.96);
+  color: var(--text-primary);
+  border: 1px solid #2b3444;
+  border-radius: 14px;
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.52),
+    0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.tray-popover-shell.is-preview {
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.tray-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tray-popover-title-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tray-popover-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tray-popover-dev-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  flex-shrink: 0;
+}
+
+.tray-popover-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.tray-popover-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease,
+    border-color 0.14s ease;
+
+  &:hover:not(:disabled) {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.06);
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.65;
+  }
+}
+
+.tray-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  max-height: 360px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #2e3746 transparent;
+}
+
+.tray-popover-account {
+  --tray-tone: var(--border-subtle);
+  background: rgba(22, 27, 36, 0.92);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tray-popover-account.is-current {
+  border-color: color-mix(
+    in srgb,
+    var(--tray-accent, #34d399) 42%,
+    transparent
+  );
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--tray-accent, #34d399) 11%, transparent),
+      transparent 48%
+    ),
+    rgba(22, 27, 36, 0.96);
+}
+
+.tray-popover-account-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tray-popover-account-identity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tray-popover-provider-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.tray-popover-account-name {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.tray-popover-active-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tray-accent, var(--green));
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--tray-accent, var(--green)) 25%, transparent);
+  flex-shrink: 0;
+}
+
+.tray-popover-quotas {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tray-popover-quota-item {
+  --quota-color: var(--green);
+  --quota-track: #252c38;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+
+  &.mid {
+    --quota-color: var(--amber);
+  }
+
+  &.zero {
+    --quota-color: var(--red);
+  }
+}
+
+.tray-popover-quota-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.tray-popover-quota-left {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tray-popover-quota-label {
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tray-popover-quota-reset {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.tray-popover-quota-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tray-popover-quota-pct {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--quota-color);
+  font-variant-numeric: tabular-nums;
+}
+
+.tray-popover-ring {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  mask-image: radial-gradient(transparent 4.5px, #000 5px);
+  flex-shrink: 0;
+}
+
+.tray-popover-bar-track {
+  height: 4px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--quota-track);
+  overflow: hidden;
+}
+
+.tray-popover-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--quota-color);
+  transition: width 0.25s ease;
+}
+
+.tray-popover-status {
+  font-size: 11px;
+  color: var(--amber);
+}
+
+.tray-popover-empty {
+  padding: 18px 10px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.tray-popover-footer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 7px 10px 9px;
+  border-top: 1px solid var(--border-subtle);
+  background: rgba(12, 16, 23, 0.72);
+}
+
+.tray-popover-footer-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease,
+    border-color 0.14s ease;
+
+  &:hover:not(:disabled) {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.08);
+    border-color: var(--border-subtle);
+  }
+
+  &.danger:hover:not(:disabled) {
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.14);
+    border-color: rgba(239, 68, 68, 0.28);
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+}

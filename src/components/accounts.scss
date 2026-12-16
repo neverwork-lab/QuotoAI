@@ -2,137 +2,22 @@ $three-column-width: 1240px;
 $two-column-width: 900px;
 $single-column-width: 580px;
 
-/* The outer grid packs provider groups. Each group lays out its own cards. */
-.groups-flow-grid {
-  --grid-cols: 4;
-  --card-min-width: clamp(174px, 17vw, 224px);
-  --card-max-width: 340px;
-  --card-gap: clamp(6px, 0.8vw, 10px);
+/* Flat account cards: provider order, then add order — no group containers. */
+.accounts-flow-grid {
+  --card-min-width: clamp(260px, 28vw, 340px);
+  --card-gap: clamp(8px, 1vw, 12px);
   display: grid;
-  grid-template-columns: repeat(var(--grid-cols), minmax(0, 1fr));
-  grid-auto-flow: dense;
-  gap: var(--panel-gap);
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, var(--card-min-width)), 1fr)
+  );
+  gap: var(--card-gap);
   align-items: stretch;
 }
 
-@media (max-width: $three-column-width) {
-  .groups-flow-grid {
-    --grid-cols: 3;
-  }
-}
-
-@media (max-width: $two-column-width) {
-  .groups-flow-grid {
-    --grid-cols: 2;
-  }
-}
-
-@media (max-width: $single-column-width) {
-  .groups-flow-grid {
-    --grid-cols: 1;
-  }
-}
-
-.provider-group-box {
-  background: rgba(255, 255, 255, 0.016);
-  border: 1px solid var(--border-subtle);
-  border-radius: 14px;
-  padding: clamp(6px, 0.8vw, 10px);
-  display: flex;
-  flex-direction: column;
-  gap: var(--card-space);
-  min-width: 0;
-}
-
-.provider-group-box.span-1 {
-  grid-column: span 1;
-}
-.provider-group-box.span-2 {
-  grid-column: span 2;
-}
-.provider-group-box.span-3 {
-  grid-column: span 3;
-}
-.provider-group-box.span-full {
-  grid-column: 1 / -1;
-}
-
-@media (max-width: $three-column-width) {
-  .provider-group-box.span-3 {
-    grid-column: 1 / -1;
-  }
-}
-
-@media (max-width: $two-column-width) {
-  .provider-group-box.span-2,
-  .provider-group-box.span-3 {
-    grid-column: 1 / -1;
-  }
-}
-
-@media (max-width: $single-column-width) {
-  .provider-group-box.span-1,
-  .provider-group-box.span-2,
-  .provider-group-box.span-3 {
-    grid-column: 1 / -1;
-  }
-}
-
-.group-box-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 2px 4px;
-}
-
-.group-box-title {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-.group-box-count {
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 999px;
-}
-
-.group-cards-grid {
-  // The actual group width determines how many readable tracks fit, up to four.
-  // Short rows also get a width cap so an isolated card does not fill the window.
-  display: grid;
-  grid-template-columns: repeat(
-    auto-fit,
-    minmax(
-      min(
-        100%,
-        max(var(--card-min-width), calc((100% - 3 * var(--card-gap)) / 4))
-      ),
-      1fr
-    )
-  );
-  max-inline-size: calc(
-    var(--row-card-count) * var(--card-max-width) +
-      (var(--row-card-count) - 1) * var(--card-gap)
-  );
-  gap: var(--card-gap);
-  align-items: start;
-}
-
-.provider-pill-tag {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  padding: 1px 6px;
-  border-radius: 4px;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
+.accounts-flow-grid.is-measuring .account-card {
+  min-height: 0 !important;
+  height: auto !important;
 }
 
 .account-card {
@@ -142,11 +27,16 @@ $single-column-width: 580px;
   border-radius: 12px;
   padding: clamp(8px, 1.15vw, 14px);
   min-inline-size: 0;
+  /* Equalize to the tallest card; width still tracks the responsive grid. */
+  min-height: var(--equal-card-height, auto);
+  height: 100%;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: var(--card-space);
   position: relative;
   overflow: hidden;
+  box-sizing: border-box;
   transition:
     border-color 0.15s ease,
     background 0.15s ease,
@@ -187,144 +77,195 @@ $single-column-width: 580px;
     var(--bg-card-hover);
 }
 
-.card-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: flex-start;
-  gap: 2px var(--card-space);
-  margin-bottom: var(--card-space);
-}
-
-.card-title-group {
+.card-body {
   display: flex;
-  align-items: center;
-  gap: clamp(5px, 0.8vw, 10px);
+  flex-direction: column;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
-.provider-badge {
-  width: clamp(21px, 2.6vw, 27px);
-  height: clamp(21px, 2.6vw, 27px);
-  flex-shrink: 0;
-  border-radius: 7px;
+.card-header {
   display: grid;
-  place-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px 10px;
+  padding-bottom: clamp(10px, 1.2vw, 12px);
+  margin-bottom: clamp(10px, 1.2vw, 14px);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-.account-name {
-  min-inline-size: 0;
-  font-size: clamp(13px, 1.35vw, 14px);
-  font-weight: 600;
+.provider-badge {
+  width: clamp(28px, 3vw, 32px);
+  height: clamp(28px, 3vw, 32px);
+  flex-shrink: 0;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  align-self: center;
+}
+
+.card-identity {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.card-identity-provider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: clamp(13.5px, 1.4vw, 15px);
+  font-weight: 650;
   color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.card-identity-account {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+
+.card-account-prefix {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.account-meta {
-  grid-column: 1 / -1;
-  font-size: 11px;
-  color: var(--text-muted);
+.card-membership {
   display: flex;
-  align-items: center;
-  gap: 2px 5px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+  max-width: none;
 }
 
 .account-identity-badge {
   flex-shrink: 0;
-  padding: 2px 5px;
-  border: 1px solid var(--border-subtle);
+  padding: 2px 7px;
   border-radius: 5px;
-  color: var(--text-secondary);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.2;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.account-plan-badge {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.2;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid
+    color-mix(in srgb, var(--provider-accent, #60a5fa) 42%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--provider-accent, #60a5fa) 18%,
+    transparent
+  );
+  color: color-mix(in srgb, var(--provider-accent, #60a5fa) 85%, white);
+}
+
+.card-price {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .account-current-badge {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  border: 1px solid
-    color-mix(in srgb, var(--current-accent, #34d399) 55%, transparent);
-  background: color-mix(
-    in srgb,
-    var(--current-accent, #34d399) 22%,
-    transparent
-  );
+  justify-content: center;
   color: var(--current-accent, #34d399);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  line-height: 1.2;
-  white-space: nowrap;
+  line-height: 0;
 }
 
-.account-meta:empty {
-  display: none;
-}
-
-.account-meta > span {
-  max-inline-size: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.card-header-actions {
+.card-bottom {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: clamp(2px, 0.4vw, 4px);
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+  min-height: 28px;
+}
+
+.account-renewal {
+  display: inline-flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.account-renewal-label {
   flex-shrink: 0;
 }
 
-.card-icon-btn {
-  width: clamp(24px, 2.5vw, 26px);
-  height: clamp(24px, 2.5vw, 26px);
-  border-radius: 7px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-muted);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
+.account-renewal[data-compact="1"] .account-renewal-label {
+  display: none;
 }
 
-.card-icon-btn:hover {
-  color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.07);
+.account-renewal-date {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.card-icon-btn.danger:hover {
-  color: var(--red);
-  background: rgba(239, 68, 68, 0.12);
+.account-renewal-spacer {
+  flex: 1;
+  min-width: 0;
 }
 
-.card-icon-btn.account-switch-button {
+.card-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.card-footer-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  width: auto;
-  min-width: 24px;
-  padding-inline: 5px;
-  border-color: var(--border-subtle);
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
   color: var(--text-secondary);
   font-size: 11px;
+  line-height: 1;
   white-space: nowrap;
+  cursor: pointer;
 
   &:disabled {
     cursor: wait;
     opacity: 0.65;
-  }
-}
-
-@container quota-card (max-width: 280px) {
-  .account-switch-button span {
-    display: none;
   }
 }
 
@@ -350,7 +291,7 @@ $single-column-width: 580px;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 13px;
   gap: 4px;
   margin-bottom: 3px;
 }
@@ -370,13 +311,23 @@ $single-column-width: 580px;
 }
 
 .quota-reset {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-secondary);
   white-space: nowrap;
+}
+
+.quota-reset-compact {
+  display: none;
+}
+
+/* Personalization: always prefer compact wording when space allows. */
+.quota-reset.prefer-compact .quota-reset-full {
+  display: none;
+}
+
+.quota-reset.prefer-compact .quota-reset-compact {
+  display: inline;
 }
 
 .quota-pct {
@@ -392,14 +343,19 @@ $single-column-width: 580px;
   margin-inline-start: 0.3em;
 }
 
-@container quota-card (max-width: 225px) {
-  .quota-remaining-label {
+/* Narrow card: keep reset visible, but use 12h30m instead of full wording. */
+@container quota-card (max-width: 300px) {
+  .quota-reset:not(.prefer-compact) .quota-reset-full {
     display: none;
+  }
+
+  .quota-reset:not(.prefer-compact) .quota-reset-compact {
+    display: inline;
   }
 }
 
-@container quota-card (max-width: 185px) {
-  .quota-reset {
+@container quota-card (max-width: 225px) {
+  .quota-remaining-label {
     display: none;
   }
 }

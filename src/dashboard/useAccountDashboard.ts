@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useTranslation } from "react-i18next";
@@ -135,6 +136,26 @@ export function useAccountDashboard() {
   const dismissError = useCallback(() => setErrorNotice(null), []);
 
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
+  useEffect(() => {
+    if (!inTauri || simulation) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen<AccountRecord[]>("accounts-updated", (event) => {
+      if (!disposed) {
+        setRealAccounts(event.payload);
+      }
+    })
+      .then((cleanup) => {
+        if (disposed) cleanup();
+        else unlisten = cleanup;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [inTauri, simulation]);
 
   const refreshQuotas = useCallback(
     () =>

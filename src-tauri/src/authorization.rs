@@ -487,7 +487,12 @@ async fn finish_login(
         return;
     };
     match persist_authorized_account(&state, id, account, secret, expected_account_id).await {
-        Ok(true) => crate::tray::reveal_main_window(app),
+        Ok(true) => {
+            if let Ok(accounts) = state.vault.lock().await.load_accounts() {
+                crate::tray::sync_accounts(app, &accounts);
+            }
+            crate::tray::reveal_main_window(app);
+        }
         Ok(false) => {}
         Err(err) => {
             sessions
