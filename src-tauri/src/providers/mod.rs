@@ -5,7 +5,6 @@ pub mod claude;
 pub mod codex;
 pub mod copilot;
 pub mod cursor;
-#[cfg(windows)]
 pub mod desktop_launch;
 
 use base64::Engine;

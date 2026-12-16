@@ -21,6 +21,7 @@ use crate::providers::{QuotaRefresh, decode_jwt_claims};
 const KEYRING_SERVICE: &str = "gemini";
 const KEYRING_USER: &str = "antigravity";
 const KEYRING_PREFIX: &str = "go-keyring-base64:";
+pub(crate) const QUOTA_GRANT_KEY: &str = "quotoai_quota_grant";
 const CLOUDCODE_QUOTA_URL: &str =
     "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary";
 const CLOUDCODE_PLAN_URL: &str =
@@ -161,28 +162,32 @@ fn read_live_raw() -> Result<String> {
     read_legacy_raw()
 }
 
-fn read_legacy_raw() -> Result<String> {
-    if let Ok(entry) = keyring_entry() {
-        // go-keyring on Windows stores raw UTF-8 bytes in the credential blob
-        if let Ok(bytes) = entry.get_secret() {
-            if let Ok(s) = String::from_utf8(bytes) {
-                if !s.trim().is_empty() {
-                    return Ok(s);
-                }
-            }
-        }
-        if let Ok(s) = entry.get_password() {
-            if !s.trim().is_empty() {
-                return Ok(s);
-            }
-        }
+fn read_legacy_keyring_raw() -> Option<String> {
+    let entry = keyring_entry().ok()?;
+    // go-keyring on Windows stores raw UTF-8 bytes in the credential blob
+    if let Ok(bytes) = entry.get_secret()
+        && let Ok(s) = String::from_utf8(bytes)
+        && !s.trim().is_empty()
+    {
+        return Some(s);
     }
-    if let Some(path) = fallback_token_path() {
-        if let Ok(s) = fs::read_to_string(path) {
-            if !s.trim().is_empty() {
-                return Ok(s);
-            }
-        }
+    if let Ok(s) = entry.get_password()
+        && !s.trim().is_empty()
+    {
+        return Some(s);
+    }
+    None
+}
+
+fn read_legacy_file_raw() -> Option<String> {
+    let path = fallback_token_path()?;
+    let s = fs::read_to_string(path).ok()?;
+    (!s.trim().is_empty()).then_some(s)
+}
+
+fn read_legacy_raw() -> Result<String> {
+    if let Some(raw) = read_legacy_keyring_raw().or_else(read_legacy_file_raw) {
+        return Ok(raw);
     }
     Err(AppError::NotFound(
         "No active Antigravity OAuth session found in OS keyring or ~/.gemini".into(),
@@ -327,17 +332,12 @@ pub async fn fetch_quota(http: &reqwest::Client, secret: &mut Value) -> Result<Q
         return Ok(probe.quota);
     }
 
-    // A unified grant can return per-model data only. Reuse the old quota
+    // A unified grant can return per-model data only. Reuse a non-unified quota
     // grant if it belongs to this account, without replacing the switch grant.
     if secret["unified"].as_bool() == Some(true)
-        && let Some(legacy) = read_legacy_raw()
-            .ok()
-            .and_then(|raw| decode_keyring_value(&raw).ok())
-            .filter(|legacy| can_use_legacy_quota(secret, legacy))
-        && let Ok(legacy_probe) = fetch_session_quota_probe(http, &legacy).await
-        && !legacy_probe.quota.bars.is_empty()
+        && let Some(legacy_quota) = try_legacy_quota_grants(http, secret).await
     {
-        return Ok(legacy_probe.quota);
+        return Ok(legacy_quota);
     }
 
     let mut fallback = probe
@@ -368,6 +368,54 @@ struct SessionQuotaProbe {
     quota: QuotaRefresh,
     summary_body: Option<Value>,
     project: Option<String>,
+}
+
+async fn try_legacy_quota_grants(
+    http: &reqwest::Client,
+    secret: &mut Value,
+) -> Option<QuotaRefresh> {
+    let current_rt = secret["token"]["refresh_token"].as_str().map(str::to_owned);
+    let candidates = [
+        secret
+            .get(QUOTA_GRANT_KEY)
+            .cloned()
+            .filter(Value::is_object),
+        read_legacy_keyring_raw().and_then(|raw| decode_keyring_value(&raw).ok()),
+        read_legacy_file_raw().and_then(|raw| decode_keyring_value(&raw).ok()),
+    ];
+
+    for mut candidate in candidates.into_iter().flatten() {
+        if candidate["unified"].as_bool() == Some(true) {
+            continue;
+        }
+        let candidate_rt = candidate["token"]["refresh_token"].as_str();
+        if current_rt.is_some() && candidate_rt == current_rt.as_deref() {
+            continue;
+        }
+        if let Ok(Some(refreshed)) = browser::refresh_if_needed(http, &candidate).await {
+            candidate = refreshed;
+        }
+        if let Ok((mut acc, _)) = account_from_bundle(&candidate, false)
+            && acc.email == "antigravity@gmail.com"
+        {
+            resolve_userinfo(http, &mut acc, &mut candidate).await;
+        }
+        if !can_use_legacy_quota(secret, &candidate) {
+            continue;
+        }
+        if let Ok(legacy_probe) = fetch_session_quota_probe(http, &candidate).await
+            && !legacy_probe.quota.bars.is_empty()
+        {
+            if let Some(obj) = candidate.as_object_mut() {
+                obj.remove(QUOTA_GRANT_KEY);
+            }
+            if let Some(obj) = secret.as_object_mut() {
+                obj.insert(QUOTA_GRANT_KEY.into(), candidate);
+            }
+            return Some(legacy_probe.quota);
+        }
+    }
+    None
 }
 
 fn can_use_legacy_quota(current: &Value, legacy: &Value) -> bool {
@@ -559,48 +607,63 @@ fn parse_plan(body: &Value) -> Option<String> {
 
 pub fn parse_cloudcode_quota(body: &Value) -> (Vec<QuotaBar>, Option<String>, String) {
     let groups = body["groups"].as_array().cloned().unwrap_or_default();
-    let mut bars = Vec::new();
+    let mut bars: Vec<QuotaBar> = Vec::new();
     let mut short_reset = None;
     let mut weekly_reset = None;
 
     for g in &groups {
-        let Some(family) = quota_family(g["displayName"].as_str().unwrap_or("")) else {
-            continue;
-        };
-        let [key5h, key_weekly] = family;
-
+        let group_family = quota_family(g["displayName"].as_str().unwrap_or(""));
         let Some(buckets) = g["buckets"].as_array() else {
             continue;
         };
-        // Prefer the service's windowed model groups when present.
-        for (window, key) in [("5h", key5h), ("weekly", key_weekly)] {
-            if let Some(bucket) = buckets
+
+        // Emit 5h before weekly within each group when both are present.
+        let mut group_entries: Vec<(&'static str, bool, &Value)> = Vec::new();
+        for bucket in buckets {
+            let Some((key, is_short)) = resolve_windowed_bucket(group_family, bucket) else {
+                continue;
+            };
+            if group_entries
                 .iter()
-                .find(|b| b["window"].as_str() == Some(window))
+                .all(|(existing, _, _)| *existing != key)
             {
-                // proto3 JSON omits zero values, so a missing fraction means exhausted.
-                let frac = bucket["remainingFraction"]
-                    .as_f64()
-                    .unwrap_or(0.0)
-                    .clamp(0.0, 1.0);
-                let reset_time = bucket["resetTime"].as_str().and_then(|iso| {
-                    chrono::DateTime::parse_from_rfc3339(iso)
-                        .ok()
-                        .map(|time| (iso, time))
-                });
-                bars.push(QuotaBar {
-                    label_key: key.to_owned(),
-                    remaining_pct: (frac * 100.0).round() as u8,
-                    reset_time_iso: reset_time.as_ref().map(|(iso, _)| (*iso).to_owned()),
-                });
-                let reset = if window == "5h" {
-                    &mut short_reset
-                } else {
-                    &mut weekly_reset
-                };
-                if reset.is_none() {
-                    *reset = reset_time;
-                }
+                group_entries.push((key, is_short, bucket));
+            }
+        }
+        group_entries.sort_by_key(|(key, _, _)| match *key {
+            "agGemini5h" => 0,
+            "agGeminiWeekly" => 1,
+            "agClaude5h" => 2,
+            "agClaudeWeekly" => 3,
+            _ => 4,
+        });
+
+        for (key, is_short, bucket) in group_entries {
+            if bars.iter().any(|existing| existing.label_key == key) {
+                continue;
+            }
+            // proto3 JSON omits zero values, so a missing fraction means exhausted.
+            let frac = bucket["remainingFraction"]
+                .as_f64()
+                .unwrap_or(0.0)
+                .clamp(0.0, 1.0);
+            let reset_time = bucket["resetTime"].as_str().and_then(|iso| {
+                chrono::DateTime::parse_from_rfc3339(iso)
+                    .ok()
+                    .map(|time| (iso, time))
+            });
+            bars.push(QuotaBar {
+                label_key: key.to_owned(),
+                remaining_pct: (frac * 100.0).round() as u8,
+                reset_time_iso: reset_time.as_ref().map(|(iso, _)| (*iso).to_owned()),
+            });
+            let reset = if is_short {
+                &mut short_reset
+            } else {
+                &mut weekly_reset
+            };
+            if reset.is_none() {
+                *reset = reset_time;
             }
         }
     }
@@ -614,6 +677,62 @@ pub fn parse_cloudcode_quota(body: &Value) -> (Vec<QuotaBar>, Option<String>, St
         .format("%m-%d %H:%M")
         .to_string();
     (bars, Some(iso.to_owned()), label)
+}
+
+fn resolve_windowed_bucket(
+    group_family: Option<[&'static str; 2]>,
+    bucket: &Value,
+) -> Option<(&'static str, bool)> {
+    let bucket_id = bucket["bucketId"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if matches!(bucket_id.as_str(), "argon" | "argon:5h" | "argon:weekly")
+        || bucket_id.starts_with("gemini-argon")
+    {
+        return None;
+    }
+
+    let window = bucket["window"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let is_short = if matches!(window.as_str(), "5h" | "hour") {
+        true
+    } else if matches!(window.as_str(), "weekly" | "week" | "7d") {
+        false
+    } else if window.is_empty() && (bucket_id.ends_with("-5h") || bucket_id.ends_with(":5h")) {
+        true
+    } else if window.is_empty()
+        && (bucket_id.ends_with("-weekly")
+            || bucket_id.ends_with(":weekly")
+            || bucket_id.ends_with("-7d")
+            || bucket_id.ends_with(":7d"))
+    {
+        false
+    } else {
+        return None;
+    };
+
+    let family = group_family.or_else(|| {
+        if bucket_id.starts_with("gemini-") || bucket_id.starts_with("gemini:") {
+            Some(GEMINI_QUOTA)
+        } else if bucket_id.starts_with("3p-")
+            || bucket_id.starts_with("3p:")
+            || bucket_id.starts_with("claude-")
+            || bucket_id.starts_with("claude:")
+            || bucket_id.starts_with("gpt-")
+            || bucket_id.starts_with("gpt:")
+        {
+            Some(CLAUDE_GPT_QUOTA)
+        } else {
+            None
+        }
+    })?;
+
+    Some((if is_short { family[0] } else { family[1] }, is_short))
 }
 
 const GEMINI_QUOTA: [&str; 2] = ["agGemini5h", "agGeminiWeekly"];
@@ -987,5 +1106,34 @@ mod tests {
         assert_eq!(bars[1].label_key, "agClaude5h");
         assert_eq!(bars[1].remaining_pct, 0);
         assert_eq!(iso.as_deref(), Some("2026-12-16T05:00:00Z"));
+    }
+
+    #[test]
+    fn parses_windowed_bucket_ids_and_skips_retired_argon_buckets() {
+        let body = serde_json::json!({
+            "groups": [
+                {
+                    "displayName": "All Models",
+                    "buckets": [
+                        { "bucketId": "gemini-weekly", "remainingFraction": 0.42, "resetTime": "2026-12-23T00:00:00Z" },
+                        { "bucketId": "gemini-5h", "remainingFraction": 0.90, "resetTime": "2026-12-16T18:00:00Z" },
+                        { "bucketId": "gemini-argon-wtu-weekly", "remainingFraction": 0.05 },
+                        { "bucketId": "3p-weekly", "remainingFraction": 0.77, "resetTime": "2026-12-24T00:00:00Z" },
+                        { "bucketId": "3p-5h", "remainingFraction": 1.0 }
+                    ]
+                }
+            ]
+        });
+        let (bars, iso, _) = parse_cloudcode_quota(&body);
+        assert_eq!(bars.len(), 4);
+        assert_eq!(bars[0].label_key, "agGemini5h");
+        assert_eq!(bars[0].remaining_pct, 90);
+        assert_eq!(bars[1].label_key, "agGeminiWeekly");
+        assert_eq!(bars[1].remaining_pct, 42);
+        assert_eq!(bars[2].label_key, "agClaude5h");
+        assert_eq!(bars[2].remaining_pct, 100);
+        assert_eq!(bars[3].label_key, "agClaudeWeekly");
+        assert_eq!(bars[3].remaining_pct, 77);
+        assert_eq!(iso.as_deref(), Some("2026-12-16T18:00:00Z"));
     }
 }

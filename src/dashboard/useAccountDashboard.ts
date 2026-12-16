@@ -92,7 +92,8 @@ export function useAccountDashboard() {
   const switchingAccount = useRef(false);
   const launchingClient = useRef(false);
   const canSwitchDesktop = !simulation && /Windows/i.test(navigator.userAgent);
-  const canLaunchDesktop = canSwitchDesktop;
+  // Launch/focus works on Windows, macOS, and Linux; account switching stays Windows-only.
+  const canLaunchDesktop = !simulation;
   // Invalidate pending add-account UI responses when the dialog closes.
   const addRequest = useRef(0);
   const toastTimer = useRef<number | undefined>(undefined);

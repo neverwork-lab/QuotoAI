@@ -260,6 +260,14 @@ export default function App() {
             setCardAppearance(saved.cardAppearance);
             setTrayAppearance(saved.trayAppearance);
           }}
+          onReauthorize={
+            inTauri && !demoMode
+              ? (account) => {
+                  setSettingsOpen(false);
+                  handleReauthorize(account);
+                }
+              : undefined
+          }
         />
       </div>
     );
