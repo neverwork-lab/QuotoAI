@@ -623,10 +623,13 @@ fn compute_popover_position(
 }
 
 #[tauri::command]
-pub async fn get_tray_snapshot(state: State<'_, AppState>) -> Result<TraySnapshot> {
-    let vault = state.vault.lock().await;
-    let accounts = vault.load_accounts().unwrap_or_default();
-    let preferences = vault.load_preferences().ok().flatten();
+pub async fn get_tray_snapshot(app: AppHandle, state: State<'_, AppState>) -> Result<TraySnapshot> {
+    // Prefer a live-synced registry so the popover "in use" badge matches the IDE.
+    let accounts = match crate::accounts::load_accounts(app, state.clone()).await {
+        Ok(accounts) => accounts,
+        Err(_) => state.vault.lock().await.load_accounts().unwrap_or_default(),
+    };
+    let preferences = state.vault.lock().await.load_preferences().ok().flatten();
     Ok(TraySnapshot {
         accounts,
         preferences,

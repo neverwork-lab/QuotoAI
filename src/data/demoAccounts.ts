@@ -57,6 +57,8 @@ export const DEMO_ACCOUNTS: AccountRecord[] = [
     bars: [
       { labelKey: "agGemini5h", remainingPct: 0 },
       { labelKey: "agGeminiWeekly", remainingPct: 45 },
+      { labelKey: "agClaude5h", remainingPct: 100 },
+      { labelKey: "agClaudeWeekly", remainingPct: 70 },
     ],
     resetTimeLabel: "今天 13:00",
     stale: false,
@@ -73,6 +75,8 @@ export const DEMO_ACCOUNTS: AccountRecord[] = [
     bars: [
       { labelKey: "agGemini5h", remainingPct: 80 },
       { labelKey: "agGeminiWeekly", remainingPct: 65 },
+      { labelKey: "agClaude5h", remainingPct: 55 },
+      { labelKey: "agClaudeWeekly", remainingPct: 40 },
     ],
     resetTimeLabel: "今天 16:00",
     stale: false,

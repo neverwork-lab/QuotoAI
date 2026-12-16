@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DEMO_ACCOUNTS } from "../data/demoAccounts";
+import { formatErrorMessage } from "../dashboard/errorFormatting";
 import {
   resolveTrayGridColumns,
   resolveTrayPopoverWidth,
@@ -187,10 +188,26 @@ export function TrayPopoverApp() {
         account.provider === "codex"
           ? await api.switchCodexAccount(account.id)
           : await api.switchAntigravityAccount(account.id);
-      setAccounts(next);
+      // Re-load so isCurrent matches live IDE credentials after a settle window.
+      let accounts = next;
+      if (status === "switched" || status === "unconfirmed") {
+        try {
+          accounts = await api.loadAccounts();
+        } catch {
+          // Keep the switch payload if a follow-up load fails.
+        }
+      }
+      setAccounts(accounts);
       setNow(Date.now());
       if (status === "switched") {
-        setSwitchNotice(t(`${switchKey}.switched`, { name: account.name }));
+        const stillTarget = accounts.some(
+          (entry) => entry.id === account.id && entry.isCurrent,
+        );
+        setSwitchNotice(
+          stillTarget
+            ? t(`${switchKey}.switched`, { name: account.name })
+            : t(`${switchKey}.unconfirmed`, { name: account.name }),
+        );
       } else if (status === "reauthorize") {
         setSwitchNotice(t(`${switchKey}.reauthorize`, { name: account.name }));
         void api.trayOpenMainWindow();
@@ -201,9 +218,7 @@ export function TrayPopoverApp() {
       }
     } catch (err) {
       console.warn("Failed to switch account from tray popover", err);
-      setSwitchNotice(
-        err instanceof Error ? err.message : t("errorDialog.switchTitle"),
-      );
+      setSwitchNotice(formatErrorMessage(err) || t("errorDialog.switchTitle"));
     } finally {
       switchingRef.current = false;
       setSwitchingAccountId(null);
@@ -236,7 +251,7 @@ export function TrayPopoverApp() {
     } catch (err) {
       console.warn("Failed to launch desktop client from tray popover", err);
       setSwitchNotice(
-        err instanceof Error ? err.message : t("desktopClient.failedTitle"),
+        formatErrorMessage(err) || t("desktopClient.failedTitle"),
       );
     } finally {
       launchingRef.current = false;

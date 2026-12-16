@@ -54,12 +54,12 @@ const resources = {
       inUseBadge: "使用中",
       inUseHint: "当前本地客户端（如 Codex）正在使用此账号",
       desktopClient: {
-        launch: "启动",
+        launch: "打开",
         launchHint: "打开客户端；已运行则前置窗口",
-        launching: "启动中",
-        launched: "已启动 {{provider}}",
+        launching: "打开中",
+        launched: "已打开 {{provider}}",
         focused: "已切换到 {{provider}}",
-        failedTitle: "启动客户端失败",
+        failedTitle: "打开客户端失败",
       },
       antigravitySwitch: {
         action: "切换",
@@ -70,7 +70,8 @@ const resources = {
           "请先在 Antigravity 桌面端完成一次 Google 登录，再返回这里切换账号。",
         reauthorize:
           "{{name}} 的授权已失效。请点击该卡片的「登录已过期」重新授权。",
-        unconfirmed: "无法确认 Antigravity 已切换。请打开 IDE 检查当前账号。",
+        unconfirmed:
+          "未能确认已切换到 {{name}}。IDE 可能仍停留在原账号，请打开 Antigravity 检查后重试。",
       },
       codexSwitch: {
         action: "切换",
@@ -79,7 +80,8 @@ const resources = {
         switched: "Codex Desktop 已切换至 {{name}}",
         reauthorize:
           "{{name}} 的授权已失效。请点击该卡片的「登录已过期」重新授权。",
-        unconfirmed: "无法确认 Codex Desktop 已切换。请打开应用检查当前账号。",
+        unconfirmed:
+          "未能确认已切换到 {{name}}。请打开 Codex Desktop 检查当前账号后重试。",
       },
       tab_codex: "Codex",
       tab_antigravity: "Antigravity",
@@ -198,7 +200,7 @@ const resources = {
         fixedIdentity:
           "首页卡片始终显示供应商图标、供应商名称与账号前缀；未勾选的会员/操作/额度项会自动隐藏。",
         actions: "操作按钮",
-        launch: "启动客户端",
+        launch: "打开客户端",
         open: "打开链接",
         edit: "编辑",
         delete: "删除",
@@ -217,6 +219,14 @@ const resources = {
         provider: "供应商",
         preview: "卡片预览",
         example: "示例账号 {{number}}",
+        livePreview: "当前账号 · {{name}}",
+        previewAccount: "预览账号 · {{name}}",
+        quotaNoLiveData: "暂无数据",
+        quotaLiveHint:
+          "勾选只控制「已有额度数据」的显示。标注「暂无数据」的项当前接口未返回，主界面不会出现对应行。",
+        antigravityUnifiedWeeklyHint:
+          "「{{name}}」当前使用的是 Antigravity 客户端统一凭证，该接口不返回每周额度。通过浏览器重新授权后即可获取 5 小时与每周双窗口额度。",
+        antigravityReauthorizeWeekly: "通过浏览器授权获取周额度",
         reset: "恢复当前页默认",
         save: "保存",
         saveFailed: "无法保存个性化设置，请重试。",
@@ -339,12 +349,12 @@ const resources = {
       inUseBadge: "In use",
       inUseHint: "This account matches the signed-in local client (e.g. Codex)",
       desktopClient: {
-        launch: "Launch",
+        launch: "Open",
         launchHint: "Open the client, or focus it if already running",
-        launching: "Launching",
-        launched: "Launched {{provider}}",
+        launching: "Opening",
+        launched: "Opened {{provider}}",
         focused: "Focused {{provider}}",
-        failedTitle: "Couldn't launch client",
+        failedTitle: "Couldn't open client",
       },
       antigravitySwitch: {
         action: "Switch",
@@ -356,7 +366,7 @@ const resources = {
         reauthorize:
           "Authorization for {{name}} expired. Use the card's sign-in action to reconnect.",
         unconfirmed:
-          "The switch couldn't be confirmed. Open Antigravity to check the active account.",
+          "Couldn't confirm the switch to {{name}}. Antigravity may still be on the previous account — open the IDE and retry.",
       },
       codexSwitch: {
         action: "Switch",
@@ -366,7 +376,7 @@ const resources = {
         reauthorize:
           "Authorization for {{name}} expired. Use the card's sign-in action to reconnect.",
         unconfirmed:
-          "The switch couldn't be confirmed. Open Codex Desktop to check the active account.",
+          "Couldn't confirm the switch to {{name}}. Open Codex Desktop to check the active account and retry.",
       },
       tab_codex: "Codex",
       tab_antigravity: "Antigravity",
@@ -490,7 +500,7 @@ const resources = {
         fixedIdentity:
           "Cards always show the provider icon, provider name, and account prefix. Unchecked membership, action, and quota items stay hidden.",
         actions: "Actions",
-        launch: "Launch client",
+        launch: "Open client",
         open: "Open link",
         edit: "Edit",
         delete: "Delete",
@@ -509,6 +519,14 @@ const resources = {
         provider: "Provider",
         preview: "Card preview",
         example: "Example account {{number}}",
+        livePreview: "Current account · {{name}}",
+        previewAccount: "Preview account · {{name}}",
+        quotaNoLiveData: "No data yet",
+        quotaLiveHint:
+          "Checkboxes only control quotas that already have live data. Items marked “No data yet” are not returned by the API, so they will not appear on cards.",
+        antigravityUnifiedWeeklyHint:
+          '"{{name}}" currently uses the Antigravity desktop unified credential, which omits weekly windows. Authorize this account in the browser to restore both 5-hour and weekly quotas.',
+        antigravityReauthorizeWeekly: "Authorize in browser for weekly quotas",
         reset: "Restore tab defaults",
         save: "Save",
         saveFailed: "Couldn't save personalization settings. Try again.",
