@@ -19,7 +19,7 @@ export function TrayPopoverApp() {
   const { t, i18n } = useTranslation();
   const inTauri = api.isTauriRuntime();
   const canSwitchDesktop = /Windows/i.test(navigator.userAgent);
-  const canLaunchDesktop = canSwitchDesktop;
+  const canLaunchDesktop = true;
   const [accounts, setAccounts] = useState<AccountRecord[]>(() =>
     inTauri ? [] : DEMO_ACCOUNTS,
   );

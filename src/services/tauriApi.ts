@@ -74,7 +74,7 @@ export function openDesktopClient(provider: ProviderKind) {
   return invoke<DesktopLaunchStatus>("open_desktop_client", { provider });
 }
 
-/** Providers that have a desktop app QuotoAI can launch/focus on Windows. */
+/** Providers that have a desktop app QuotoAI can launch/focus. */
 export function supportsDesktopLaunch(provider: ProviderKind): boolean {
   return (
     provider === "codex" ||

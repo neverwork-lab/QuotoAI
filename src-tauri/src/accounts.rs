@@ -286,17 +286,7 @@ pub async fn switch_codex_account(
 /// Launch the desktop client for a provider, or focus it when already running.
 #[tauri::command]
 pub async fn open_desktop_client(provider: ProviderKind) -> Result<&'static str> {
-    #[cfg(not(windows))]
-    {
-        let _ = provider;
-        Err(AppError::Invalid(
-            "Opening desktop clients is available on Windows".into(),
-        ))
-    }
-    #[cfg(windows)]
-    {
-        providers::desktop_launch::open_or_focus(provider).await
-    }
+    providers::desktop_launch::open_or_focus(provider).await
 }
 
 #[cfg(windows)]
