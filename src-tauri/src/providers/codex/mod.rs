@@ -1,5 +1,8 @@
 //! Codex login, workspace identity, and usage windows.
 
+#[cfg(windows)]
+pub(crate) mod desktop;
+
 use std::fs;
 use std::path::PathBuf;
 
@@ -17,11 +20,51 @@ pub const CODEX_OAUTH_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 const WHAM_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 const SUBSCRIPTIONS_URL: &str = "https://chatgpt.com/backend-api/subscriptions";
 const OPENAI_TOKEN_URL: &str = "https://auth.openai.com/oauth/token";
+/// Refresh access tokens that expire within this window during quota refresh / switch.
+const ACCESS_TOKEN_REFRESH_LEAD_SECS: i64 = 5 * 60;
 
 pub fn auth_json_path() -> Result<PathBuf> {
+    if let Some(home) = std::env::var_os("CODEX_HOME").filter(|value| !value.is_empty()) {
+        return Ok(PathBuf::from(home).join("auth.json"));
+    }
     let home = dirs::home_dir()
         .ok_or_else(|| AppError::Invalid("Unable to resolve home directory".into()))?;
     Ok(home.join(".codex").join("auth.json"))
+}
+
+/// Refresh token currently written to the live Codex Desktop / CLI auth.json.
+pub fn live_refresh_token() -> Option<String> {
+    let path = auth_json_path().ok()?;
+    let raw = fs::read_to_string(path).ok()?;
+    let credential: Value = serde_json::from_str(&raw).ok()?;
+    credential["tokens"]["refresh_token"]
+        .as_str()
+        .filter(|token| !token.is_empty())
+        .map(str::to_owned)
+}
+
+/// Refreshes with the saved refresh token, then checks the identity email.
+/// On AuthExpired, Desktop credentials are left untouched by the caller.
+pub async fn prepare_credential(
+    http: &reqwest::Client,
+    saved: &Value,
+    expected_email: &str,
+) -> Result<Value> {
+    let refresh_token = saved["tokens"]["refresh_token"]
+        .as_str()
+        .filter(|token| !token.is_empty())
+        .ok_or_else(|| AppError::AuthExpired("codex".into()))?
+        .to_owned();
+    // Always exchange before switching so a revoked refresh token fails closed.
+    let credential = refresh_access_token(http, saved, &refresh_token).await?;
+    let (identity, normalized) = account_from_credential(&credential, false)?;
+    if !identity.email.eq_ignore_ascii_case(expected_email) {
+        return Err(AppError::Invalid(format!(
+            "Codex credential belongs to {}, not {expected_email}",
+            identity.email
+        )));
+    }
+    Ok(normalized)
 }
 
 pub fn build_oauth_authorize_url(redirect_uri: &str, state: &str, challenge: &str) -> String {
@@ -175,12 +218,16 @@ fn identity_claims<'a>(credential: &'a Value, claims: &'a Value) -> (&'a str, &'
 }
 
 pub async fn fetch_quota(http: &reqwest::Client, secret: &mut Value) -> Result<QuotaRefresh> {
+    // Soft proactive renew: network / soft failures keep a still-valid access token.
+    let _ = ensure_fresh_access_token(http, secret).await;
     let mut response = request_usage(http, secret).await?;
     if response.status().as_u16() == 401 {
         let refresh_token = secret["tokens"]["refresh_token"]
             .as_str()
-            .ok_or_else(|| AppError::AuthExpired("codex".into()))?;
-        *secret = refresh_access_token(http, secret, refresh_token).await?;
+            .filter(|token| !token.is_empty())
+            .ok_or_else(|| AppError::AuthExpired("codex".into()))?
+            .to_owned();
+        *secret = refresh_access_token(http, secret, &refresh_token).await?;
         // The token exchange can rotate the refresh token. Keep the new
         // credential even if the subsequent quota endpoint fails.
         response = request_usage(http, secret).await?;
@@ -201,6 +248,33 @@ pub async fn fetch_quota(http: &reqwest::Client, secret: &mut Value) -> Result<Q
         quota.updated_renewal_date = fetch_subscription_renewal(http, secret).await;
     }
     Ok(quota)
+}
+
+/// Renews when the access token is missing or within the lead window.
+/// Soft failures are returned so callers can ignore them while the access token is still usable.
+async fn ensure_fresh_access_token(http: &reqwest::Client, secret: &mut Value) -> Result<()> {
+    let access = secret["tokens"]["access_token"].as_str().unwrap_or("");
+    if !access.is_empty() && !access_token_near_expiry(access) {
+        return Ok(());
+    }
+    let refresh_token = secret["tokens"]["refresh_token"]
+        .as_str()
+        .filter(|token| !token.is_empty())
+        .ok_or_else(|| AppError::AuthExpired("codex".into()))?
+        .to_owned();
+    *secret = refresh_access_token(http, secret, &refresh_token).await?;
+    Ok(())
+}
+
+fn access_token_near_expiry(access_token: &str) -> bool {
+    let Ok(claims) = decode_jwt_claims(access_token) else {
+        return true;
+    };
+    let Some(exp) = claims["exp"].as_i64() else {
+        return true;
+    };
+    let now = chrono::Utc::now().timestamp();
+    exp <= now + ACCESS_TOKEN_REFRESH_LEAD_SECS
 }
 
 async fn fetch_subscription_renewal(http: &reqwest::Client, secret: &Value) -> Option<String> {
@@ -257,25 +331,54 @@ async fn refresh_access_token(
     existing: &Value,
     refresh_token: &str,
 ) -> Result<Value> {
-    let resp = http
-        .post(OPENAI_TOKEN_URL)
-        .json(&serde_json::json!({
-            "grant_type": "refresh_token",
-            "client_id": CODEX_OAUTH_CLIENT_ID,
-            "refresh_token": refresh_token
-        }))
-        .send()
-        .await?;
+    let mut attempt = 0u32;
+    let resp = loop {
+        match http
+            .post(OPENAI_TOKEN_URL)
+            .json(&serde_json::json!({
+                "grant_type": "refresh_token",
+                "client_id": CODEX_OAUTH_CLIENT_ID,
+                "refresh_token": refresh_token
+            }))
+            .send()
+            .await
+        {
+            Ok(response) => break response,
+            Err(error)
+                if attempt < 2
+                    && (error.is_connect() || error.is_timeout() || error.is_request()) =>
+            {
+                attempt += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(800 * u64::from(attempt)))
+                    .await;
+            }
+            Err(error) => return Err(error.into()),
+        }
+    };
     if !resp.status().is_success() {
-        return Err(AppError::AuthExpired("codex".into()));
+        let status = resp.status().as_u16();
+        let body = resp.text().await.unwrap_or_default();
+        if is_refresh_token_rejected(&body) || (400..500).contains(&status) {
+            return Err(AppError::AuthExpired("codex".into()));
+        }
+        return Err(AppError::ProviderHttp {
+            endpoint: "codex/oauth/token".into(),
+            status,
+        });
     }
     let refreshed: Value = resp.json().await?;
+    if refreshed["access_token"].as_str().is_none() {
+        return Err(AppError::AuthExpired("codex".into()));
+    }
     let mut merged = existing.clone();
     if let Some(obj) = merged["tokens"].as_object_mut() {
         if let Some(at) = refreshed["access_token"].as_str() {
             obj.insert("access_token".into(), Value::String(at.into()));
         }
-        if let Some(rt) = refreshed["refresh_token"].as_str() {
+        if let Some(rt) = refreshed["refresh_token"]
+            .as_str()
+            .filter(|t| !t.is_empty())
+        {
             obj.insert("refresh_token".into(), Value::String(rt.into()));
         }
         if let Some(it) = refreshed["id_token"].as_str() {
@@ -284,6 +387,16 @@ async fn refresh_access_token(
     }
     merged["last_refresh"] = Value::String(chrono::Utc::now().to_rfc3339());
     Ok(merged)
+}
+
+fn is_refresh_token_rejected(body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    lower.contains("invalid_grant")
+        || lower.contains("refresh_token_invalidated")
+        || lower.contains("refresh_token_expired")
+        || lower.contains("refresh_token_reused")
+        || lower.contains("token_revoked")
+        || lower.contains("invalid_refresh_token")
 }
 
 fn extract_reset_ts(win: &Value) -> Option<i64> {
@@ -463,5 +576,33 @@ mod tests {
             format_renewal_date("2027-08-20").as_deref(),
             Some("2027-08-20")
         );
+    }
+
+    #[test]
+    fn account_from_credential_normalizes_missing_auth_fields() {
+        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+
+        let claims = serde_json::json!({
+            "email": "user@example.com",
+            "https://api.openai.com/auth": {
+                "chatgpt_user_id": "user-123",
+                "chatgpt_account_id": "acct-456",
+                "chatgpt_plan_type": "plus"
+            }
+        });
+        let payload = URL_SAFE_NO_PAD.encode(claims.to_string().as_bytes());
+        let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"none"}"#);
+        let minimal = serde_json::json!({
+            "tokens": {
+                "id_token": format!("{header}.{payload}.sig"),
+                "access_token": "access-1",
+                "refresh_token": "refresh-1"
+            }
+        });
+        let (account, normalized) = account_from_credential(&minimal, false).unwrap();
+        assert_eq!(account.email, "user@example.com");
+        assert_eq!(normalized["auth_mode"], "chatgpt");
+        assert_eq!(normalized["OPENAI_API_KEY"], Value::Null);
+        assert_eq!(normalized["tokens"]["account_id"], "acct-456");
     }
 }

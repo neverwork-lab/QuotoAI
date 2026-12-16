@@ -1,5 +1,4 @@
 import {
-  AlertCircle,
   ArrowUpCircle,
   CheckCircle2,
   FlaskConical,
@@ -22,6 +21,7 @@ import { AppUpdateNotice } from "./components/AppUpdateNotice";
 import { DashboardOverview } from "./components/DashboardOverview";
 import { DeleteAccountDialog } from "./components/DeleteAccountDialog";
 import { EditAccountDialog } from "./components/EditAccountDialog";
+import { ErrorDialog } from "./components/ErrorDialog";
 import { ReauthorizeDialog } from "./components/ReauthorizeDialog";
 import { SettingsPage } from "./components/SettingsPage";
 import {
@@ -50,6 +50,8 @@ export default function App() {
     refreshing,
     scanning,
     toast,
+    errorNotice,
+    dismissError,
     showAddModal,
     reauthorizingAccount,
     closeReauthorization,
@@ -70,9 +72,9 @@ export default function App() {
     handleScanLocal,
     handleImportLocal,
     handleReauthorize,
-    canSwitchAntigravity,
+    canSwitchDesktop,
     switchingAccountId,
-    handleSwitchAntigravity,
+    handleSwitchDesktop,
     openAntigravitySignInHelp,
     completeSimulatedAuth,
     handleSaveEdit,
@@ -340,9 +342,7 @@ export default function App() {
             onEdit={setEditingAccount}
             onDelete={setDeletingAccount}
             onReauthorize={handleReauthorize}
-            onSwitchAntigravity={
-              canSwitchAntigravity ? handleSwitchAntigravity : undefined
-            }
+            onSwitchDesktop={canSwitchDesktop ? handleSwitchDesktop : undefined}
             switchingAccountId={switchingAccountId}
           />
         )}
@@ -352,12 +352,8 @@ export default function App() {
 
       {toast &&
         createPortal(
-          <div className="toast" role={toast.isError ? "alert" : "status"}>
-            {toast.isError ? (
-              <AlertCircle size={14} color="#ef4444" />
-            ) : (
-              <CheckCircle2 size={14} color="#10b981" />
-            )}
+          <div className="toast" role="status">
+            <CheckCircle2 size={14} color="#10b981" />
             <span>{toast.msg}</span>
           </div>,
           document.querySelector("dialog[open]") ?? document.body,
@@ -404,6 +400,13 @@ export default function App() {
           deleting={deleting}
           onClose={() => setDeletingAccount(null)}
           onConfirm={handleConfirmDelete}
+        />
+      )}
+      {errorNotice && (
+        <ErrorDialog
+          title={errorNotice.title}
+          message={errorNotice.message}
+          onClose={dismissError}
         />
       )}
     </div>

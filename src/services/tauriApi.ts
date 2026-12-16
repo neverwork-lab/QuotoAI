@@ -25,11 +25,20 @@ export async function scanLocalAccounts(): Promise<LocalScanResult> {
   return invoke<LocalScanResult>("scan_local_accounts");
 }
 
+export type DesktopSwitchStatus = "switched" | "reauthorize" | "unconfirmed";
+
 export function switchAntigravityAccount(accountId: string) {
   return invoke<{
     accounts: AccountRecord[];
-    status: "switched" | "reauthorize" | "unconfirmed";
+    status: DesktopSwitchStatus | "desktopLoginRequired";
   }>("switch_antigravity_account", { accountId });
+}
+
+export function switchCodexAccount(accountId: string) {
+  return invoke<{
+    accounts: AccountRecord[];
+    status: DesktopSwitchStatus;
+  }>("switch_codex_account", { accountId });
 }
 
 export async function refreshAllQuotas(): Promise<AccountRecord[]> {

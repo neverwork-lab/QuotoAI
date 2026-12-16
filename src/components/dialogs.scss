@@ -336,3 +336,34 @@
   line-height: 1.45;
   color: var(--text-muted);
 }
+
+.error-dialog-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.error-dialog-icon {
+  flex-shrink: 0;
+}
+
+.error-dialog-message {
+  background: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-primary);
+  max-height: 240px;
+  overflow-y: auto;
+  user-select: text;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.error-dialog-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

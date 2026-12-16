@@ -36,6 +36,13 @@ const resources = {
       scanLocalFound: "已扫描并同步 {{count}} 个本机账号",
       scanLocalNone: "未检测到已登录的本地 AI 客户端",
       errorPrefix: "操作失败：{{msg}}",
+      errorDialog: {
+        title: "操作失败",
+        switchTitle: "切换账号失败",
+        copy: "复制详情",
+        copied: "已复制",
+        close: "知道了",
+      },
       totalAccounts: "订阅账号",
       accountOverview: "账号统计与筛选",
       providerFilters: "提供商筛选",
@@ -51,9 +58,20 @@ const resources = {
         hint: "切换到此账号并重新打开 Antigravity",
         switching: "切换中",
         switched: "Antigravity 已切换至 {{name}}",
+        desktopLoginRequired:
+          "请先在 Antigravity 桌面端完成一次 Google 登录，再返回这里切换账号。",
         reauthorize:
           "{{name}} 的授权已失效。请点击该卡片的「登录已过期」重新授权。",
         unconfirmed: "无法确认 Antigravity 已切换。请打开 IDE 检查当前账号。",
+      },
+      codexSwitch: {
+        action: "切换",
+        hint: "切换到此账号并重新打开 Codex Desktop",
+        switching: "切换中",
+        switched: "Codex Desktop 已切换至 {{name}}",
+        reauthorize:
+          "{{name}} 的授权已失效。请点击该卡片的「登录已过期」重新授权。",
+        unconfirmed: "无法确认 Codex Desktop 已切换。请打开应用检查当前账号。",
       },
       tab_codex: "Codex",
       tab_antigravity: "Antigravity",
@@ -256,6 +274,13 @@ const resources = {
       scanLocalFound: "Synced {{count}} local signed-in account(s)",
       scanLocalNone: "No signed-in local AI clients detected",
       errorPrefix: "Error: {{msg}}",
+      errorDialog: {
+        title: "Operation Failed",
+        switchTitle: "Switch Failed",
+        copy: "Copy details",
+        copied: "Copied",
+        close: "OK",
+      },
       totalAccounts: "Accounts",
       accountOverview: "Account statistics and filters",
       providerFilters: "Provider filters",
@@ -271,10 +296,22 @@ const resources = {
         hint: "Switch to this account and reopen Antigravity",
         switching: "Switching",
         switched: "Antigravity switched to {{name}}",
+        desktopLoginRequired:
+          "Sign in with Google in Antigravity Desktop once, then switch accounts here.",
         reauthorize:
           "Authorization for {{name}} expired. Use the card's sign-in action to reconnect.",
         unconfirmed:
           "The switch couldn't be confirmed. Open Antigravity to check the active account.",
+      },
+      codexSwitch: {
+        action: "Switch",
+        hint: "Switch to this account and reopen Codex Desktop",
+        switching: "Switching",
+        switched: "Codex Desktop switched to {{name}}",
+        reauthorize:
+          "Authorization for {{name}} expired. Use the card's sign-in action to reconnect.",
+        unconfirmed:
+          "The switch couldn't be confirmed. Open Codex Desktop to check the active account.",
       },
       tab_codex: "Codex",
       tab_antigravity: "Antigravity",

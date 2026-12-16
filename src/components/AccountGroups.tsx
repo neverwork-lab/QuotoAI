@@ -16,7 +16,7 @@ interface Props {
   onEdit: (account: AccountRecord) => void;
   onDelete: (account: AccountRecord) => void;
   onReauthorize: (account: AccountRecord) => void;
-  onSwitchAntigravity?: (account: AccountRecord) => void;
+  onSwitchDesktop?: (account: AccountRecord) => void;
   switchingAccountId: string | null;
 }
 
@@ -28,7 +28,7 @@ export function AccountGroups({
   onEdit,
   onDelete,
   onReauthorize,
-  onSwitchAntigravity,
+  onSwitchDesktop,
   switchingAccountId,
 }: Props) {
   const { t } = useTranslation();
@@ -98,7 +98,7 @@ export function AccountGroups({
                   onEdit={onEdit}
                   onDelete={onDelete}
                   onReauthorize={onReauthorize}
-                  onSwitchAntigravity={onSwitchAntigravity}
+                  onSwitchDesktop={onSwitchDesktop}
                   switchingAccountId={switchingAccountId}
                 />
               ))}

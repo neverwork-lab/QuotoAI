@@ -32,7 +32,7 @@ interface Props {
   onEdit?: (account: AccountRecord) => void;
   onDelete?: (account: AccountRecord) => void;
   onReauthorize?: (account: AccountRecord) => void;
-  onSwitchAntigravity?: (account: AccountRecord) => void;
+  onSwitchDesktop?: (account: AccountRecord) => void;
   switchingAccountId?: string | null;
 }
 
@@ -52,7 +52,7 @@ export function AccountCard({
   onEdit,
   onDelete,
   onReauthorize,
-  onSwitchAntigravity,
+  onSwitchDesktop,
   switchingAccountId,
 }: Props) {
   const { t } = useTranslation();
@@ -63,11 +63,17 @@ export function AccountCard({
     usageUrl && !acc.authExpired && !appearance.actions?.includes("open");
   const showEdit = !appearance.actions?.includes("edit");
   const showDelete = !appearance.actions?.includes("delete");
+  const switchI18nKey =
+    acc.provider === "codex"
+      ? "codexSwitch"
+      : acc.provider === "antigravity"
+        ? "antigravitySwitch"
+        : null;
+  // Codex keeps the switch entry available for reauthorization.
   const showSwitch =
-    acc.provider === "antigravity" &&
-    onSwitchAntigravity &&
+    Boolean(switchI18nKey && onSwitchDesktop) &&
     !acc.isCurrent &&
-    !acc.authExpired;
+    (acc.provider === "codex" || !acc.authExpired);
   const switching = switchingAccountId === acc.id;
   const emailDomain = acc.email.trim().toLowerCase().split("@")[1];
   const usesAppleRelay =
@@ -126,15 +132,15 @@ export function AccountCard({
 
           {(showSwitch || showOpen || showEdit || showDelete) && (
             <div className="card-header-actions">
-              {showSwitch && (
+              {showSwitch && switchI18nKey && (
                 <button
                   type="button"
                   className="card-icon-btn account-switch-button"
-                  title={t("antigravitySwitch.hint")}
-                  aria-label={t("antigravitySwitch.action")}
+                  title={t(`${switchI18nKey}.hint`)}
+                  aria-label={t(`${switchI18nKey}.action`)}
                   aria-busy={switching}
                   disabled={Boolean(switchingAccountId)}
-                  onClick={() => onSwitchAntigravity(acc)}
+                  onClick={() => onSwitchDesktop?.(acc)}
                 >
                   {switching ? (
                     <Loader2 size={13} className="spin" aria-hidden="true" />
@@ -144,8 +150,8 @@ export function AccountCard({
                   <span>
                     {t(
                       switching
-                        ? "antigravitySwitch.switching"
-                        : "antigravitySwitch.action",
+                        ? `${switchI18nKey}.switching`
+                        : `${switchI18nKey}.action`,
                     )}
                   </span>
                 </button>

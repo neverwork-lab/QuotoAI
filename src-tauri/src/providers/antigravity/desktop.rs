@@ -17,7 +17,11 @@ pub(super) fn uses_unified_session() -> Result<bool> {
         .ok_or_else(|| invalid("Antigravity home directory is unavailable"))?
         .with_file_name("antigravity-unified-session");
     match marker.metadata() {
-        Ok(meta) => Ok(meta.is_file()),
+        Ok(meta) if meta.is_file() => {
+            // The marker can survive a missing unified credential after sign-out.
+            Ok(Store::Keyring(UNIFIED_USER).read()?.is_some())
+        }
+        Ok(_) => Ok(false),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error.into()),
     }

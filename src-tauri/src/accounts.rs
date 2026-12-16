@@ -60,7 +60,7 @@ pub async fn scan_local_accounts(state: State<'_, AppState>) -> Result<LocalScan
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AntigravitySwitchResult {
+pub struct DesktopSwitchResult {
     accounts: Vec<AccountRecord>,
     status: &'static str,
 }
@@ -69,7 +69,7 @@ pub struct AntigravitySwitchResult {
 pub async fn switch_antigravity_account(
     account_id: String,
     state: State<'_, AppState>,
-) -> Result<AntigravitySwitchResult> {
+) -> Result<DesktopSwitchResult> {
     #[cfg(not(windows))]
     {
         let _ = (account_id, state);
@@ -97,10 +97,20 @@ pub async fn switch_antigravity_account(
         {
             sync_live_current_flags(&vault, &mut accounts);
             vault.save_accounts(&accounts)?;
-            return Ok(AntigravitySwitchResult {
+            return Ok(DesktopSwitchResult {
                 accounts,
                 status: "switched",
             });
+        }
+        match providers::antigravity::import_local() {
+            Ok(_) => {}
+            Err(AppError::NotFound(_)) => {
+                return Ok(DesktopSwitchResult {
+                    accounts,
+                    status: "desktopLoginRequired",
+                });
+            }
+            Err(error) => return Err(error),
         }
         let (credential_identity, _) = providers::antigravity::account_from_bundle(&saved, false)?;
         let expected_email = if credential_identity.email == "antigravity@gmail.com" {
@@ -115,7 +125,7 @@ pub async fn switch_antigravity_account(
                 target.stale = true;
                 target.last_error = Some(error.to_string());
                 vault.save_accounts(&accounts)?;
-                return Ok(AntigravitySwitchResult {
+                return Ok(DesktopSwitchResult {
                     accounts,
                     status: "reauthorize",
                 });
@@ -125,7 +135,7 @@ pub async fn switch_antigravity_account(
         // A refresh can rotate the token. Save it before touching the IDE.
         vault.set_secret(&account_id, grant.clone())?;
         if !desktop::switch(&grant).await? {
-            return Ok(AntigravitySwitchResult {
+            return Ok(DesktopSwitchResult {
                 accounts,
                 status: "unconfirmed",
             });
@@ -133,11 +143,130 @@ pub async fn switch_antigravity_account(
         target.auth_expired = false;
         sync_live_current_flags(&vault, &mut accounts);
         vault.save_accounts(&accounts)?;
-        Ok(AntigravitySwitchResult {
+        Ok(DesktopSwitchResult {
             accounts,
             status: "switched",
         })
     }
+}
+
+#[tauri::command]
+pub async fn switch_codex_account(
+    account_id: String,
+    state: State<'_, AppState>,
+) -> Result<DesktopSwitchResult> {
+    #[cfg(not(windows))]
+    {
+        let _ = (account_id, state);
+        Err(AppError::Invalid(
+            "Codex Desktop switching is available on Windows".into(),
+        ))
+    }
+    #[cfg(windows)]
+    {
+        use providers::codex::desktop;
+
+        let vault = state.vault.lock().await;
+        let mut accounts = vault.load_accounts()?;
+        let target_email = accounts
+            .iter()
+            .find(|account| account.provider == ProviderKind::Codex && account.id == account_id)
+            .map(|account| account.email.clone())
+            .ok_or_else(|| AppError::NotFound(account_id.clone()))?;
+        let saved = vault
+            .get_secret(&account_id)?
+            .ok_or_else(|| AppError::NotFound(account_id.clone()))?;
+        if let Some(live) = providers::codex::live_refresh_token()
+            && saved["tokens"]["refresh_token"].as_str() == Some(live.as_str())
+        {
+            sync_live_current_flags(&vault, &mut accounts);
+            vault.save_accounts(&accounts)?;
+            return Ok(DesktopSwitchResult {
+                accounts,
+                status: "switched",
+            });
+        }
+        let (credential_identity, _) = providers::codex::account_from_credential(&saved, false)?;
+        let expected_email = if credential_identity.email == "codex@example.com" {
+            target_email
+        } else {
+            credential_identity.email
+        };
+        let grant = match providers::codex::prepare_credential(&state.http, &saved, &expected_email)
+            .await
+        {
+            Ok(grant) => grant,
+            Err(error @ AppError::AuthExpired(_)) => {
+                if let Some(target) = accounts.iter_mut().find(|account| account.id == account_id) {
+                    target.auth_expired = true;
+                    target.stale = true;
+                    target.last_error = Some(error.to_string());
+                }
+                vault.save_accounts(&accounts)?;
+                return Ok(DesktopSwitchResult {
+                    accounts,
+                    status: "reauthorize",
+                });
+            }
+            Err(error) => return Err(error),
+        };
+        // A refresh can rotate the token. Save it before touching Desktop.
+        vault.set_secret(&account_id, grant.clone())?;
+        let outcome = desktop::switch(&grant).await?;
+        // Keep the previous Desktop session's possibly-rotated tokens in vault.
+        if let Some(previous) = outcome.previous_live.as_ref() {
+            let _ = persist_codex_live_backup(&vault, &mut accounts, previous);
+        }
+        if let Some(reopen_error) = outcome.reopen_error {
+            sync_live_current_flags(&vault, &mut accounts);
+            vault.save_accounts(&accounts)?;
+            return Err(AppError::Invalid(reopen_error));
+        }
+        if !outcome.confirmed {
+            sync_live_current_flags(&vault, &mut accounts);
+            vault.save_accounts(&accounts)?;
+            return Ok(DesktopSwitchResult {
+                accounts,
+                status: "unconfirmed",
+            });
+        }
+        if let Some(target) = accounts.iter_mut().find(|account| account.id == account_id) {
+            target.auth_expired = false;
+            target.stale = false;
+            target.last_error = None;
+        }
+        sync_live_current_flags(&vault, &mut accounts);
+        vault.save_accounts(&accounts)?;
+        Ok(DesktopSwitchResult {
+            accounts,
+            status: "switched",
+        })
+    }
+}
+
+#[cfg(windows)]
+fn persist_codex_live_backup(
+    vault: &Vault,
+    accounts: &mut [AccountRecord],
+    previous: &Value,
+) -> Result<()> {
+    let identity = providers::codex::credential_identity(previous)?;
+    for account in accounts
+        .iter_mut()
+        .filter(|account| account.provider == ProviderKind::Codex)
+    {
+        let Some(saved) = vault.get_secret(&account.id)? else {
+            continue;
+        };
+        if providers::codex::credential_identity(&saved)? != identity {
+            continue;
+        }
+        // Prefer the just-closed Desktop session so A→B→A keeps Desktop's latest tokens.
+        vault.set_secret(&account.id, previous.clone())?;
+        account.auth_expired = false;
+        return Ok(());
+    }
+    Ok(())
 }
 
 async fn scan(http: &reqwest::Client, vault: &Vault) -> Result<LocalScanResult> {
