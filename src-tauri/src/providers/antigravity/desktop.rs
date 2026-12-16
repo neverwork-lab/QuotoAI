@@ -97,17 +97,40 @@ fn build_payload(previous: &Value, grant: &Value) -> Result<Vec<u8>> {
     }
     // Preserve the installed client's envelope, including unified-session metadata.
     // Replace the whole token so account-specific fields never carry over.
-    payload["token"] = serde_json::json!({
+    // Keep both expiry shapes: Antigravity / our refresh path read either field.
+    let mut token = serde_json::json!({
         "access_token": grant["token"]["access_token"],
         "refresh_token": grant["token"]["refresh_token"],
-        "token_type": grant["token"]["token_type"],
-        "expiry": grant["token"]["expiry"],
+        "token_type": grant["token"]["token_type"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .unwrap_or("Bearer"),
     });
+    if let Some(expiry) = grant["token"]["expiry"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+    {
+        token["expiry"] = expiry.into();
+        if grant["token"]["expires_at"].as_i64().is_none()
+            && let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(expiry)
+        {
+            token["expires_at"] = parsed.timestamp().into();
+        }
+    }
+    if let Some(expires_at) = grant["token"]["expires_at"].as_i64() {
+        token["expires_at"] = expires_at.into();
+    }
+    payload["token"] = token;
     payload["auth_method"] = "consumer".into();
     payload["id_token_email"] = grant["id_token_email"].clone();
     let fields = payload
         .as_object_mut()
         .ok_or_else(|| invalid("Invalid Antigravity session"))?;
+    // Drop QuotoAI-only metadata if a previous buggy write leaked it into the live session.
+    fields.remove("quotoai_google_client_id");
+    fields.remove("quotoai_google_client_secret");
+    fields.remove("quotoai_antigravity_native_client");
+    fields.remove(super::QUOTA_GRANT_KEY);
     fields.remove("id_token");
     if let Some(id_token) = grant["id_token"].as_str() {
         fields.insert("id_token".into(), id_token.into());
@@ -137,14 +160,20 @@ fn changes(grant: &Value) -> Result<Vec<Change>> {
     let fallback = fallback_token_path()
         .ok_or_else(|| invalid("Antigravity home directory is unavailable"))?;
     let unified = uses_unified_session()?;
-    let stores = [
-        Store::Keyring(if unified { UNIFIED_USER } else { KEYRING_USER }),
-        Store::File(fallback),
-    ];
+    let primary_user = if unified { UNIFIED_USER } else { KEYRING_USER };
+    let sibling_user = if unified { KEYRING_USER } else { UNIFIED_USER };
+    // Primary keyring + file, and also the sibling keyring when it still has a
+    // session. Leaving the unused slot on the previous account is a common cause
+    // of "works at first, then silently switches back".
+    let mut stores = vec![Store::Keyring(primary_user)];
+    if Store::Keyring(sibling_user).read()?.is_some() {
+        stores.push(Store::Keyring(sibling_user));
+    }
+    stores.push(Store::File(fallback));
     let mut pending = Vec::new();
     for (index, store) in stores.into_iter().enumerate() {
         let Some(before) = store.read()? else {
-            if unified && index == 0 {
+            if index == 0 {
                 return Err(invalid(
                     "Sign in to Antigravity once to initialize its desktop session",
                 ));
@@ -256,6 +285,30 @@ public static class QuotoFocus {
     exit 1
 }
 $exe = $env:QUOTO_AG_EXE
+$normExe = if ([string]::IsNullOrWhiteSpace($exe)) { $null } else { try { [IO.Path]::GetFullPath($exe) } catch { $exe } }
+$exeDir = if ($normExe) { [IO.Path]::GetDirectoryName($normExe) } else { $null }
+$exePrefix = if (-not [string]::IsNullOrWhiteSpace($exeDir)) { $exeDir.TrimEnd('\') + '\' } else { $null }
+function Get-RelatedAntigravity {
+    # Build a flat List so callers never see a nested empty array (PowerShell `return ,@()` pitfall).
+    $matched = [Collections.Generic.List[object]]::new()
+    $fallback = [Collections.Generic.List[object]]::new()
+    foreach ($proc in @(Get-Process -Name Antigravity -ErrorAction SilentlyContinue)) {
+        if ($null -eq $normExe) {
+            [void]$matched.Add($proc)
+            continue
+        }
+        $path = $proc.Path
+        if (-not $path) { continue }
+        $full = try { [IO.Path]::GetFullPath($path) } catch { $path }
+        if ($full -eq $normExe) {
+            [void]$matched.Add($proc)
+        } elseif ($exePrefix -and $path.StartsWith($exePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            [void]$fallback.Add($proc)
+        }
+    }
+    if ($matched.Count -gt 0) { return $matched.ToArray() }
+    return $fallback.ToArray()
+}
 $initial = @{}
 if ($env:QUOTO_AG_MODE -eq 'close') {
     if (Get-Process -Name agy -ErrorAction SilentlyContinue) { exit 11 }
@@ -270,14 +323,22 @@ if ($env:QUOTO_AG_MODE -eq 'close') {
 }
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $closedWindows = [Collections.Generic.HashSet[IntPtr]]::new()
+$firstSeenAt = $null
+$readyDeadline = if ($env:QUOTO_AG_MODE -eq 'ready') { 28 } else { 15 }
 do {
-    $related = @(Get-Process -Name Antigravity -ErrorAction SilentlyContinue |
-        Where-Object { $_.Path -eq $exe })
+    $related = @(Get-RelatedAntigravity)
     $windows = @($related | Where-Object { $_.MainWindowHandle -ne 0 })
     if ($env:QUOTO_AG_MODE -eq 'ready') {
-        if ($windows.Count -gt 0) { exit 0 }
+        if ($related.Count -gt 0) {
+            if ($null -eq $firstSeenAt) { $firstSeenAt = $clock.Elapsed.TotalSeconds }
+            if ($windows.Count -gt 0) { exit 0 }
+            # Electron can stay tray-only / windowless for a few seconds after relaunch.
+            if (($clock.Elapsed.TotalSeconds - $firstSeenAt) -ge 3.0) { exit 0 }
+        } else {
+            $firstSeenAt = $null
+        }
     } else {
-        if ($related | Where-Object { !$initial.ContainsKey($_.Id) }) { exit 12 }
+        if ($related | Where-Object { !$initial.ContainsKey([int]$_.Id) }) { exit 12 }
         if ($related.Count -eq 0) { exit 0 }
         $windows |
             ForEach-Object {
@@ -301,14 +362,18 @@ do {
         }
     }
     Start-Sleep -Milliseconds 350
-} while ($clock.Elapsed.TotalSeconds -lt 15)
+} while ($clock.Elapsed.TotalSeconds -lt $readyDeadline)
 exit 13
 "#;
 
 async fn process_command(mode: &str, exe: Option<&Path>) -> Result<std::process::Output> {
     let system = std::env::var_os("SystemRoot")
         .ok_or_else(|| invalid("Windows system directory is unavailable"))?;
-    let timeout_secs = if mode == "focus" { 8 } else { 23 };
+    let timeout_secs = match mode {
+        "focus" => 8,
+        "ready" => 35,
+        _ => 23,
+    };
     let output = tokio::time::timeout(
         std::time::Duration::from_secs(timeout_secs),
         tokio::process::Command::new(
@@ -334,6 +399,9 @@ async fn process_command(mode: &str, exe: Option<&Path>) -> Result<std::process:
         )),
         Some(13) if mode == "close" => Err(invalid(
             "Antigravity is still running. Save your work, quit it completely, and try again",
+        )),
+        Some(13) if mode == "ready" => Err(invalid(
+            "Antigravity did not reopen in time. If it is already open, check the signed-in account and try again",
         )),
         _ => Err(invalid("Could not verify the Antigravity process state")),
     }
@@ -410,7 +478,12 @@ pub(crate) async fn prepare_grant(
 pub(crate) async fn switch(grant: &Value) -> Result<bool> {
     let (exe, was_running) = installation().await?;
     changes(grant)?; // Fail on unsupported or unreadable stores before closing the IDE.
-    process_command("close", Some(&exe)).await?;
+    // Cold start: skip close, write credentials, then launch (same end state as 启动 + 切换).
+    if was_running {
+        process_command("close", Some(&exe)).await?;
+        // Let Credential Manager / fallback file settle after process exit.
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
     // Capture the final previous session after the IDE has flushed its state.
     if let Err(error) = changes(grant).and_then(|pending| write_changes(&pending)) {
         if was_running && !matches!(error, AppError::AntigravityRollbackFailed) {
@@ -418,12 +491,53 @@ pub(crate) async fn switch(grant: &Value) -> Result<bool> {
         }
         return Err(error);
     }
-    launch(&exe).map_err(|error| invalid(&format!("Could not reopen Antigravity: {error}")))?;
-    process_command("ready", Some(&exe))
-        .await
-        .map_err(|error| invalid(&format!("Antigravity did not reopen: {error}")))?;
+    launch(&exe).map_err(|error| {
+        invalid(&format!(
+            "Could not {}: {error}",
+            if was_running {
+                "reopen Antigravity"
+            } else {
+                "start Antigravity"
+            }
+        ))
+    })?;
+    // Keep the ready failure message as-is (already user-facing); avoid nesting AppError prefixes.
+    process_command("ready", Some(&exe)).await?;
     let expected = grant["token"]["refresh_token"].as_str();
-    Ok(expected.is_some() && super::live_refresh_token().as_deref() == expected)
+    if confirm_live_refresh_token(grant).await {
+        // Late in-memory flush from Antigravity often lands a few seconds after ready.
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        if expected.is_some_and(|token| super::live_refresh_token().as_deref() == Some(token)) {
+            return Ok(true);
+        }
+    }
+    // Re-apply after the process is up so a restored previous session cannot stick.
+    changes(grant).and_then(|pending| write_changes(&pending))?;
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    Ok(confirm_live_refresh_token(grant).await)
+}
+
+/// IDE may rewrite the keyring from an in-memory session right after launch.
+/// Require two consecutive matches, with retries, before treating the switch as confirmed.
+async fn confirm_live_refresh_token(grant: &Value) -> bool {
+    let Some(expected) = grant["token"]["refresh_token"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+    else {
+        return false;
+    };
+    // Give the IDE a moment to finish its own credential flush before the first read.
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    for _ in 0..12 {
+        if super::live_refresh_token().as_deref() == Some(expected) {
+            tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+            if super::live_refresh_token().as_deref() == Some(expected) {
+                return true;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    false
 }
 
 #[cfg(test)]
@@ -435,20 +549,32 @@ mod tests {
     fn desktop_payload_replaces_identity_and_preserves_unified_fields() {
         let previous = json!({
             "token": {"access_token": "old", "account_only": "old"},
-            "unified": true, "writer_id": "desktop", "id_token": "old-id"
+            "unified": true, "writer_id": "desktop", "id_token": "old-id",
+            "quotoai_google_client_id": "leaked",
+            "quotoai_quota_grant": {"token": {"refresh_token": "legacy"}}
         });
         let grant = json!({
-            "token": {"access_token": "new", "refresh_token": "target", "token_type": "Bearer", "expiry": "2027-01-01T00:00:00Z"},
-            "id_token_email": "target@example.com", "quotoai_google_client_id": "private-metadata"
+            "token": {
+                "access_token": "new",
+                "refresh_token": "target",
+                "token_type": "Bearer",
+                "expiry": "2027-01-01T00:00:00Z",
+                "expires_at": 1798761600
+            },
+            "id_token_email": "target@example.com", "quotoai_google_client_id": "private-metadata",
+            "quotoai_quota_grant": {"token": {"refresh_token": "legacy"}}
         });
         let payload: Value =
             serde_json::from_slice(&build_payload(&previous, &grant).unwrap()).unwrap();
         assert_eq!(payload["unified"], true);
         assert_eq!(payload["writer_id"], "desktop");
         assert_eq!(payload["token"]["refresh_token"], "target");
+        assert_eq!(payload["token"]["expiry"], "2027-01-01T00:00:00Z");
+        assert_eq!(payload["token"]["expires_at"], 1798761600);
         assert!(payload.get("id_token").is_none());
         assert!(payload["token"].get("account_only").is_none());
         assert!(payload.get("quotoai_google_client_id").is_none());
+        assert!(payload.get("quotoai_quota_grant").is_none());
     }
 
     #[test]

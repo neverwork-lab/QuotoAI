@@ -192,6 +192,19 @@
     width: 15px;
     height: 15px;
   }
+
+  span {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0 6px;
+  }
+}
+
+.card-style-choice-note {
+  color: var(--text-muted, #8b93a7);
+  font-size: 11px;
+  font-weight: 400;
 }
 
 .card-style-providers {
@@ -224,6 +237,46 @@
 .card-style-preview h3 {
   margin: 18px 0 10px;
   font-size: 14px;
+}
+
+.card-style-preview-accounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+
+  button {
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border-subtle);
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+
+    &[aria-pressed="true"] {
+      color: var(--text-primary);
+      border-color: currentColor;
+      background: var(--bg-card);
+      font-weight: 600;
+    }
+  }
+}
+
+.card-style-unified-callout {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  background: rgba(245, 158, 11, 0.08);
+
+  .card-style-hint {
+    margin: 0;
+  }
 }
 
 .card-style-quota-controls {

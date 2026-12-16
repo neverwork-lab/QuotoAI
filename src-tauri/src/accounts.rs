@@ -113,11 +113,12 @@ pub async fn switch_antigravity_account(
 
         let vault = state.vault.lock().await;
         let mut accounts = vault.load_accounts()?;
-        let target = accounts
-            .iter_mut()
+        let target_email = accounts
+            .iter()
             .find(|account| {
                 account.provider == ProviderKind::Antigravity && account.id == account_id
             })
+            .map(|account| account.email.clone())
             .ok_or_else(|| AppError::NotFound(account_id.clone()))?;
         let saved = vault
             .get_secret(&account_id)?
@@ -133,8 +134,8 @@ pub async fn switch_antigravity_account(
                 status: "switched",
             });
         }
-        match providers::antigravity::import_local() {
-            Ok(_) => {}
+        let live_secret = match providers::antigravity::import_local() {
+            Ok((_, secret)) => Some(secret),
             Err(AppError::NotFound(_)) => {
                 return Ok(DesktopSwitchResult {
                     accounts,
@@ -142,19 +143,25 @@ pub async fn switch_antigravity_account(
                 });
             }
             Err(error) => return Err(error),
+        };
+        // Keep the currently signed-in session in vault before overwriting the IDE.
+        if let Some(secret) = live_secret.as_ref() {
+            persist_antigravity_live_backup(&vault, &mut accounts, secret)?;
         }
         let (credential_identity, _) = providers::antigravity::account_from_bundle(&saved, false)?;
         let expected_email = if credential_identity.email == "antigravity@gmail.com" {
-            &target.email
+            target_email
         } else {
-            &credential_identity.email
+            credential_identity.email
         };
-        let grant = match desktop::prepare_grant(&state.http, &saved, expected_email).await {
+        let grant = match desktop::prepare_grant(&state.http, &saved, &expected_email).await {
             Ok(grant) => grant,
             Err(error @ AppError::AuthExpired(_)) => {
-                target.auth_expired = true;
-                target.stale = true;
-                target.last_error = Some(error.to_string());
+                if let Some(target) = accounts.iter_mut().find(|account| account.id == account_id) {
+                    target.auth_expired = true;
+                    target.stale = true;
+                    target.last_error = Some(error.to_string());
+                }
                 vault.save_accounts(&accounts)?;
                 crate::tray::sync_accounts(&app, &accounts);
                 return Ok(DesktopSwitchResult {
@@ -166,19 +173,21 @@ pub async fn switch_antigravity_account(
         };
         // A refresh can rotate the token. Save it before touching the IDE.
         vault.set_secret(&account_id, grant.clone())?;
-        if !desktop::switch(&grant).await? {
-            return Ok(DesktopSwitchResult {
-                accounts,
-                status: "unconfirmed",
-            });
+        let confirmed = desktop::switch(&grant).await?;
+        if confirmed {
+            if let Some(target) = accounts.iter_mut().find(|account| account.id == account_id) {
+                target.auth_expired = false;
+                target.stale = false;
+                target.last_error = None;
+            }
         }
-        target.auth_expired = false;
+        // Always re-read live identity so the UI matches the IDE, including unconfirmed cases.
         sync_live_current_flags(&vault, &mut accounts);
         vault.save_accounts(&accounts)?;
         crate::tray::sync_accounts(&app, &accounts);
         Ok(DesktopSwitchResult {
             accounts,
-            status: "switched",
+            status: if confirmed { "switched" } else { "unconfirmed" },
         })
     }
 }
@@ -308,6 +317,65 @@ fn persist_codex_live_backup(
         }
         // Prefer the just-closed Desktop session so A→B→A keeps Desktop's latest tokens.
         vault.set_secret(&account.id, previous.clone())?;
+        account.auth_expired = false;
+        return Ok(());
+    }
+    Ok(())
+}
+
+/// Writes the live Antigravity IDE session into the matching vault account before a switch.
+#[cfg(windows)]
+fn persist_antigravity_live_backup(
+    vault: &Vault,
+    accounts: &mut [AccountRecord],
+    live: &Value,
+) -> Result<()> {
+    let (identity, _) = providers::antigravity::account_from_bundle(live, false)?;
+    let live_rt = live["token"]["refresh_token"].as_str();
+    let live_is_unified = live["unified"].as_bool() == Some(true);
+    for account in accounts
+        .iter_mut()
+        .filter(|account| account.provider == ProviderKind::Antigravity)
+    {
+        let saved_secret = vault.get_secret(&account.id)?;
+        let matches_token = live_rt.is_some_and(|rt| {
+            saved_secret
+                .as_ref()
+                .and_then(|saved| {
+                    saved["token"]["refresh_token"]
+                        .as_str()
+                        .map(|value| value == rt)
+                })
+                .unwrap_or(false)
+        });
+        let matches_identity = account.id == identity.id
+            || (identity.email != "antigravity@gmail.com" && account.email == identity.email);
+        if !(matches_token || matches_identity) {
+            continue;
+        }
+        if let Some(mut stored) = saved_secret {
+            if providers::antigravity::browser::is_browser_session(&stored) {
+                // Keep browser OAuth credentials intact so weekly quota grants are not
+                // overwritten by unified desktop sessions.
+                if matches_token && refresh_antigravity_token_fields_if_newer(&mut stored, live) {
+                    vault.set_secret(&account.id, stored)?;
+                    account.auth_expired = false;
+                }
+                return Ok(());
+            }
+            if stored["unified"].as_bool() != Some(true) && !account.auth_expired && live_is_unified
+            {
+                if matches_token && refresh_antigravity_token_fields_if_newer(&mut stored, live) {
+                    vault.set_secret(&account.id, stored)?;
+                }
+                return Ok(());
+            }
+            let mut next = live.clone();
+            preserve_antigravity_quota_grant(&stored, &mut next);
+            vault.set_secret(&account.id, next)?;
+        } else {
+            vault.set_secret(&account.id, live.clone())?;
+        }
         account.auth_expired = false;
         return Ok(());
     }
@@ -467,11 +535,15 @@ fn prefer_stored_secret_for_local_session(
     account: &AccountRecord,
     live: &mut Value,
 ) -> Result<()> {
-    let Some(stored) = vault.get_secret(&account.id)? else {
+    let Some(mut stored) = vault.get_secret(&account.id)? else {
         return Ok(());
     };
-    let prefer_stored = match account.provider {
-        ProviderKind::Codex => codex_refresh_time(&stored) > codex_refresh_time(live),
+    match account.provider {
+        ProviderKind::Codex => {
+            if codex_refresh_time(&stored) > codex_refresh_time(live) {
+                *live = stored;
+            }
+        }
         ProviderKind::Antigravity
             if providers::antigravity::browser::is_browser_session(&stored) =>
         {
@@ -481,27 +553,105 @@ fn prefer_stored_secret_for_local_session(
             {
                 return Err(AppError::Invalid("Antigravity account IDs overlap".into()));
             }
-            true
+            *live = stored;
         }
         ProviderKind::Antigravity => {
+            let stored_auth_expired = vault
+                .load_accounts()
+                .ok()
+                .and_then(|list| list.into_iter().find(|record| record.id == account.id))
+                .is_some_and(|record| record.auth_expired);
+            if stored["unified"].as_bool() != Some(true)
+                && live["unified"].as_bool() == Some(true)
+                && !stored_auth_expired
+            {
+                refresh_antigravity_token_fields_if_newer(&mut stored, live);
+                *live = stored;
+                return Ok(());
+            }
             let refresh_token = live["token"]["refresh_token"].as_str();
-            let expiry = |secret: &Value| {
-                secret["token"]["expires_at"].as_i64().or_else(|| {
-                    chrono::DateTime::parse_from_rfc3339(secret["token"]["expiry"].as_str()?)
-                        .ok()
-                        .map(|time| time.timestamp())
-                })
-            };
-            refresh_token.is_some()
+            let prefer_stored = refresh_token.is_some()
                 && refresh_token == stored["token"]["refresh_token"].as_str()
-                && expiry(&stored) > expiry(live)
+                && antigravity_token_expiry(&stored) > antigravity_token_expiry(live);
+            if prefer_stored {
+                *live = stored;
+            } else {
+                preserve_antigravity_quota_grant(&stored, live);
+            }
         }
-        _ => false,
-    };
-    if prefer_stored {
-        *live = stored;
+        _ => {}
     }
     Ok(())
+}
+
+fn antigravity_token_expiry(secret: &Value) -> Option<i64> {
+    secret["token"]["expires_at"].as_i64().or_else(|| {
+        chrono::DateTime::parse_from_rfc3339(secret["token"]["expiry"].as_str()?)
+            .ok()
+            .map(|time| time.timestamp())
+    })
+}
+
+fn preserve_antigravity_quota_grant(stored: &Value, next: &mut Value) {
+    if next["unified"].as_bool() != Some(true)
+        || next.get(providers::antigravity::QUOTA_GRANT_KEY).is_some()
+    {
+        return;
+    }
+    let Some(grant) = stored
+        .get(providers::antigravity::QUOTA_GRANT_KEY)
+        .filter(|value| value.is_object())
+        .cloned()
+    else {
+        return;
+    };
+    if let Some(obj) = next.as_object_mut() {
+        obj.insert(providers::antigravity::QUOTA_GRANT_KEY.into(), grant);
+    }
+}
+
+fn refresh_antigravity_token_fields_if_newer(stored: &mut Value, live: &Value) -> bool {
+    let Some(live_rt) = live["token"]["refresh_token"].as_str() else {
+        return false;
+    };
+    if stored["token"]["refresh_token"].as_str() != Some(live_rt) {
+        return false;
+    }
+    if antigravity_token_expiry(live) <= antigravity_token_expiry(stored) {
+        return false;
+    }
+    let Some(live_token) = live.get("token").and_then(Value::as_object) else {
+        return false;
+    };
+    let Some(stored_token) = stored.get_mut("token").and_then(Value::as_object_mut) else {
+        return false;
+    };
+    let mut updated = false;
+    for key in ["access_token", "expiry", "expires_at"] {
+        if let Some(value) = live_token.get(key) {
+            stored_token.insert(key.into(), value.clone());
+            updated = true;
+        }
+    }
+    updated
+}
+
+fn saved_antigravity_email(vault: &Vault, account_id: &str, saved: &Value) -> Option<String> {
+    if let Ok((original, _)) = providers::antigravity::account_from_bundle(saved, false)
+        && !original.email.eq_ignore_ascii_case("antigravity@gmail.com")
+    {
+        return Some(original.email);
+    }
+    vault.load_accounts().ok().and_then(|accounts| {
+        accounts
+            .into_iter()
+            .find(|account| {
+                account.id == account_id
+                    && account.provider == ProviderKind::Antigravity
+                    && !account.email.eq_ignore_ascii_case("antigravity@gmail.com")
+            })
+            .map(|account| account.email)
+    })
 }
 
 fn codex_refresh_time(secret: &Value) -> Option<chrono::DateTime<chrono::FixedOffset>> {
@@ -593,9 +743,8 @@ pub fn reauthorization_matches(
             if candidate.id != expected_id {
                 return Ok(false);
             }
-            let (original, _) = providers::antigravity::account_from_bundle(&saved, false)?;
-            original.email != "antigravity@gmail.com"
-                && original.email.eq_ignore_ascii_case(&candidate.email)
+            saved_antigravity_email(vault, expected_id, &saved)
+                .is_some_and(|email| email.eq_ignore_ascii_case(&candidate.email))
         }
         ProviderKind::Copilot => {
             if candidate.id != expected_id {
@@ -659,6 +808,9 @@ fn save_reauthorized_account(
         .ok_or_else(|| AppError::NotFound(expected_id.to_owned()))?;
 
     // Reauthorization updates the quota snapshot, without changing the active client.
+    if account.plan.is_empty() && !candidate.plan.is_empty() {
+        account.plan = candidate.plan;
+    }
     account.bars = candidate.bars;
     account.reset_time_iso = candidate.reset_time_iso;
     account.reset_time_label = candidate.reset_time_label;
@@ -679,7 +831,18 @@ fn save_import(vault: &Vault, account: &mut AccountRecord, secret: Value) -> Res
         && let Some(existing) = vault.get_secret(&account.id)?
     {
         let (existing_account, _) = providers::antigravity::account_from_bundle(&existing, false)?;
-        if !existing_account.email.eq_ignore_ascii_case(&account.email) {
+        let existing_email = (existing_account.email != "antigravity@gmail.com")
+            .then_some(existing_account.email.as_str())
+            .or_else(|| {
+                accounts
+                    .iter()
+                    .find(|saved| {
+                        saved.id == account.id && saved.provider == ProviderKind::Antigravity
+                    })
+                    .map(|saved| saved.email.as_str())
+                    .filter(|email| *email != "antigravity@gmail.com")
+            });
+        if !existing_email.is_some_and(|email| email.eq_ignore_ascii_case(&account.email)) {
             return Err(AppError::Invalid("Antigravity account IDs overlap".into()));
         }
         if account.stale
@@ -972,5 +1135,187 @@ mod tests {
         assert_eq!(vault.get_secret(&first.id).unwrap(), Some(original));
         let mut records = vec![first, second];
         assert!(!dedup_accounts(&mut records));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn persist_antigravity_live_backup_preserves_browser_and_non_unified_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::test_vault(dir.path().into());
+
+        let browser_secret = json!({
+            "id_token_email": "browser@gmail.com",
+            "quotoai_google_client_id": "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com",
+            "quotoai_google_client_secret": "public-secret",
+            "token": {
+                "access_token": "browser-access",
+                "refresh_token": "rt-shared",
+                "expires_at": 100
+            }
+        });
+        let (browser_acc, _) =
+            providers::antigravity::account_from_bundle(&browser_secret, false).unwrap();
+
+        let non_unified_secret = json!({
+            "id_token_email": "legacy@gmail.com",
+            "token": {
+                "access_token": "legacy-access",
+                "refresh_token": "rt-legacy",
+                "expires_at": 100
+            }
+        });
+        let (legacy_acc, _) =
+            providers::antigravity::account_from_bundle(&non_unified_secret, false).unwrap();
+
+        let unified_grant = json!({
+            "id_token_email": "unified@gmail.com",
+            "token": { "access_token": "grant-access", "refresh_token": "rt-grant" }
+        });
+        let unified_secret = json!({
+            "id_token_email": "unified@gmail.com",
+            "unified": true,
+            "quotoai_quota_grant": unified_grant.clone(),
+            "token": { "access_token": "unified-old", "refresh_token": "rt-unified", "expires_at": 100 }
+        });
+        let (unified_acc, _) =
+            providers::antigravity::account_from_bundle(&unified_secret, false).unwrap();
+
+        let mut accounts = vec![browser_acc.clone(), legacy_acc.clone(), unified_acc.clone()];
+        vault.set_secret(&browser_acc.id, browser_secret).unwrap();
+        vault
+            .set_secret(&legacy_acc.id, non_unified_secret)
+            .unwrap();
+        vault.set_secret(&unified_acc.id, unified_secret).unwrap();
+
+        // Unified live session with newer expiry for browser account: keeps browser OAuth intact
+        // while refreshing access_token / expires_at when refresh_token matches.
+        let browser_live = json!({
+            "id_token_email": "browser@gmail.com",
+            "unified": true,
+            "token": {
+                "access_token": "unified-newer",
+                "refresh_token": "rt-shared",
+                "expires_at": 200
+            }
+        });
+        persist_antigravity_live_backup(&vault, &mut accounts, &browser_live).unwrap();
+        let saved_browser = vault.get_secret(&browser_acc.id).unwrap().unwrap();
+        assert!(providers::antigravity::browser::is_browser_session(
+            &saved_browser
+        ));
+        assert!(saved_browser.get("unified").is_none());
+        assert_eq!(saved_browser["token"]["access_token"], "unified-newer");
+
+        // Unified live session for active non-unified account must not downgrade it to unified.
+        let legacy_live = json!({
+            "id_token_email": "legacy@gmail.com",
+            "unified": true,
+            "token": {
+                "access_token": "unified-legacy",
+                "refresh_token": "rt-other",
+                "expires_at": 300
+            }
+        });
+        persist_antigravity_live_backup(&vault, &mut accounts, &legacy_live).unwrap();
+        let saved_legacy = vault.get_secret(&legacy_acc.id).unwrap().unwrap();
+        assert!(saved_legacy.get("unified").is_none());
+        assert_eq!(saved_legacy["token"]["access_token"], "legacy-access");
+
+        // Unified live session for already-unified account preserves cached quotoai_quota_grant.
+        let unified_live = json!({
+            "id_token_email": "unified@gmail.com",
+            "unified": true,
+            "token": { "access_token": "unified-fresh", "refresh_token": "rt-unified-new", "expires_at": 500 }
+        });
+        persist_antigravity_live_backup(&vault, &mut accounts, &unified_live).unwrap();
+        let saved_unified = vault.get_secret(&unified_acc.id).unwrap().unwrap();
+        assert_eq!(saved_unified["token"]["access_token"], "unified-fresh");
+        assert_eq!(saved_unified["quotoai_quota_grant"], unified_grant);
+    }
+
+    #[test]
+    fn prefer_stored_secret_preserves_non_unified_antigravity_and_quota_grant() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::test_vault(dir.path().into());
+
+        let non_unified = json!({
+            "id_token_email": "active@gmail.com",
+            "token": { "access_token": "old", "refresh_token": "rt-1", "expires_at": 100 }
+        });
+        let (acc, _) = providers::antigravity::account_from_bundle(&non_unified, true).unwrap();
+        vault.save_accounts(&[acc.clone()]).unwrap();
+        vault.set_secret(&acc.id, non_unified).unwrap();
+
+        let mut live_unified = json!({
+            "id_token_email": "active@gmail.com",
+            "unified": true,
+            "token": { "access_token": "fresh", "refresh_token": "rt-1", "expires_at": 250 }
+        });
+        prefer_stored_secret_for_local_session(&vault, &acc, &mut live_unified).unwrap();
+        assert!(live_unified.get("unified").is_none());
+        assert_eq!(live_unified["token"]["access_token"], "fresh");
+
+        // When stored is already unified with quotoai_quota_grant and live is newer, grant is kept.
+        let grant = json!({ "id_token_email": "active@gmail.com" });
+        vault
+            .set_secret(
+                &acc.id,
+                json!({
+                    "id_token_email": "active@gmail.com",
+                    "unified": true,
+                    "quotoai_quota_grant": grant.clone(),
+                    "token": { "access_token": "u1", "refresh_token": "rt-u", "expires_at": 100 }
+                }),
+            )
+            .unwrap();
+        let mut live_newer_unified = json!({
+            "id_token_email": "active@gmail.com",
+            "unified": true,
+            "token": { "access_token": "u2", "refresh_token": "rt-u", "expires_at": 300 }
+        });
+        prefer_stored_secret_for_local_session(&vault, &acc, &mut live_newer_unified).unwrap();
+        assert_eq!(live_newer_unified["token"]["access_token"], "u2");
+        assert_eq!(live_newer_unified["quotoai_quota_grant"], grant);
+    }
+
+    #[test]
+    fn reauthorization_matches_unified_antigravity_without_id_token_email() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::test_vault(dir.path().into());
+
+        let unified_without_email = json!({
+            "unified": true,
+            "token": { "access_token": "u-access", "refresh_token": "u-refresh" }
+        });
+        let (mut stored_acc, _) =
+            providers::antigravity::account_from_bundle(&unified_without_email, true).unwrap();
+        stored_acc.email = "brightlin008@gmail.com".into();
+        stored_acc.id = "antigravity-brightlin008gmai".into();
+        vault.save_accounts(&[stored_acc.clone()]).unwrap();
+        vault
+            .set_secret(&stored_acc.id, unified_without_email)
+            .unwrap();
+
+        let browser_secret = json!({
+            "id_token_email": "brightlin008@gmail.com",
+            "quotoai_google_client_id": "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com",
+            "quotoai_google_client_secret": "public-secret",
+            "token": { "access_token": "b-access", "refresh_token": "b-refresh" }
+        });
+        let (mut candidate, _) =
+            providers::antigravity::account_from_bundle(&browser_secret, false).unwrap();
+        assert!(
+            reauthorization_matches(&vault, &stored_acc.id, &mut candidate, &browser_secret)
+                .unwrap()
+        );
+
+        let (mut wrong, _) = providers::antigravity::account_from_bundle(
+            &json!({ "id_token_email": "other@gmail.com" }),
+            false,
+        )
+        .unwrap();
+        assert!(
+            !reauthorization_matches(&vault, &stored_acc.id, &mut wrong, &browser_secret).unwrap()
+        );
     }
 }

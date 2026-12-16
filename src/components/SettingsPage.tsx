@@ -49,6 +49,24 @@ interface Props {
     cardAppearance: CardAppearance;
     trayAppearance: TrayAppearance;
   }) => void | Promise<void>;
+  onReauthorize?: (account: AccountRecord) => void;
+}
+
+function isAntigravityMissingWeekly(
+  account: AccountRecord | undefined,
+): boolean {
+  return Boolean(
+    account &&
+    account.provider === "antigravity" &&
+    !account.authExpired &&
+    account.bars.some(
+      (bar) => bar.labelKey === "agGemini5h" || bar.labelKey === "agClaude5h",
+    ) &&
+    !account.bars.some(
+      (bar) =>
+        bar.labelKey === "agGeminiWeekly" || bar.labelKey === "agClaudeWeekly",
+    ),
+  );
 }
 
 const SETTINGS_TABS: readonly SettingsTab[] = ["card", "tray"];
@@ -96,6 +114,7 @@ export function SettingsPage({
   initialTab = "card",
   onClose,
   onSave,
+  onReauthorize,
 }: Props) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -104,6 +123,9 @@ export function SettingsPage({
   const [trayDraft, setTrayDraft] = useState(trayAppearance);
   const [provider, setProvider] = useState<ProviderKind>("codex");
   const [trayProvider, setTrayProvider] = useState<ProviderKind>("codex");
+  const [previewAccountByProvider, setPreviewAccountByProvider] = useState<
+    Partial<Record<ProviderKind, string>>
+  >({});
   const [now] = useState(Date.now);
   const [saveFailed, setSaveFailed] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -147,6 +169,40 @@ export function SettingsPage({
 
   const quotaKeys = collectQuotaKeys(provider);
   const trayQuotaKeys = collectQuotaKeys(trayProvider);
+  const providerAccounts = accounts.filter(
+    (account) => account.provider === provider,
+  );
+  const selectedPreviewId = previewAccountByProvider[provider];
+  const livePreviewAccount =
+    providerAccounts.find((account) => account.id === selectedPreviewId) ??
+    providerAccounts.find((account) => account.isCurrent) ??
+    providerAccounts[0];
+  const liveQuotaKeys = new Set(
+    livePreviewAccount
+      ? livePreviewAccount.bars.map((bar) => bar.labelKey)
+      : [],
+  );
+  const trayScope = resolveTrayScope(trayDraft);
+  const trayScopedAccounts = accounts.filter(
+    (account) =>
+      account.provider === trayProvider &&
+      (trayScope !== "active" || account.isCurrent),
+  );
+  const trayLiveQuotaKeys = new Set(
+    trayScopedAccounts.flatMap((account) =>
+      account.bars.map((bar) => bar.labelKey),
+    ),
+  );
+  const cardMissingWeeklyAccount =
+    provider === "antigravity" && isAntigravityMissingWeekly(livePreviewAccount)
+      ? livePreviewAccount
+      : undefined;
+  const trayMissingWeeklyAccount =
+    trayProvider === "antigravity"
+      ? (accounts.find(
+          (account) => account.isCurrent && isAntigravityMissingWeekly(account),
+        ) ?? accounts.find((account) => isAntigravityMissingWeekly(account)))
+      : undefined;
 
   const examples =
     provider === "codex"
@@ -168,28 +224,40 @@ export function SettingsPage({
     section: CardSection,
     keys: readonly string[],
     label: (key: string) => string,
+    availableKeys?: Set<string>,
   ) =>
-    keys.map((key) => (
-      <label key={key} className="card-style-choice">
-        <input
-          type="checkbox"
-          checked={!draft[section]?.includes(key)}
-          onChange={(event) => {
-            const checked = event.currentTarget.checked;
-            setDraft((previous) => {
-              const hidden = previous[section] ?? [];
-              return {
-                ...previous,
-                [section]: checked
-                  ? hidden.filter((item) => item !== key)
-                  : [...hidden, key],
-              };
-            });
-          }}
-        />
-        {label(key)}
-      </label>
-    ));
+    keys.map((key) => {
+      const hasLiveData =
+        !availableKeys || availableKeys.size === 0 || availableKeys.has(key);
+      return (
+        <label key={key} className="card-style-choice">
+          <input
+            type="checkbox"
+            checked={!draft[section]?.includes(key)}
+            onChange={(event) => {
+              const checked = event.currentTarget.checked;
+              setDraft((previous) => {
+                const hidden = previous[section] ?? [];
+                return {
+                  ...previous,
+                  [section]: checked
+                    ? hidden.filter((item) => item !== key)
+                    : [...hidden, key],
+                };
+              });
+            }}
+          />
+          <span>
+            {label(key)}
+            {!hasLiveData && (
+              <small className="card-style-choice-note">
+                {t("cardStyle.quotaNoLiveData")}
+              </small>
+            )}
+          </span>
+        </label>
+      );
+    });
 
   const quotaStyle = draft.quotaStyle?.[provider];
   const updateQuotaStyle = (patch: QuotaAppearance) => {
@@ -205,8 +273,8 @@ export function SettingsPage({
   const previewAccounts =
     accounts.length > 0 ? accounts : [DEMO_ACCOUNTS[0], DEMO_ACCOUNTS[2]];
 
-  const handleSave = async (andClose = false) => {
-    if (!dirty || saving) return;
+  const handleSave = async (andClose = false): Promise<boolean> => {
+    if (!dirty || saving) return true;
     setSaveFailed(false);
     setSaving(true);
     try {
@@ -216,11 +284,21 @@ export function SettingsPage({
       });
       setConfirmLeave(false);
       if (andClose) onClose();
+      return true;
     } catch {
       setSaveFailed(true);
+      return false;
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleReauthorizeFromSettings = async (target: AccountRecord) => {
+    if (!onReauthorize || saving) return;
+    if (dirty && !(await handleSave(false))) {
+      return;
+    }
+    onReauthorize(target);
   };
 
   return (
@@ -430,8 +508,37 @@ export function SettingsPage({
               <fieldset className="card-style-quota">
                 <legend>{t("cardStyle.quota")}</legend>
                 <div className="card-style-choices">
-                  {choices(provider, quotaKeys, (key) => t(key))}
+                  {choices(provider, quotaKeys, (key) => t(key), liveQuotaKeys)}
                 </div>
+                {liveQuotaKeys.size > 0 &&
+                  quotaKeys.some((key) => !liveQuotaKeys.has(key)) && (
+                    <p className="card-style-hint">
+                      {t("cardStyle.quotaLiveHint")}
+                    </p>
+                  )}
+                {cardMissingWeeklyAccount && (
+                  <div className="card-style-unified-callout">
+                    <p className="card-style-hint">
+                      {t("cardStyle.antigravityUnifiedWeeklyHint", {
+                        name: cardMissingWeeklyAccount.name,
+                      })}
+                    </p>
+                    {onReauthorize && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        disabled={saving}
+                        onClick={() =>
+                          void handleReauthorizeFromSettings(
+                            cardMissingWeeklyAccount,
+                          )
+                        }
+                      >
+                        {t("cardStyle.antigravityReauthorizeWeekly")}
+                      </button>
+                    )}
+                  </div>
+                )}
                 <div className="card-style-quota-controls">
                   <fieldset>
                     <legend>{t("cardStyle.resetFormat")}</legend>
@@ -507,23 +614,69 @@ export function SettingsPage({
                     provider: t(`providerTitle_${provider}`),
                   })}
                 </h3>
+                {providerAccounts.length > 1 && (
+                  <div
+                    className="card-style-preview-accounts"
+                    role="group"
+                    aria-label={t("cardStyle.preview")}
+                  >
+                    {providerAccounts.map((account) => (
+                      <button
+                        key={account.id}
+                        type="button"
+                        aria-pressed={livePreviewAccount?.id === account.id}
+                        onClick={() =>
+                          setPreviewAccountByProvider((prev) => ({
+                            ...prev,
+                            [provider]: account.id,
+                          }))
+                        }
+                      >
+                        {account.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="card-style-examples">
-                  {examples.map((keys, index) => {
-                    const name = t("cardStyle.example", { number: index + 1 });
-                    return (
-                      <figure key={`${provider}-${keys[0]}`}>
-                        <figcaption>
-                          {keys.map((key) => t(key)).join(" · ")}
-                        </figcaption>
-                        <AccountCard
-                          acc={exampleAccount(provider, keys, now, name)}
-                          now={now}
-                          appearance={draft}
-                          preview
-                        />
-                      </figure>
-                    );
-                  })}
+                  {livePreviewAccount ? (
+                    <figure key={livePreviewAccount.id}>
+                      <figcaption>
+                        {t(
+                          livePreviewAccount.isCurrent
+                            ? "cardStyle.livePreview"
+                            : "cardStyle.previewAccount",
+                          {
+                            name: livePreviewAccount.name,
+                          },
+                        )}
+                      </figcaption>
+                      <AccountCard
+                        acc={livePreviewAccount}
+                        now={now}
+                        appearance={draft}
+                        preview
+                      />
+                    </figure>
+                  ) : (
+                    examples.map((keys, index) => {
+                      const name = t("cardStyle.example", {
+                        number: index + 1,
+                      });
+                      return (
+                        <figure key={`${provider}-${keys[0]}`}>
+                          <figcaption>
+                            {keys.map((key) => t(key)).join(" · ")}
+                          </figcaption>
+                          <AccountCard
+                            acc={exampleAccount(provider, keys, now, name)}
+                            now={now}
+                            appearance={draft}
+                            preview
+                          />
+                        </figure>
+                      );
+                    })
+                  )}
                 </div>
               </section>
             </div>
@@ -675,39 +828,84 @@ export function SettingsPage({
                       })}
                     </legend>
                     <div className="card-style-choices">
-                      {trayQuotaKeys.map((key) => (
-                        <label key={key} className="card-style-choice">
-                          <input
-                            type="checkbox"
-                            checked={isTrayQuotaVisible(
-                              trayProvider,
-                              key,
-                              trayDraft,
-                            )}
-                            onChange={(event) => {
-                              const checked = event.currentTarget.checked;
-                              setTrayDraft((prev) => {
-                                const currentHidden =
-                                  prev.hiddenQuotas?.[trayProvider] ?? [];
-                                const nextHidden = checked
-                                  ? currentHidden.filter((item) => item !== key)
-                                  : Array.from(
-                                      new Set([...currentHidden, key]),
-                                    );
-                                return {
-                                  ...prev,
-                                  hiddenQuotas: {
-                                    ...prev.hiddenQuotas,
-                                    [trayProvider]: nextHidden,
-                                  },
-                                };
-                              });
-                            }}
-                          />
-                          {t(key)}
-                        </label>
-                      ))}
+                      {trayQuotaKeys.map((key) => {
+                        const hasLiveData =
+                          trayLiveQuotaKeys.size === 0 ||
+                          trayLiveQuotaKeys.has(key);
+                        return (
+                          <label key={key} className="card-style-choice">
+                            <input
+                              type="checkbox"
+                              checked={isTrayQuotaVisible(
+                                trayProvider,
+                                key,
+                                trayDraft,
+                              )}
+                              onChange={(event) => {
+                                const checked = event.currentTarget.checked;
+                                setTrayDraft((prev) => {
+                                  const currentHidden =
+                                    prev.hiddenQuotas?.[trayProvider] ?? [];
+                                  const nextHidden = checked
+                                    ? currentHidden.filter(
+                                        (item) => item !== key,
+                                      )
+                                    : Array.from(
+                                        new Set([...currentHidden, key]),
+                                      );
+                                  return {
+                                    ...prev,
+                                    hiddenQuotas: {
+                                      ...prev.hiddenQuotas,
+                                      [trayProvider]: nextHidden,
+                                    },
+                                  };
+                                });
+                              }}
+                            />
+                            <span>
+                              {t(key)}
+                              {!hasLiveData && (
+                                <small className="card-style-choice-note">
+                                  {t("cardStyle.quotaNoLiveData")}
+                                </small>
+                              )}
+                            </span>
+                          </label>
+                        );
+                      })}
                     </div>
+                    {trayLiveQuotaKeys.size > 0 &&
+                      trayQuotaKeys.some(
+                        (key) => !trayLiveQuotaKeys.has(key),
+                      ) && (
+                        <p className="card-style-hint">
+                          {t("cardStyle.quotaLiveHint")}
+                        </p>
+                      )}
+                    {trayMissingWeeklyAccount && (
+                      <div className="card-style-unified-callout">
+                        <p className="card-style-hint">
+                          {t("cardStyle.antigravityUnifiedWeeklyHint", {
+                            name: trayMissingWeeklyAccount.name,
+                          })}
+                        </p>
+                        {onReauthorize && (
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            disabled={saving}
+                            onClick={() =>
+                              void handleReauthorizeFromSettings(
+                                trayMissingWeeklyAccount,
+                              )
+                            }
+                          >
+                            {t("cardStyle.antigravityReauthorizeWeekly")}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </fieldset>
                 </fieldset>
               </div>
