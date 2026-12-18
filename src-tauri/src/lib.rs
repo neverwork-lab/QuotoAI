@@ -10,6 +10,8 @@ pub mod profile;
 pub mod providers;
 pub mod tray;
 pub mod vault;
+#[cfg(windows)]
+mod webview_recovery;
 
 use commands::AppState;
 use tauri::Manager;
@@ -39,11 +41,22 @@ pub fn run() {
             };
             app.manage(state);
             app.manage(tray::TrayPopoverState::default());
+            #[cfg(windows)]
+            app.manage(webview_recovery::BlankReloadGuard::default());
             tray::setup_tray(
                 app.handle(),
                 &initial_accounts,
                 initial_preferences.as_ref(),
             )?;
+            #[cfg(windows)]
+            {
+                if let Some(main) = app.get_webview_window("main") {
+                    webview_recovery::attach(&main);
+                }
+                if let Some(popover) = app.get_webview_window(tray::TRAY_POPOVER_LABEL) {
+                    webview_recovery::attach(&popover);
+                }
+            }
             tray::reveal_main_window(app.handle());
 
             // Installed builds register via the bundle config; runtime register_all
@@ -93,6 +106,18 @@ pub fn run() {
             tray::tray_open_main_window,
             tray::tray_quit_app,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            #[cfg(windows)]
+            if let tauri::RunEvent::Resumed = event {
+                // After system sleep/hibernate the event loop resumes; recover blank frames.
+                if let Some(guard) = app.try_state::<webview_recovery::BlankReloadGuard>() {
+                    for (_, window) in app.webview_windows() {
+                        webview_recovery::probe_and_recover_if_blank(&window, &guard);
+                    }
+                }
+            }
+            let _ = (app, event);
+        });
 }
