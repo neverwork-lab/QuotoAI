@@ -12,6 +12,12 @@ const args = process.argv.slice(2);
 const isDev = args[0] === "dev";
 const hasConfig = args.includes("--config") || args.includes("-c");
 
+// Prevent a polluted TAURI_CONFIG (e.g. from another Tauri app in this shell)
+// from overriding QuotoAI's productName / identifier in Windows VERSIONINFO.
+if (!hasConfig) {
+  delete process.env.TAURI_CONFIG;
+}
+
 if (isDev && !hasConfig) {
   args.splice(1, 0, "--config", path.join("src-tauri", "tauri.dev.conf.json"));
 }

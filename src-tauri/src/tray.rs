@@ -1002,9 +1002,27 @@ pub fn handle_window_event<R: Runtime>(window: &tauri::Window<R>, event: &Window
         return;
     }
 
-    if let WindowEvent::CloseRequested { api, .. } = event {
-        api.prevent_close();
-        let _ = window.hide();
+    match event {
+        WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            let _ = window.hide();
+        }
+        #[cfg(windows)]
+        WindowEvent::Focused(true) => {
+            recover_blank_main_window(window);
+        }
+        _ => {}
+    }
+}
+
+#[cfg(windows)]
+fn recover_blank_main_window<R: Runtime>(window: &tauri::Window<R>) {
+    let app = window.app_handle();
+    let Some(guard) = app.try_state::<crate::webview_recovery::BlankReloadGuard>() else {
+        return;
+    };
+    if let Some(webview) = app.get_webview_window(window.label()) {
+        crate::webview_recovery::probe_and_recover_if_blank(&webview, &guard);
     }
 }
 
@@ -1016,6 +1034,10 @@ pub fn reveal_main_window<R: Runtime>(app: &AppHandle<R>) {
         let _ = window.set_focus();
         let _ = window.request_user_attention(Some(tauri::UserAttentionType::Informational));
         let _ = window.set_always_on_top(false);
+        #[cfg(windows)]
+        if let Some(guard) = app.try_state::<crate::webview_recovery::BlankReloadGuard>() {
+            crate::webview_recovery::probe_and_recover_if_blank(&window, &guard);
+        }
     }
 }
 

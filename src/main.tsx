@@ -27,3 +27,47 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     {trayMode ? <TrayPopoverApp /> : <App />}
   </React.StrictMode>,
 );
+
+document.documentElement.dataset.quotoaiReady = "1";
+
+const SHELL_SELECTOR = ".app-shell, .tray-popover-window";
+let paintProbeToken = 0;
+
+/** Focus / visibility self-check: empty DOM or frozen compositor → reload. */
+function recoverIfBlankOrFrozen() {
+  if (document.visibilityState === "hidden") {
+    return;
+  }
+
+  const root = document.getElementById("root");
+  if (
+    !root ||
+    root.childElementCount === 0 ||
+    !root.querySelector(SHELL_SELECTOR) ||
+    root.getBoundingClientRect().height < 8
+  ) {
+    location.reload();
+    return;
+  }
+
+  // White frame with intact DOM: compositor stopped painting (common after sleep).
+  const token = ++paintProbeToken;
+  let painted = false;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      painted = true;
+    });
+  });
+  window.setTimeout(() => {
+    if (token === paintProbeToken && !painted) {
+      location.reload();
+    }
+  }, 1500);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    recoverIfBlankOrFrozen();
+  }
+});
+window.addEventListener("focus", recoverIfBlankOrFrozen);

@@ -35,6 +35,10 @@ function run(cmd, args) {
   }
 }
 
+// A leftover TAURI_CONFIG from another project's `tauri dev/build` in the same
+// shell can pollute Windows ProductName/FileDescription (seen as 欢乐-工作台).
+delete process.env.TAURI_CONFIG;
+
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 console.log("Building release portable binary (no installer)...");
 run(npm, ["run", "tauri", "--", "build", "--no-bundle", "--ci"]);
@@ -43,6 +47,24 @@ const built = path.join(root, "src-tauri", "target", "release", "quotoai.exe");
 if (!fs.existsSync(built)) {
   console.error(`Missing build output: ${built}`);
   process.exit(1);
+}
+
+if (process.platform === "win32") {
+  const check = spawnSync(
+    "powershell",
+    [
+      "-NoProfile",
+      "-Command",
+      `$vi=[Diagnostics.FileVersionInfo]::GetVersionInfo('${built.replace(/'/g, "''")}'); if ($vi.ProductName -notlike 'QuotoAI*') { Write-Error ("Bad ProductName: " + $vi.ProductName); exit 1 }; Write-Host ("ProductName=" + $vi.ProductName)`,
+    ],
+    { cwd: root, encoding: "utf8", shell: false },
+  );
+  if (check.status !== 0) {
+    console.error(
+      check.stderr || check.stdout || "ProductName verification failed",
+    );
+    process.exit(check.status ?? 1);
+  }
 }
 
 const outDir = path.join(root, "artifacts");

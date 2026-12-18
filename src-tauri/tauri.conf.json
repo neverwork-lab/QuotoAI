@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "QuotoAI",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "com.quotoai.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -28,6 +28,9 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "QuotoAI",
+    "shortDescription": "QuotoAI",
+    "longDescription": "QuotoAI — Cross-platform Multi-AI Quota Monitor",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
