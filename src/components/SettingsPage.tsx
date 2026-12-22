@@ -1,5 +1,5 @@
-import { ArrowLeft, Loader2 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { LayoutTemplate, Loader2, PanelTop, Settings2, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DEMO_ACCOUNTS } from "../data/demoAccounts";
 import {
@@ -13,6 +13,13 @@ import {
   type CardSection,
   type QuotaAppearance,
 } from "../dashboard/cardAppearance";
+import {
+  BACKGROUND_INTERVAL_OPTIONS,
+  DEFAULT_QUOTA_REFRESH,
+  FOREGROUND_INTERVAL_OPTIONS,
+  isQuotaRefreshEqual,
+  type QuotaRefreshPreferences,
+} from "../dashboard/quotaRefreshPrefs";
 import {
   isTrayAccountNameVisible,
   isTrayAppearanceEqual,
@@ -31,25 +38,37 @@ import {
   type AccountRecord,
   type ProviderKind,
 } from "../types/account";
+import * as api from "../services/tauriApi";
+import { formatErrorMessage } from "../dashboard/errorFormatting";
 import { AccountCard } from "./AccountCard";
 import { Dialog } from "./Dialog";
 import { ProviderIcon } from "./ProviderIcon";
 import { TrayPopoverCard } from "./TrayPopoverCard";
 import "./settings.scss";
 
-export type SettingsTab = "card" | "tray";
+export type SettingsTab = "general" | "card" | "tray";
+
+type SettingsNavId =
+  | "general"
+  | "card-common"
+  | "tray-common"
+  | `card:${ProviderKind}`
+  | `tray:${ProviderKind}`;
 
 interface Props {
   appearance: CardAppearance;
   trayAppearance: TrayAppearance;
+  quotaRefresh: QuotaRefreshPreferences;
   accounts: AccountRecord[];
   initialTab?: SettingsTab;
   onClose: () => void;
   onSave: (next: {
     cardAppearance: CardAppearance;
     trayAppearance: TrayAppearance;
+    quotaRefresh: QuotaRefreshPreferences;
   }) => void | Promise<void>;
   onReauthorize?: (account: AccountRecord) => void;
+  onToast?: (message: string) => void;
 }
 
 function isAntigravityMissingWeekly(
@@ -69,7 +88,29 @@ function isAntigravityMissingWeekly(
   );
 }
 
-const SETTINGS_TABS: readonly SettingsTab[] = ["card", "tray"];
+const SETTINGS_NAV_ITEMS: readonly SettingsNavId[] = [
+  "general",
+  "card-common",
+  ...PROVIDER_ORDER.map((provider) => `card:${provider}` as const),
+  "tray-common",
+  ...PROVIDER_ORDER.map((provider) => `tray:${provider}` as const),
+];
+
+function navFromTab(tab: SettingsTab): SettingsNavId {
+  if (tab === "tray") return "tray-common";
+  if (tab === "card") return "card-common";
+  return "general";
+}
+
+function parseCardProvider(nav: SettingsNavId): ProviderKind | null {
+  if (!nav.startsWith("card:")) return null;
+  return nav.slice(5) as ProviderKind;
+}
+
+function parseTrayProvider(nav: SettingsNavId): ProviderKind | null {
+  if (!nav.startsWith("tray:")) return null;
+  return nav.slice(5) as ProviderKind;
+}
 
 function exampleAccount(
   provider: ProviderKind,
@@ -110,30 +151,63 @@ function exampleAccount(
 export function SettingsPage({
   appearance,
   trayAppearance,
+  quotaRefresh,
   accounts,
-  initialTab = "card",
+  initialTab = "general",
   onClose,
   onSave,
   onReauthorize,
+  onToast,
 }: Props) {
   const { t } = useTranslation();
-  const titleId = useId();
-  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const historyEnabled = api.isTauriRuntime();
+  const [activeNav, setActiveNav] = useState<SettingsNavId>(() =>
+    navFromTab(initialTab),
+  );
   const [draft, setDraft] = useState(appearance);
   const [trayDraft, setTrayDraft] = useState(trayAppearance);
-  const [provider, setProvider] = useState<ProviderKind>("codex");
-  const [trayProvider, setTrayProvider] = useState<ProviderKind>("codex");
-  const [previewAccountByProvider, setPreviewAccountByProvider] = useState<
-    Partial<Record<ProviderKind, string>>
-  >({});
+  const [refreshDraft, setRefreshDraft] = useState(quotaRefresh);
   const [now] = useState(Date.now);
   const [saveFailed, setSaveFailed] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [historyCount, setHistoryCount] = useState<number | null>(null);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  const cardProvider = parseCardProvider(activeNav);
+  const trayProvider = parseTrayProvider(activeNav);
+  const provider = cardProvider ?? "codex";
 
   useEffect(() => {
-    setActiveTab(initialTab);
+    setActiveNav(navFromTab(initialTab));
   }, [initialTab]);
+
+  useEffect(() => {
+    setRefreshDraft(quotaRefresh);
+  }, [quotaRefresh]);
+
+  useEffect(() => {
+    if (!historyEnabled || activeNav !== "general") return;
+    let cancelled = false;
+    setHistoryBusy(true);
+    setHistoryError(null);
+    void api
+      .quotaHistoryCount()
+      .then((count) => {
+        if (!cancelled) setHistoryCount(count);
+      })
+      .catch((err) => {
+        if (!cancelled) setHistoryError(formatErrorMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setHistoryBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [historyEnabled, activeNav]);
 
   const sections: CardSection[] = ["actions", "membership", ...PROVIDER_ORDER];
   const cardDirty =
@@ -154,7 +228,8 @@ export function SettingsPage({
       );
     });
   const trayDirty = !isTrayAppearanceEqual(trayAppearance, trayDraft);
-  const dirty = cardDirty || trayDirty;
+  const refreshDirty = !isQuotaRefreshEqual(quotaRefresh, refreshDraft);
+  const dirty = cardDirty || trayDirty || refreshDirty;
 
   const collectQuotaKeys = (targetProvider: ProviderKind) =>
     Array.from(
@@ -168,23 +243,22 @@ export function SettingsPage({
     );
 
   const quotaKeys = collectQuotaKeys(provider);
-  const trayQuotaKeys = collectQuotaKeys(trayProvider);
+  const trayQuotaKeys = trayProvider ? collectQuotaKeys(trayProvider) : [];
   const providerAccounts = accounts.filter(
     (account) => account.provider === provider,
   );
-  const selectedPreviewId = previewAccountByProvider[provider];
+  const liveQuotaKeys = new Set(
+    providerAccounts.flatMap((account) =>
+      account.bars.map((bar) => bar.labelKey),
+    ),
+  );
   const livePreviewAccount =
-    providerAccounts.find((account) => account.id === selectedPreviewId) ??
     providerAccounts.find((account) => account.isCurrent) ??
     providerAccounts[0];
-  const liveQuotaKeys = new Set(
-    livePreviewAccount
-      ? livePreviewAccount.bars.map((bar) => bar.labelKey)
-      : [],
-  );
   const trayScope = resolveTrayScope(trayDraft);
   const trayScopedAccounts = accounts.filter(
     (account) =>
+      trayProvider != null &&
       account.provider === trayProvider &&
       (trayScope !== "active" || account.isCurrent),
   );
@@ -194,7 +268,8 @@ export function SettingsPage({
     ),
   );
   const cardMissingWeeklyAccount =
-    provider === "antigravity" && isAntigravityMissingWeekly(livePreviewAccount)
+    cardProvider === "antigravity" &&
+    isAntigravityMissingWeekly(livePreviewAccount)
       ? livePreviewAccount
       : undefined;
   const trayMissingWeeklyAccount =
@@ -203,6 +278,22 @@ export function SettingsPage({
           (account) => account.isCurrent && isAntigravityMissingWeekly(account),
         ) ?? accounts.find((account) => isAntigravityMissingWeekly(account)))
       : undefined;
+
+  const mainTitle = (() => {
+    if (activeNav === "general") return t("cardStyle.tabGeneral");
+    if (activeNav === "card-common") return t("cardStyle.navCardCommon");
+    if (activeNav === "tray-common") return t("cardStyle.navTrayCommon");
+    if (cardProvider) return t(`tab_${cardProvider}`);
+    if (trayProvider) return t(`tab_${trayProvider}`);
+    return t("cardStyle.title");
+  })();
+
+  const footerResetLabel = (() => {
+    if (activeNav === "general") return t("settingsOther.reset");
+    if (activeNav === "tray-common" || trayProvider)
+      return t("trayStyle.reset");
+    return t("cardStyle.reset");
+  })();
 
   const examples =
     provider === "codex"
@@ -259,13 +350,19 @@ export function SettingsPage({
       );
     });
 
-  const quotaStyle = draft.quotaStyle?.[provider];
+  const quotaStyle = cardProvider
+    ? draft.quotaStyle?.[cardProvider]
+    : undefined;
   const updateQuotaStyle = (patch: QuotaAppearance) => {
+    if (!cardProvider) return;
     setDraft((previous) => ({
       ...previous,
       quotaStyle: {
         ...previous.quotaStyle,
-        [provider]: { ...previous.quotaStyle?.[provider], ...patch },
+        [cardProvider]: {
+          ...previous.quotaStyle?.[cardProvider],
+          ...patch,
+        },
       },
     }));
   };
@@ -281,6 +378,7 @@ export function SettingsPage({
       await onSave({
         cardAppearance: draft,
         trayAppearance: trayDraft,
+        quotaRefresh: refreshDraft,
       });
       setConfirmLeave(false);
       if (andClose) onClose();
@@ -293,6 +391,22 @@ export function SettingsPage({
     }
   };
 
+  const handleClearAllHistory = async () => {
+    if (!historyEnabled || historyBusy) return;
+    setHistoryBusy(true);
+    setHistoryError(null);
+    try {
+      const cleared = await api.clearAllQuotaHistory();
+      setHistoryCount(0);
+      setConfirmClearAll(false);
+      onToast?.(t("settingsOther.clearedAllToast", { count: cleared }));
+    } catch (err) {
+      setHistoryError(formatErrorMessage(err));
+    } finally {
+      setHistoryBusy(false);
+    }
+  };
+
   const handleReauthorizeFromSettings = async (target: AccountRecord) => {
     if (!onReauthorize || saving) return;
     if (dirty && !(await handleSave(false))) {
@@ -301,489 +415,529 @@ export function SettingsPage({
     onReauthorize(target);
   };
 
+  const requestClose = () => {
+    if (saving) return;
+    if (dirty) setConfirmLeave(true);
+    else onClose();
+  };
+
   return (
-    <main className="settings-shell">
-      <section className="card-settings" aria-labelledby={titleId}>
-        <header className="settings-page-header">
-          <div className="settings-header-left">
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => (dirty ? setConfirmLeave(true) : onClose())}
-            >
-              <ArrowLeft size={15} aria-hidden="true" />
-              {t("cardStyle.back")}
-            </button>
-            <h1 id={titleId}>{t("cardStyle.title")}</h1>
-          </div>
-          <div className="settings-header-right">
-            <div
-              className="settings-page-tabs"
-              role="tablist"
+    <Dialog
+      className="settings-dialog"
+      onClose={requestClose}
+      dismissible={!saving && !confirmLeave && !confirmClearAll}
+    >
+      {(titleId) => (
+        <div className="settings-modal">
+          <aside className="settings-nav">
+            <h2 id={titleId} className="settings-nav-title">
+              {t("cardStyle.title")}
+            </h2>
+            <nav
+              className="settings-nav-tabs"
               aria-label={t("cardStyle.title")}
               onKeyDown={(event) => {
-                const index = SETTINGS_TABS.indexOf(activeTab);
-                const next =
-                  event.key === "ArrowLeft" || event.key === "ArrowRight"
-                    ? 1 - index
-                    : event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? 1
-                        : undefined;
-                if (next === undefined) return;
-                event.preventDefault();
-                const value = SETTINGS_TABS[next];
-                setActiveTab(value);
-                document.getElementById(`${titleId}-tab-${value}`)?.focus();
-              }}
-            >
-              {SETTINGS_TABS.map((tab) => (
-                <button
-                  key={tab}
-                  id={`${titleId}-tab-${tab}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === tab}
-                  aria-controls={`${titleId}-tabpanel-${tab}`}
-                  tabIndex={activeTab === tab ? 0 : -1}
-                  onClick={() => setActiveTab(tab)}
-                >
-                  {t(
-                    tab === "card" ? "cardStyle.tabCard" : "cardStyle.tabTray",
-                  )}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              className={`primary-cta settings-save-btn${dirty ? " is-dirty" : " is-hidden"}`}
-              title={dirty ? t("cardStyle.unsaved") : undefined}
-              tabIndex={dirty ? 0 : -1}
-              aria-hidden={!dirty}
-              disabled={!dirty || saving}
-              onClick={() => void handleSave()}
-            >
-              {saving ? (
-                <Loader2 size={14} className="spin" aria-hidden="true" />
-              ) : null}
-              {t("cardStyle.save")}
-            </button>
-          </div>
-        </header>
-
-        {confirmLeave && (
-          <Dialog
-            onClose={() => {
-              if (!saving) setConfirmLeave(false);
-            }}
-            dismissible={!saving}
-            width={400}
-          >
-            {(leaveTitleId) => (
-              <>
-                <h2 id={leaveTitleId} className="modal-title">
-                  {t("cardStyle.unsaved")}
-                </h2>
-                <div className="settings-leave-desc">
-                  {t("cardStyle.leavePrompt")}
-                </div>
-                {saveFailed && (
-                  <p className="settings-leave-error" role="alert">
-                    {t("cardStyle.saveFailed")}
-                  </p>
-                )}
-                <div className="modal-actions">
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    disabled={saving}
-                    onClick={onClose}
-                  >
-                    {t("cardStyle.discard")}
-                  </button>
-                  <button
-                    type="button"
-                    className="primary-cta"
-                    disabled={saving}
-                    aria-busy={saving}
-                    autoFocus
-                    onClick={() => void handleSave(true)}
-                  >
-                    {saving ? (
-                      <>
-                        <Loader2
-                          size={14}
-                          className="spin"
-                          aria-hidden="true"
-                        />
-                        {t("cardStyle.save")}
-                      </>
-                    ) : (
-                      t("cardStyle.save")
-                    )}
-                  </button>
-                </div>
-              </>
-            )}
-          </Dialog>
-        )}
-
-        {activeTab === "card" ? (
-          <div
-            id={`${titleId}-tabpanel-card`}
-            role="tabpanel"
-            aria-labelledby={`${titleId}-tab-card`}
-            className="card-settings-body"
-          >
-            <h2>{t("cardStyle.allCards")}</h2>
-            <p className="card-style-hint">{t("cardStyle.fixedIdentity")}</p>
-            <div className="card-style-fields">
-              <fieldset>
-                <legend>{t("cardStyle.actions")}</legend>
-                <div className="card-style-choices">
-                  {choices("actions", CARD_ACTIONS, (key) =>
-                    t(`cardStyle.${key}`),
-                  )}
-                </div>
-              </fieldset>
-              <fieldset>
-                <legend>{t("cardStyle.membership")}</legend>
-                <div className="card-style-choices">
-                  {choices("membership", CARD_MEMBERSHIP, (key) =>
-                    t(`cardStyle.${key}`),
-                  )}
-                </div>
-              </fieldset>
-            </div>
-            <h2 className="settings-provider-heading">
-              {t("cardStyle.providerQuota")}
-            </h2>
-            <div
-              className="card-style-providers"
-              role="tablist"
-              aria-label={t("cardStyle.provider")}
-              onKeyDown={(event) => {
-                const index = PROVIDER_ORDER.indexOf(provider);
-                const last = PROVIDER_ORDER.length - 1;
+                const index = SETTINGS_NAV_ITEMS.indexOf(activeNav);
+                const last = SETTINGS_NAV_ITEMS.length - 1;
                 const next = {
-                  ArrowLeft: index === 0 ? last : index - 1,
-                  ArrowRight: index === last ? 0 : index + 1,
+                  ArrowUp: index === 0 ? last : index - 1,
+                  ArrowDown: index === last ? 0 : index + 1,
                   Home: 0,
                   End: last,
                 }[event.key];
                 if (next === undefined) return;
                 event.preventDefault();
-                const value = PROVIDER_ORDER[next];
-                setProvider(value);
-                document
-                  .getElementById(`${titleId}-provider-${value}`)
-                  ?.focus();
+                const value = SETTINGS_NAV_ITEMS[next];
+                setActiveNav(value);
+                document.getElementById(`${titleId}-nav-${value}`)?.focus();
               }}
             >
-              {PROVIDER_ORDER.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="tab"
-                  id={`${titleId}-provider-${value}`}
-                  aria-selected={provider === value}
-                  aria-controls={
-                    provider === value ? `${titleId}-provider-panel` : undefined
-                  }
-                  tabIndex={provider === value ? 0 : -1}
-                  onClick={() => setProvider(value)}
-                >
-                  <ProviderIcon provider={value} size={15} />
-                  {t(`providerTitle_${value}`)}
-                </button>
-              ))}
-            </div>
-            <div
-              id={`${titleId}-provider-panel`}
-              className="settings-provider-panel"
-              role="tabpanel"
-              aria-labelledby={`${titleId}-provider-${provider}`}
-            >
-              <fieldset className="card-style-quota">
-                <legend>{t("cardStyle.quota")}</legend>
-                <div className="card-style-choices">
-                  {choices(provider, quotaKeys, (key) => t(key), liveQuotaKeys)}
-                </div>
-                {liveQuotaKeys.size > 0 &&
-                  quotaKeys.some((key) => !liveQuotaKeys.has(key)) && (
-                    <p className="card-style-hint">
-                      {t("cardStyle.quotaLiveHint")}
-                    </p>
-                  )}
-                {cardMissingWeeklyAccount && (
-                  <div className="card-style-unified-callout">
-                    <p className="card-style-hint">
-                      {t("cardStyle.antigravityUnifiedWeeklyHint", {
-                        name: cardMissingWeeklyAccount.name,
-                      })}
-                    </p>
-                    {onReauthorize && (
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        disabled={saving}
-                        onClick={() =>
-                          void handleReauthorizeFromSettings(
-                            cardMissingWeeklyAccount,
-                          )
-                        }
-                      >
-                        {t("cardStyle.antigravityReauthorizeWeekly")}
-                      </button>
-                    )}
-                  </div>
-                )}
-                <div className="card-style-quota-controls">
-                  <fieldset>
-                    <legend>{t("cardStyle.resetFormat")}</legend>
-                    <div className="card-style-option-grid">
-                      {RESET_FORMATS.map((value) => (
-                        <label key={value} className="card-style-option">
-                          <input
-                            type="radio"
-                            name={`${titleId}-reset-format`}
-                            checked={(quotaStyle?.reset ?? "full") === value}
-                            onChange={() => updateQuotaStyle({ reset: value })}
-                          />
-                          <span>{t(`cardStyle.reset_${value}`)}</span>
-                          <small aria-hidden="true">
-                            {value === "compact"
-                              ? "3h30m"
-                              : t("quotaResetAfter", {
-                                  duration: t("quotaHoursMinutes", {
-                                    hours: 3,
-                                    minutes: 30,
-                                  }),
-                                })}
-                          </small>
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                  <fieldset>
-                    <legend>{t("cardStyle.progressStyle")}</legend>
-                    <div className="card-style-option-grid">
-                      {PROGRESS_STYLES.map((value) => (
-                        <label key={value} className="card-style-option">
-                          <input
-                            type="radio"
-                            name={`${titleId}-progress-style`}
-                            checked={(quotaStyle?.progress ?? "bar") === value}
-                            onChange={() =>
-                              updateQuotaStyle({ progress: value })
-                            }
-                          />
-                          <span>{t(`cardStyle.progress_${value}`)}</span>
-                          <small
-                            className={`card-style-progress-sample sample-${value}`}
-                            aria-hidden="true"
-                          >
-                            75%
-                          </small>
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                </div>
-                <button
-                  type="button"
-                  className="icon-btn settings-reset-provider"
-                  onClick={() =>
-                    setDraft((previous) => ({
-                      ...previous,
-                      [provider]: [],
-                      quotaStyle: { ...previous.quotaStyle, [provider]: {} },
-                    }))
-                  }
-                >
-                  {t("cardStyle.resetProvider")}
-                </button>
-              </fieldset>
-              <section
-                className="card-style-preview"
-                aria-labelledby={`${titleId}-preview`}
+              <button
+                id={`${titleId}-nav-general`}
+                type="button"
+                className={activeNav === "general" ? "is-active" : undefined}
+                aria-current={activeNav === "general" ? "page" : undefined}
+                onClick={() => setActiveNav("general")}
               >
-                <h3 id={`${titleId}-preview`}>
-                  {t("cardStyle.providerPreview", {
-                    provider: t(`providerTitle_${provider}`),
-                  })}
-                </h3>
-                {providerAccounts.length > 1 && (
-                  <div
-                    className="card-style-preview-accounts"
-                    role="group"
-                    aria-label={t("cardStyle.preview")}
-                  >
-                    {providerAccounts.map((account) => (
-                      <button
-                        key={account.id}
-                        type="button"
-                        aria-pressed={livePreviewAccount?.id === account.id}
-                        onClick={() =>
-                          setPreviewAccountByProvider((prev) => ({
-                            ...prev,
-                            [provider]: account.id,
-                          }))
-                        }
-                      >
-                        {account.name}
-                      </button>
-                    ))}
+                <Settings2 size={15} aria-hidden="true" />
+                {t("cardStyle.tabGeneral")}
+              </button>
+
+              <div className="settings-nav-group" role="presentation">
+                <div className="settings-nav-group-label">
+                  {t("cardStyle.navCardGroup")}
+                </div>
+                <button
+                  id={`${titleId}-nav-card-common`}
+                  type="button"
+                  className={
+                    activeNav === "card-common" ? "is-active" : undefined
+                  }
+                  aria-current={
+                    activeNav === "card-common" ? "page" : undefined
+                  }
+                  onClick={() => setActiveNav("card-common")}
+                >
+                  <LayoutTemplate size={15} aria-hidden="true" />
+                  {t("cardStyle.navCardCommon")}
+                </button>
+                {PROVIDER_ORDER.map((value) => {
+                  const id = `card:${value}` as const;
+                  return (
+                    <button
+                      key={id}
+                      id={`${titleId}-nav-${id}`}
+                      type="button"
+                      className={activeNav === id ? "is-active" : undefined}
+                      aria-current={activeNav === id ? "page" : undefined}
+                      onClick={() => setActiveNav(id)}
+                    >
+                      <ProviderIcon provider={value} size={15} />
+                      {t(`tab_${value}`)}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="settings-nav-group" role="presentation">
+                <div className="settings-nav-group-label">
+                  {t("cardStyle.navTrayGroup")}
+                </div>
+                <button
+                  id={`${titleId}-nav-tray-common`}
+                  type="button"
+                  className={
+                    activeNav === "tray-common" ? "is-active" : undefined
+                  }
+                  aria-current={
+                    activeNav === "tray-common" ? "page" : undefined
+                  }
+                  onClick={() => setActiveNav("tray-common")}
+                >
+                  <PanelTop size={15} aria-hidden="true" />
+                  {t("cardStyle.navTrayCommon")}
+                </button>
+                {PROVIDER_ORDER.map((value) => {
+                  const id = `tray:${value}` as const;
+                  const visible = isTrayProviderVisible(value, trayDraft);
+                  return (
+                    <button
+                      key={id}
+                      id={`${titleId}-nav-${id}`}
+                      type="button"
+                      className={`${activeNav === id ? "is-active" : ""}${visible ? "" : " is-dimmed"}`}
+                      aria-current={activeNav === id ? "page" : undefined}
+                      onClick={() => setActiveNav(id)}
+                    >
+                      <ProviderIcon provider={value} size={15} />
+                      <span>{t(`tab_${value}`)}</span>
+                      {!visible && (
+                        <small>{t("trayStyle.providerHidden")}</small>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
+          </aside>
+
+          <div className="settings-main">
+            <header className="settings-main-header">
+              <h3 className="settings-main-title">{mainTitle}</h3>
+              <div className="settings-main-actions">
+                <button
+                  type="button"
+                  className={`primary-cta settings-save-btn${dirty ? " is-dirty" : " is-hidden"}`}
+                  title={dirty ? t("cardStyle.unsaved") : undefined}
+                  tabIndex={dirty ? 0 : -1}
+                  aria-hidden={!dirty}
+                  disabled={!dirty || saving}
+                  onClick={() => void handleSave()}
+                >
+                  {saving ? (
+                    <Loader2 size={14} className="spin" aria-hidden="true" />
+                  ) : null}
+                  {t("cardStyle.save")}
+                </button>
+                <button
+                  type="button"
+                  className="settings-close-btn"
+                  aria-label={t("quotaStats.close")}
+                  onClick={requestClose}
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </div>
+            </header>
+
+            {activeNav === "card-common" && (
+              <div className="card-settings-body settings-split-body">
+                <div className="settings-split">
+                  <div className="settings-split-controls">
+                    <section className="settings-section">
+                      <p className="card-style-hint">
+                        {t("cardStyle.allCardsHint")}
+                      </p>
+                      <div className="settings-chip-groups">
+                        <div className="settings-chip-group">
+                          <span className="settings-chip-label">
+                            {t("cardStyle.actions")}
+                          </span>
+                          <div className="settings-chips">
+                            {choices("actions", CARD_ACTIONS, (key) =>
+                              t(`cardStyle.${key}`),
+                            )}
+                          </div>
+                        </div>
+                        <div className="settings-chip-group">
+                          <span className="settings-chip-label">
+                            {t("cardStyle.membership")}
+                          </span>
+                          <div className="settings-chips">
+                            {choices("membership", CARD_MEMBERSHIP, (key) =>
+                              t(`cardStyle.${key}`),
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </section>
                   </div>
-                )}
-                <div className="card-style-examples">
-                  {livePreviewAccount ? (
-                    <figure key={livePreviewAccount.id}>
-                      <figcaption>
-                        {t(
-                          livePreviewAccount.isCurrent
-                            ? "cardStyle.livePreview"
-                            : "cardStyle.previewAccount",
-                          {
-                            name: livePreviewAccount.name,
-                          },
-                        )}
-                      </figcaption>
-                      <AccountCard
-                        acc={livePreviewAccount}
-                        now={now}
-                        appearance={draft}
-                        preview
-                      />
-                    </figure>
-                  ) : (
-                    examples.map((keys, index) => {
-                      const name = t("cardStyle.example", {
-                        number: index + 1,
-                      });
-                      return (
-                        <figure key={`${provider}-${keys[0]}`}>
-                          <figcaption>
-                            {keys.map((key) => t(key)).join(" · ")}
-                          </figcaption>
+                  <aside
+                    className="settings-split-preview"
+                    aria-labelledby={`${titleId}-common-preview`}
+                  >
+                    <div className="settings-preview-sticky">
+                      <h4 id={`${titleId}-common-preview`}>
+                        {t("cardStyle.previewExample")}
+                      </h4>
+                      <div className="card-style-examples">
+                        <figure>
                           <AccountCard
-                            acc={exampleAccount(provider, keys, now, name)}
+                            acc={exampleAccount(
+                              "codex",
+                              ["window5h", "windowWeekly"],
+                              now,
+                              t("cardStyle.example", { number: 1 }),
+                            )}
                             now={now}
                             appearance={draft}
                             preview
                           />
                         </figure>
-                      );
-                    })
-                  )}
+                      </div>
+                    </div>
+                  </aside>
                 </div>
-              </section>
-            </div>
-          </div>
-        ) : (
-          <div
-            id={`${titleId}-tabpanel-tray`}
-            role="tabpanel"
-            aria-labelledby={`${titleId}-tab-tray`}
-            className="card-settings-body"
-          >
-            <h2>{t("trayStyle.title")}</h2>
-            <p className="card-style-hint">{t("trayStyle.hint")}</p>
-            <div className="tray-settings-panel">
-              <div className="tray-settings-controls">
-                <fieldset>
-                  <legend>{t("trayStyle.scope")}</legend>
-                  <div className="card-style-option-grid">
-                    {TRAY_SCOPES.map((value) => (
-                      <label key={value} className="card-style-option">
-                        <input
-                          type="radio"
-                          name={`${titleId}-tray-scope`}
-                          checked={resolveTrayScope(trayDraft) === value}
-                          onChange={() =>
-                            setTrayDraft((prev) => ({ ...prev, scope: value }))
-                          }
+              </div>
+            )}
+
+            {cardProvider && (
+              <div className="card-settings-body settings-split-body">
+                <div className="settings-split">
+                  <div className="settings-split-controls">
+                    <div className="settings-look-rows">
+                      <div className="settings-look-row settings-look-row-checks">
+                        <span>{t("cardStyle.sectionQuota")}</span>
+                        <div className="settings-chips">
+                          {choices(
+                            cardProvider,
+                            quotaKeys,
+                            (key) => t(key),
+                            liveQuotaKeys,
+                          )}
+                        </div>
+                      </div>
+                      {liveQuotaKeys.size > 0 &&
+                        quotaKeys.some((key) => !liveQuotaKeys.has(key)) && (
+                          <p className="card-style-hint">
+                            {t("cardStyle.quotaLiveHint")}
+                          </p>
+                        )}
+                      {cardMissingWeeklyAccount && (
+                        <div className="card-style-unified-callout">
+                          <p className="card-style-hint">
+                            {t("cardStyle.antigravityUnifiedWeeklyHint", {
+                              name: cardMissingWeeklyAccount.name,
+                            })}
+                          </p>
+                          {onReauthorize && (
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              disabled={saving}
+                              onClick={() =>
+                                void handleReauthorizeFromSettings(
+                                  cardMissingWeeklyAccount,
+                                )
+                              }
+                            >
+                              {t("cardStyle.antigravityReauthorizeWeekly")}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      <div className="settings-look-row settings-look-row-inline">
+                        <span>{t("cardStyle.sectionLook")}</span>
+                        <div className="settings-look-inline">
+                          <div className="settings-look-field">
+                            <span className="settings-look-field-label">
+                              {t("cardStyle.resetFormat")}
+                            </span>
+                            <div
+                              className="settings-segment"
+                              role="radiogroup"
+                              aria-label={t("cardStyle.resetFormat")}
+                            >
+                              {RESET_FORMATS.map((value) => (
+                                <button
+                                  key={value}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={
+                                    (quotaStyle?.reset ?? "full") === value
+                                  }
+                                  className={
+                                    (quotaStyle?.reset ?? "full") === value
+                                      ? "is-active"
+                                      : undefined
+                                  }
+                                  onClick={() =>
+                                    updateQuotaStyle({ reset: value })
+                                  }
+                                >
+                                  {t(`cardStyle.reset_${value}`)}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <span
+                            className="settings-look-sep"
+                            aria-hidden="true"
+                          >
+                            |
+                          </span>
+                          <div className="settings-look-field">
+                            <span className="settings-look-field-label">
+                              {t("cardStyle.progressStyle")}
+                            </span>
+                            <div
+                              className="settings-segment"
+                              role="radiogroup"
+                              aria-label={t("cardStyle.progressStyle")}
+                            >
+                              {PROGRESS_STYLES.map((value) => (
+                                <button
+                                  key={value}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={
+                                    (quotaStyle?.progress ?? "bar") === value
+                                  }
+                                  className={
+                                    (quotaStyle?.progress ?? "bar") === value
+                                      ? "is-active"
+                                      : undefined
+                                  }
+                                  onClick={() =>
+                                    updateQuotaStyle({ progress: value })
+                                  }
+                                >
+                                  {t(`cardStyle.progress_${value}`)}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <aside
+                    className="settings-split-preview"
+                    aria-labelledby={`${titleId}-preview`}
+                  >
+                    <div className="settings-preview-sticky">
+                      <h4 id={`${titleId}-preview`}>
+                        {t("cardStyle.providerPreview", {
+                          provider: t(`tab_${cardProvider}`),
+                        })}
+                      </h4>
+                      <div className="card-style-examples">
+                        <figure>
+                          <AccountCard
+                            acc={exampleAccount(
+                              cardProvider,
+                              examples[0] ?? quotaKeys,
+                              now,
+                              t("cardStyle.example", { number: 1 }),
+                            )}
+                            now={now}
+                            appearance={draft}
+                            preview
+                          />
+                        </figure>
+                      </div>
+                    </div>
+                  </aside>
+                </div>
+              </div>
+            )}
+
+            {activeNav === "tray-common" && (
+              <div
+                id={`${titleId}-tabpanel-tray`}
+                role="tabpanel"
+                aria-labelledby={`${titleId}-tab-tray`}
+                className="card-settings-body settings-split-body"
+              >
+                <div className="settings-split">
+                  <div className="settings-split-controls">
+                    <section className="settings-section">
+                      <header className="settings-section-header">
+                        <h4>{t("trayStyle.scope")}</h4>
+                        <p>{t("trayStyle.hint")}</p>
+                      </header>
+                      <div className="settings-scope-grid">
+                        {TRAY_SCOPES.map((value) => {
+                          const selected =
+                            resolveTrayScope(trayDraft) === value;
+                          return (
+                            <button
+                              key={value}
+                              type="button"
+                              className={`settings-scope-card${selected ? " is-active" : ""}`}
+                              aria-pressed={selected}
+                              onClick={() =>
+                                setTrayDraft((prev) => ({
+                                  ...prev,
+                                  scope: value,
+                                }))
+                              }
+                            >
+                              <strong>{t(`trayStyle.scope_${value}`)}</strong>
+                              <span>{t(`trayStyle.scope_${value}Hint`)}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
+
+                    <section className="settings-section">
+                      <header className="settings-section-header">
+                        <h4>{t("trayStyle.sectionLook")}</h4>
+                      </header>
+                      <div className="settings-look-rows">
+                        <div className="settings-look-row">
+                          <span>{t("trayStyle.progressStyle")}</span>
+                          <div
+                            className="settings-segment"
+                            role="radiogroup"
+                            aria-label={t("trayStyle.progressStyle")}
+                          >
+                            {TRAY_PROGRESS_STYLES.map((value) => (
+                              <button
+                                key={value}
+                                type="button"
+                                role="radio"
+                                aria-checked={
+                                  resolveTrayProgressStyle(trayDraft) === value
+                                }
+                                className={
+                                  resolveTrayProgressStyle(trayDraft) === value
+                                    ? "is-active"
+                                    : undefined
+                                }
+                                onClick={() =>
+                                  setTrayDraft((prev) => ({
+                                    ...prev,
+                                    progressStyle: value,
+                                  }))
+                                }
+                              >
+                                {t(`trayStyle.progress_${value}`)}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="settings-look-row settings-look-row-checks">
+                          <span>{t("trayStyle.content")}</span>
+                          <div className="card-style-choices">
+                            <label className="card-style-choice">
+                              <input
+                                type="checkbox"
+                                checked={isTrayAccountNameVisible(trayDraft)}
+                                onChange={(event) => {
+                                  const checked = event.currentTarget.checked;
+                                  setTrayDraft((prev) => ({
+                                    ...prev,
+                                    showAccountName: checked,
+                                  }));
+                                }}
+                              />
+                              {t("trayStyle.showAccountName")}
+                            </label>
+                            <label className="card-style-choice">
+                              <input
+                                type="checkbox"
+                                checked={isTrayResetTimeVisible(trayDraft)}
+                                onChange={(event) => {
+                                  const checked = event.currentTarget.checked;
+                                  setTrayDraft((prev) => ({
+                                    ...prev,
+                                    showResetTime: checked,
+                                  }));
+                                }}
+                              />
+                              {t("trayStyle.showResetTime")}
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+                  </div>
+
+                  <aside
+                    className="settings-split-preview"
+                    aria-labelledby={`${titleId}-tray-preview`}
+                  >
+                    <div className="settings-preview-sticky">
+                      <h4 id={`${titleId}-tray-preview`}>
+                        {t("trayStyle.previewTitle")}
+                      </h4>
+                      <p className="card-style-hint">
+                        {t("trayStyle.previewHint")}
+                      </p>
+                      <div className="tray-settings-preview-stage">
+                        <TrayPopoverCard
+                          accounts={previewAccounts}
+                          appearance={trayDraft}
+                          now={now}
+                          isDev={import.meta.env.DEV}
+                          preview
                         />
-                        <span>{t(`trayStyle.scope_${value}`)}</span>
-                        <small>{t(`trayStyle.scope_${value}Hint`)}</small>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
+                      </div>
+                    </div>
+                  </aside>
+                </div>
+              </div>
+            )}
 
-                <fieldset>
-                  <legend>{t("trayStyle.progressStyle")}</legend>
-                  <div className="card-style-option-grid">
-                    {TRAY_PROGRESS_STYLES.map((value) => (
-                      <label key={value} className="card-style-option">
-                        <input
-                          type="radio"
-                          name={`${titleId}-tray-progress`}
-                          checked={
-                            resolveTrayProgressStyle(trayDraft) === value
-                          }
-                          onChange={() =>
-                            setTrayDraft((prev) => ({
-                              ...prev,
-                              progressStyle: value,
-                            }))
-                          }
-                        />
-                        <span>{t(`trayStyle.progress_${value}`)}</span>
-                        <small
-                          className={`card-style-progress-sample sample-${value}`}
-                          aria-hidden="true"
-                        >
-                          75%
-                        </small>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-
-                <fieldset>
-                  <legend>{t("trayStyle.content")}</legend>
-                  <div className="card-style-choices">
-                    <label className="card-style-choice">
-                      <input
-                        type="checkbox"
-                        checked={isTrayAccountNameVisible(trayDraft)}
-                        onChange={(event) => {
-                          const checked = event.currentTarget.checked;
-                          setTrayDraft((prev) => ({
-                            ...prev,
-                            showAccountName: checked,
-                          }));
-                        }}
-                      />
-                      {t("trayStyle.showAccountName")}
-                    </label>
-                    <label className="card-style-choice">
-                      <input
-                        type="checkbox"
-                        checked={isTrayResetTimeVisible(trayDraft)}
-                        onChange={(event) => {
-                          const checked = event.currentTarget.checked;
-                          setTrayDraft((prev) => ({
-                            ...prev,
-                            showResetTime: checked,
-                          }));
-                        }}
-                      />
-                      {t("trayStyle.showResetTime")}
-                    </label>
-                  </div>
-                </fieldset>
-
-                <fieldset>
-                  <legend>{t("trayStyle.providersAndQuotas")}</legend>
-                  <div className="card-style-choices">
-                    {PROVIDER_ORDER.map((value) => (
-                      <label key={value} className="card-style-choice">
+            {trayProvider && (
+              <div className="card-settings-body settings-split-body">
+                <div className="settings-split">
+                  <div className="settings-split-controls">
+                    <section className="settings-section">
+                      <header className="settings-section-header">
+                        <h4>{t("trayStyle.providersAndQuotas")}</h4>
+                        <p>{t("trayStyle.providersHint")}</p>
+                      </header>
+                      <label className="card-style-choice">
                         <input
                           type="checkbox"
-                          checked={isTrayProviderVisible(value, trayDraft)}
+                          checked={isTrayProviderVisible(
+                            trayProvider,
+                            trayDraft,
+                          )}
                           onChange={(event) => {
                             const checked = event.currentTarget.checked;
                             setTrayDraft((prev) => {
@@ -791,167 +945,390 @@ export function SettingsPage({
                               return {
                                 ...prev,
                                 hiddenProviders: checked
-                                  ? hidden.filter((item) => item !== value)
-                                  : Array.from(new Set([...hidden, value])),
+                                  ? hidden.filter(
+                                      (item) => item !== trayProvider,
+                                    )
+                                  : Array.from(
+                                      new Set([...hidden, trayProvider]),
+                                    ),
                               };
                             });
                           }}
                         />
-                        {t(`tab_${value}`)}
+                        <span>{t("trayStyle.showProvider")}</span>
                       </label>
-                    ))}
-                  </div>
+                    </section>
 
-                  <div
-                    className="card-style-providers"
-                    role="tablist"
-                    aria-label={t("cardStyle.provider")}
-                  >
-                    {PROVIDER_ORDER.map((value) => (
-                      <button
-                        key={value}
-                        type="button"
-                        role="tab"
-                        aria-selected={trayProvider === value}
-                        onClick={() => setTrayProvider(value)}
-                      >
-                        <ProviderIcon provider={value} size={14} />
-                        {t(`tab_${value}`)}
-                      </button>
-                    ))}
-                  </div>
-
-                  <fieldset className="tray-settings-subfieldset">
-                    <legend>
-                      {t("trayStyle.quotaWindows", {
-                        provider: t(`tab_${trayProvider}`),
-                      })}
-                    </legend>
-                    <div className="card-style-choices">
-                      {trayQuotaKeys.map((key) => {
-                        const hasLiveData =
-                          trayLiveQuotaKeys.size === 0 ||
-                          trayLiveQuotaKeys.has(key);
-                        return (
-                          <label key={key} className="card-style-choice">
-                            <input
-                              type="checkbox"
-                              checked={isTrayQuotaVisible(
-                                trayProvider,
-                                key,
-                                trayDraft,
-                              )}
-                              onChange={(event) => {
-                                const checked = event.currentTarget.checked;
-                                setTrayDraft((prev) => {
-                                  const currentHidden =
-                                    prev.hiddenQuotas?.[trayProvider] ?? [];
-                                  const nextHidden = checked
-                                    ? currentHidden.filter(
-                                        (item) => item !== key,
-                                      )
-                                    : Array.from(
-                                        new Set([...currentHidden, key]),
-                                      );
-                                  return {
-                                    ...prev,
-                                    hiddenQuotas: {
-                                      ...prev.hiddenQuotas,
-                                      [trayProvider]: nextHidden,
-                                    },
-                                  };
-                                });
-                              }}
-                            />
-                            <span>
-                              {t(key)}
-                              {!hasLiveData && (
-                                <small className="card-style-choice-note">
-                                  {t("cardStyle.quotaNoLiveData")}
-                                </small>
-                              )}
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                    {trayLiveQuotaKeys.size > 0 &&
-                      trayQuotaKeys.some(
-                        (key) => !trayLiveQuotaKeys.has(key),
-                      ) && (
-                        <p className="card-style-hint">
-                          {t("cardStyle.quotaLiveHint")}
-                        </p>
-                      )}
-                    {trayMissingWeeklyAccount && (
-                      <div className="card-style-unified-callout">
-                        <p className="card-style-hint">
-                          {t("cardStyle.antigravityUnifiedWeeklyHint", {
-                            name: trayMissingWeeklyAccount.name,
+                    <section className="settings-section">
+                      <header className="settings-section-header">
+                        <h4>
+                          {t("trayStyle.quotaWindows", {
+                            provider: t(`tab_${trayProvider}`),
                           })}
-                        </p>
-                        {onReauthorize && (
+                        </h4>
+                      </header>
+                      <div className="card-style-choices">
+                        {trayQuotaKeys.map((key) => {
+                          const hasLiveData =
+                            trayLiveQuotaKeys.size === 0 ||
+                            trayLiveQuotaKeys.has(key);
+                          return (
+                            <label key={key} className="card-style-choice">
+                              <input
+                                type="checkbox"
+                                checked={isTrayQuotaVisible(
+                                  trayProvider,
+                                  key,
+                                  trayDraft,
+                                )}
+                                onChange={(event) => {
+                                  const checked = event.currentTarget.checked;
+                                  setTrayDraft((prev) => {
+                                    const currentHidden =
+                                      prev.hiddenQuotas?.[trayProvider] ?? [];
+                                    const nextHidden = checked
+                                      ? currentHidden.filter(
+                                          (item) => item !== key,
+                                        )
+                                      : Array.from(
+                                          new Set([...currentHidden, key]),
+                                        );
+                                    return {
+                                      ...prev,
+                                      hiddenQuotas: {
+                                        ...prev.hiddenQuotas,
+                                        [trayProvider]: nextHidden,
+                                      },
+                                    };
+                                  });
+                                }}
+                              />
+                              <span>
+                                {t(key)}
+                                {!hasLiveData && (
+                                  <small className="card-style-choice-note">
+                                    {t("cardStyle.quotaNoLiveData")}
+                                  </small>
+                                )}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                      {trayLiveQuotaKeys.size > 0 &&
+                        trayQuotaKeys.some(
+                          (key) => !trayLiveQuotaKeys.has(key),
+                        ) && (
+                          <p className="card-style-hint">
+                            {t("cardStyle.quotaLiveHint")}
+                          </p>
+                        )}
+                      {trayMissingWeeklyAccount && (
+                        <div className="card-style-unified-callout">
+                          <p className="card-style-hint">
+                            {t("cardStyle.antigravityUnifiedWeeklyHint", {
+                              name: trayMissingWeeklyAccount.name,
+                            })}
+                          </p>
+                          {onReauthorize && (
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              disabled={saving}
+                              onClick={() =>
+                                void handleReauthorizeFromSettings(
+                                  trayMissingWeeklyAccount,
+                                )
+                              }
+                            >
+                              {t("cardStyle.antigravityReauthorizeWeekly")}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </section>
+                  </div>
+
+                  <aside className="settings-split-preview">
+                    <div className="settings-preview-sticky">
+                      <h4>{t("trayStyle.previewTitle")}</h4>
+                      <div className="tray-settings-preview-stage">
+                        <TrayPopoverCard
+                          accounts={previewAccounts}
+                          appearance={trayDraft}
+                          now={now}
+                          isDev={import.meta.env.DEV}
+                          preview
+                        />
+                      </div>
+                    </div>
+                  </aside>
+                </div>
+              </div>
+            )}
+
+            {activeNav === "general" && (
+              <div
+                id={`${titleId}-tabpanel-general`}
+                role="tabpanel"
+                aria-labelledby={`${titleId}-tab-general`}
+                className="card-settings-body"
+              >
+                <h2>{t("settingsOther.title")}</h2>
+                <p className="card-style-hint">{t("settingsOther.hint")}</p>
+                <div className="card-style-fields settings-other-fields">
+                  <fieldset>
+                    <legend>{t("settingsOther.foregroundInterval")}</legend>
+                    <select
+                      className="settings-select"
+                      value={refreshDraft.foregroundIntervalSec}
+                      onChange={(event) => {
+                        const value = Number(event.currentTarget.value);
+                        setRefreshDraft((previous) => ({
+                          ...previous,
+                          foregroundIntervalSec:
+                            FOREGROUND_INTERVAL_OPTIONS.find(
+                              (option) => option === value,
+                            ) ?? previous.foregroundIntervalSec,
+                        }));
+                      }}
+                    >
+                      {FOREGROUND_INTERVAL_OPTIONS.map((value) => (
+                        <option key={value} value={value}>
+                          {t(`settingsOther.interval_${value}`)}
+                        </option>
+                      ))}
+                    </select>
+                  </fieldset>
+                  <fieldset>
+                    <legend>{t("settingsOther.backgroundEnabled")}</legend>
+                    <label className="card-style-choice">
+                      <input
+                        type="checkbox"
+                        checked={refreshDraft.backgroundEnabled}
+                        onChange={(event) => {
+                          const checked = event.currentTarget.checked;
+                          setRefreshDraft((previous) => ({
+                            ...previous,
+                            backgroundEnabled: checked,
+                          }));
+                        }}
+                      />
+                      <span>{t("settingsOther.backgroundEnabled")}</span>
+                    </label>
+                  </fieldset>
+                  <fieldset>
+                    <legend>{t("settingsOther.backgroundInterval")}</legend>
+                    <select
+                      className="settings-select"
+                      value={refreshDraft.backgroundIntervalSec}
+                      disabled={!refreshDraft.backgroundEnabled}
+                      onChange={(event) => {
+                        const value = Number(event.currentTarget.value);
+                        setRefreshDraft((previous) => ({
+                          ...previous,
+                          backgroundIntervalSec:
+                            BACKGROUND_INTERVAL_OPTIONS.find(
+                              (option) => option === value,
+                            ) ?? previous.backgroundIntervalSec,
+                        }));
+                      }}
+                    >
+                      {BACKGROUND_INTERVAL_OPTIONS.map((value) => (
+                        <option key={value} value={value}>
+                          {t(`settingsOther.interval_${value}`)}
+                        </option>
+                      ))}
+                    </select>
+                  </fieldset>
+                </div>
+
+                <h2 className="settings-provider-heading">
+                  {t("settingsOther.historyTitle")}
+                </h2>
+                <p className="card-style-hint">
+                  {t("settingsOther.historyHint")}
+                </p>
+                <p className="settings-history-count" role="status">
+                  {historyBusy && historyCount == null
+                    ? t("settingsOther.historyCountLoading")
+                    : t("settingsOther.historyCount", {
+                        count: historyCount ?? 0,
+                      })}
+                </p>
+                {historyError && (
+                  <p className="settings-leave-error" role="alert">
+                    {historyError}
+                  </p>
+                )}
+                <div className="settings-other-actions">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    disabled={
+                      !historyEnabled ||
+                      historyBusy ||
+                      (historyCount ?? 0) === 0
+                    }
+                    onClick={() => setConfirmClearAll(true)}
+                  >
+                    {t("settingsOther.clearAll")}
+                  </button>
+                </div>
+
+                {confirmClearAll && (
+                  <Dialog
+                    onClose={() => {
+                      if (!historyBusy) setConfirmClearAll(false);
+                    }}
+                    dismissible={!historyBusy}
+                    width={400}
+                  >
+                    {(clearTitleId) => (
+                      <>
+                        <h2 id={clearTitleId} className="modal-title">
+                          {t("settingsOther.clearAll")}
+                        </h2>
+                        <div className="settings-leave-desc">
+                          {t("settingsOther.clearAllConfirm")}
+                        </div>
+                        <div className="modal-actions">
                           <button
                             type="button"
-                            className="icon-btn"
-                            disabled={saving}
-                            onClick={() =>
-                              void handleReauthorizeFromSettings(
-                                trayMissingWeeklyAccount,
-                              )
-                            }
+                            className="btn-secondary"
+                            disabled={historyBusy}
+                            onClick={() => setConfirmClearAll(false)}
                           >
-                            {t("cardStyle.antigravityReauthorizeWeekly")}
+                            {t("cancel")}
                           </button>
-                        )}
-                      </div>
+                          <button
+                            type="button"
+                            className="primary-cta"
+                            disabled={historyBusy}
+                            onClick={() => void handleClearAllHistory()}
+                          >
+                            {historyBusy ? (
+                              <Loader2
+                                size={14}
+                                className="spin"
+                                aria-hidden="true"
+                              />
+                            ) : null}
+                            {t("settingsOther.clearAll")}
+                          </button>
+                        </div>
+                      </>
                     )}
-                  </fieldset>
-                </fieldset>
+                  </Dialog>
+                )}
               </div>
+            )}
 
-              <section
-                className="tray-settings-preview"
-                aria-labelledby={`${titleId}-tray-preview`}
+            <div className="card-settings-footer">
+              {saveFailed && <p role="alert">{t("cardStyle.saveFailed")}</p>}
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => {
+                  if (activeNav === "general") {
+                    setRefreshDraft({ ...DEFAULT_QUOTA_REFRESH });
+                  } else if (
+                    activeNav === "tray-common" ||
+                    trayProvider != null
+                  ) {
+                    setTrayDraft({});
+                  } else if (activeNav === "card-common") {
+                    setDraft((previous) => ({
+                      ...previous,
+                      actions: [],
+                      membership: [],
+                    }));
+                  } else if (cardProvider) {
+                    setDraft((previous) => ({
+                      ...previous,
+                      [cardProvider]: [],
+                      quotaStyle: {
+                        ...previous.quotaStyle,
+                        [cardProvider]: {},
+                      },
+                    }));
+                  }
+                }}
               >
-                <h3 id={`${titleId}-tray-preview`}>
-                  {t("trayStyle.previewTitle")}
-                </h3>
-                <p className="card-style-hint">{t("trayStyle.previewHint")}</p>
-                <div className="tray-settings-preview-stage">
-                  <TrayPopoverCard
-                    accounts={previewAccounts}
-                    appearance={trayDraft}
-                    now={now}
-                    isDev={import.meta.env.DEV}
-                    preview
-                  />
-                </div>
-              </section>
+                {footerResetLabel}
+              </button>
+              <span className="settings-save-status" role="status">
+                {dirty ? t("cardStyle.unsaved") : null}
+              </span>
             </div>
           </div>
-        )}
 
-        <div className="card-settings-footer">
-          {saveFailed && <p role="alert">{t("cardStyle.saveFailed")}</p>}
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => {
-              if (activeTab === "tray") {
-                setTrayDraft({});
-              } else {
-                setDraft({});
-              }
-            }}
-          >
-            {activeTab === "tray" ? t("trayStyle.reset") : t("cardStyle.reset")}
-          </button>
-          <span className="settings-save-status" role="status">
-            {dirty ? t("cardStyle.unsaved") : null}
-          </span>
+          {confirmLeave && (
+            <Dialog
+              onClose={() => {
+                if (!saving) setConfirmLeave(false);
+              }}
+              dismissible={!saving}
+              width={400}
+            >
+              {(leaveTitleId) => (
+                <>
+                  <h2 id={leaveTitleId} className="modal-title">
+                    {t("cardStyle.unsaved")}
+                  </h2>
+                  <div className="settings-leave-desc">
+                    {t("cardStyle.leavePrompt")}
+                  </div>
+                  {saveFailed && (
+                    <p className="settings-leave-error" role="alert">
+                      {t("cardStyle.saveFailed")}
+                    </p>
+                  )}
+                  <div className="modal-actions">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={saving}
+                      onClick={() => setConfirmLeave(false)}
+                    >
+                      {t("cardStyle.keepEditing")}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={saving}
+                      onClick={onClose}
+                    >
+                      {t("cardStyle.discard")}
+                    </button>
+                    <button
+                      type="button"
+                      className="primary-cta"
+                      disabled={saving}
+                      aria-busy={saving}
+                      autoFocus
+                      onClick={() => void handleSave(true)}
+                    >
+                      {saving ? (
+                        <>
+                          <Loader2
+                            size={14}
+                            className="spin"
+                            aria-hidden="true"
+                          />
+                          {t("cardStyle.save")}
+                        </>
+                      ) : (
+                        t("cardStyle.save")
+                      )}
+                    </button>
+                  </div>
+                </>
+              )}
+            </Dialog>
+          )}
         </div>
-      </section>
-    </main>
+      )}
+    </Dialog>
   );
 }

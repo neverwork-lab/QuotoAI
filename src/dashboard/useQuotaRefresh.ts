@@ -3,18 +3,28 @@ import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
 import type { AccountRecord } from "../types/account";
 import { formatErrorMessage } from "./errorFormatting";
+import {
+  isRefreshPressureError,
+  type QuotaRefreshPreferences,
+} from "./quotaRefreshPrefs";
 
 const FOCUS_REFRESH_COOLDOWN_MS = 30_000;
-const VISIBLE_POLL_INTERVAL_MS = 3 * 60 * 1000;
+const MAX_BACKOFF_MS = 30 * 60 * 1000;
 
 interface Options {
   accountCount: number;
   enabled: boolean;
   canRefresh: () => boolean;
-  refreshQuotas: () => Promise<void>;
+  refreshQuotas: () => Promise<AccountRecord[] | void>;
   reloadAccounts: () => Promise<AccountRecord[]>;
   showToast: (message: string) => void;
   showError: (message: string, title?: string) => void;
+  quotaRefresh: QuotaRefreshPreferences;
+}
+
+function nextBackoffMs(previous: number): number {
+  if (previous <= 0) return 2 * 60 * 1000;
+  return Math.min(MAX_BACKOFF_MS, previous * 2);
 }
 
 export function useQuotaRefresh({
@@ -25,20 +35,28 @@ export function useQuotaRefresh({
   reloadAccounts,
   showToast,
   showError,
+  quotaRefresh,
 }: Options) {
   const { t } = useTranslation();
   const [refreshing, setRefreshing] = useState(false);
   const refreshInFlightRef = useRef(false);
   const lastRefreshAtRef = useRef(0);
   const accountsCountRef = useRef(0);
+  const backoffUntilRef = useRef(0);
+  const backoffStepRef = useRef(0);
+  const prefsRef = useRef(quotaRefresh);
   // Let timer and focus handlers read the latest count without restarting polling.
   accountsCountRef.current = accountCount;
+  prefsRef.current = quotaRefresh;
 
   const runQuotaRefresh = useCallback(
     async (opts: { silent: boolean; force: boolean }) => {
       if (!enabled || !canRefresh()) return;
       if (refreshInFlightRef.current) return;
       const now = Date.now();
+      if (!opts.force && now < backoffUntilRef.current) {
+        return;
+      }
       if (
         !opts.force &&
         now - lastRefreshAtRef.current < FOCUS_REFRESH_COOLDOWN_MS
@@ -49,14 +67,31 @@ export function useQuotaRefresh({
       refreshInFlightRef.current = true;
       setRefreshing(true);
       try {
-        await refreshQuotas();
+        const accounts = await refreshQuotas();
         lastRefreshAtRef.current = Date.now();
+        const pressure = Array.isArray(accounts)
+          ? accounts.some((account) =>
+              isRefreshPressureError(account.lastError),
+            )
+          : false;
+        if (pressure) {
+          backoffStepRef.current = nextBackoffMs(backoffStepRef.current);
+          backoffUntilRef.current = Date.now() + backoffStepRef.current;
+        } else {
+          backoffStepRef.current = 0;
+          backoffUntilRef.current = 0;
+        }
         if (!opts.silent) {
           showToast(t("refreshedToast"));
         }
       } catch (err) {
+        const message = formatErrorMessage(err);
+        if (isRefreshPressureError(message)) {
+          backoffStepRef.current = nextBackoffMs(backoffStepRef.current);
+          backoffUntilRef.current = Date.now() + backoffStepRef.current;
+        }
         if (!opts.silent) {
-          showError(formatErrorMessage(err));
+          showError(message);
         }
       } finally {
         refreshInFlightRef.current = false;
@@ -85,7 +120,7 @@ export function useQuotaRefresh({
     };
   }, [enabled, runQuotaRefresh, reloadAccounts, showError]);
 
-  // Refresh on focus or visibility changes and poll only while the window is visible.
+  // Poll while visible at the foreground interval; optionally continue slower in background.
   useEffect(() => {
     if (!enabled) return;
     let pollTimer: number | null = null;
@@ -97,28 +132,33 @@ export function useQuotaRefresh({
       }
     };
 
+    const activeIntervalMs = () => {
+      const prefs = prefsRef.current;
+      if (document.hidden) {
+        if (!prefs.backgroundEnabled) return null;
+        return prefs.backgroundIntervalSec * 1000;
+      }
+      return prefs.foregroundIntervalSec * 1000;
+    };
+
     const startPolling = () => {
-      if (pollTimer !== null || document.hidden) return;
+      stopPolling();
+      const intervalMs = activeIntervalMs();
+      if (intervalMs == null) return;
       pollTimer = window.setInterval(() => {
-        if (!document.hidden && accountsCountRef.current > 0) {
-          void runQuotaRefresh({ silent: true, force: false });
-        }
-      }, VISIBLE_POLL_INTERVAL_MS);
+        if (accountsCountRef.current <= 0) return;
+        if (document.hidden && !prefsRef.current.backgroundEnabled) return;
+        void runQuotaRefresh({ silent: true, force: false });
+      }, intervalMs);
     };
 
     const onFocusOrVisible = () => {
-      if (document.hidden) {
-        stopPolling();
-        return;
-      }
       startPolling();
-      if (!accountsCountRef.current) return;
+      if (document.hidden || !accountsCountRef.current) return;
       void runQuotaRefresh({ silent: true, force: false });
     };
 
-    if (!document.hidden) {
-      startPolling();
-    }
+    startPolling();
 
     window.addEventListener("focus", onFocusOrVisible);
     document.addEventListener("visibilitychange", onFocusOrVisible);
@@ -127,7 +167,13 @@ export function useQuotaRefresh({
       window.removeEventListener("focus", onFocusOrVisible);
       document.removeEventListener("visibilitychange", onFocusOrVisible);
     };
-  }, [enabled, runQuotaRefresh]);
+  }, [
+    enabled,
+    runQuotaRefresh,
+    quotaRefresh.foregroundIntervalSec,
+    quotaRefresh.backgroundEnabled,
+    quotaRefresh.backgroundIntervalSec,
+  ]);
 
   useEffect(() => {
     if (!enabled) return;

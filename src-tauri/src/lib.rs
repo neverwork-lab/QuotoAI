@@ -8,6 +8,7 @@ pub mod error;
 pub mod oauth;
 pub mod profile;
 pub mod providers;
+pub mod quota_history;
 pub mod tray;
 pub mod vault;
 #[cfg(windows)]
@@ -98,6 +99,10 @@ pub fn run() {
             authorization::cancel_oauth_login,
             accounts::update_account_meta,
             accounts::delete_account,
+            accounts::list_quota_snapshots,
+            accounts::clear_account_quota_history,
+            accounts::clear_all_quota_history,
+            accounts::quota_history_count,
             tray::get_tray_snapshot,
             tray::tray_popover_pointer_enter,
             tray::tray_popover_pointer_leave,
