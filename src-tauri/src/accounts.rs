@@ -465,6 +465,17 @@ pub async fn refresh_all_quotas(
             vault.delete_secret(&id)?;
         }
     }
+    {
+        let history = state.quota_history.lock().await;
+        for account in &accounts {
+            if account.stale || account.bars.is_empty() {
+                continue;
+            }
+            if let Err(err) = history.append_account_bars(&account.id, &account.bars) {
+                log::warn!("failed to append quota history for {}: {err}", account.id);
+            }
+        }
+    }
     crate::tray::sync_accounts(&app, &accounts);
     Ok(accounts)
 }
@@ -948,8 +959,42 @@ pub async fn delete_account(
         vault.save_accounts(&original)?;
         return Err(err);
     }
+    if let Err(err) = state.quota_history.lock().await.clear_account(&account_id) {
+        log::warn!("failed to clear quota history for {account_id}: {err}");
+    }
     crate::tray::sync_accounts(&app, &remaining);
     Ok(())
+}
+
+#[tauri::command]
+pub async fn list_quota_snapshots(
+    account_id: String,
+    since_ms: i64,
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::quota_history::QuotaSnapshotPoint>> {
+    state
+        .quota_history
+        .lock()
+        .await
+        .list_account_since(&account_id, since_ms)
+}
+
+#[tauri::command]
+pub async fn clear_account_quota_history(
+    account_id: String,
+    state: State<'_, AppState>,
+) -> Result<u64> {
+    state.quota_history.lock().await.clear_account(&account_id)
+}
+
+#[tauri::command]
+pub async fn clear_all_quota_history(state: State<'_, AppState>) -> Result<u64> {
+    state.quota_history.lock().await.clear_all()
+}
+
+#[tauri::command]
+pub async fn quota_history_count(state: State<'_, AppState>) -> Result<u64> {
+    state.quota_history.lock().await.count_all()
 }
 
 /// Synchronizes each account's `is_current` badge against the actual live local client credentials.

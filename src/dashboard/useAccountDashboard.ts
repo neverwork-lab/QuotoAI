@@ -10,6 +10,14 @@ import * as api from "../services/tauriApi";
 import { hasOAuth, summarizeAccounts } from "./accountSummary";
 import type { FilterTab } from "./accountSummary";
 import { formatErrorMessage } from "./errorFormatting";
+import {
+  DEFAULT_QUOTA_REFRESH,
+  type QuotaRefreshPreferences,
+} from "./quotaRefreshPrefs";
+
+interface DashboardOptions {
+  quotaRefresh?: QuotaRefreshPreferences;
+}
 
 export interface ErrorNotice {
   title: string;
@@ -53,10 +61,11 @@ function getDefaultBars(provider: ProviderKind): QuotaBar[] {
   }
 }
 
-export function useAccountDashboard() {
+export function useAccountDashboard(options: DashboardOptions = {}) {
   const { t } = useTranslation();
   const inTauri = api.isTauriRuntime();
   const isDev = import.meta.env.DEV;
+  const quotaRefresh = options.quotaRefresh ?? DEFAULT_QUOTA_REFRESH;
 
   const [demoMode, setDemoMode] = useState<boolean>(false);
   // Keep simulated edits isolated from snapshots returned by the desktop backend.
@@ -166,7 +175,9 @@ export function useAccountDashboard() {
     () =>
       enqueueAccountRequest(async () => {
         if (reauthorizingRef.current) return;
-        setRealAccounts(await api.refreshAllQuotas());
+        const next = await api.refreshAllQuotas();
+        setRealAccounts(next);
+        return next;
       }),
     [enqueueAccountRequest],
   );
@@ -178,6 +189,7 @@ export function useAccountDashboard() {
     reloadAccounts,
     showToast,
     showError,
+    quotaRefresh,
   });
 
   // Wait for each request before scheduling the next poll. Cleanup also
@@ -630,6 +642,7 @@ export function useAccountDashboard() {
     refreshing: simulation ? demoRefreshing : refreshing,
     scanning,
     toast,
+    showToast,
     errorNotice,
     dismissError,
     showAddModal,

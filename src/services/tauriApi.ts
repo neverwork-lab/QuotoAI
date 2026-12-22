@@ -1,6 +1,9 @@
 // Keep Rust command names and IPC argument shapes in one place.
 import { invoke } from "@tauri-apps/api/core";
 import type { CardAppearance } from "../dashboard/cardAppearance";
+import type { SpendDisplayCurrency } from "../dashboard/accountSummary";
+import type { QuotaSnapshotPoint } from "../dashboard/quotaHistory";
+import type { QuotaRefreshPreferences } from "../dashboard/quotaRefreshPrefs";
 import type { TrayAppearance } from "../dashboard/trayAppearance";
 import {
   AccountMetaPatch,
@@ -16,6 +19,10 @@ export interface AppPreferences {
   language?: "zh-CN" | "en";
   /** When true, homepage cards show full account names. */
   revealAccountNames?: boolean;
+  /** Currency used for the overview monthly-spend total. */
+  spendDisplayCurrency?: SpendDisplayCurrency;
+  /** Automatic quota refresh cadence (foreground / background). */
+  quotaRefresh?: QuotaRefreshPreferences;
 }
 
 export interface TraySnapshot {
@@ -89,6 +96,30 @@ export async function refreshAllQuotas(): Promise<AccountRecord[]> {
   return invoke<AccountRecord[]>("refresh_all_quotas");
 }
 
+export async function listQuotaSnapshots(
+  accountId: string,
+  sinceMs: number,
+): Promise<QuotaSnapshotPoint[]> {
+  return invoke<QuotaSnapshotPoint[]>("list_quota_snapshots", {
+    accountId,
+    sinceMs,
+  });
+}
+
+export async function clearAccountQuotaHistory(
+  accountId: string,
+): Promise<number> {
+  return invoke<number>("clear_account_quota_history", { accountId });
+}
+
+export async function clearAllQuotaHistory(): Promise<number> {
+  return invoke<number>("clear_all_quota_history");
+}
+
+export async function quotaHistoryCount(): Promise<number> {
+  return invoke<number>("quota_history_count");
+}
+
 export async function importLocalAccount(
   provider: ProviderKind,
 ): Promise<AccountRecord> {
@@ -159,7 +190,7 @@ export async function hideTrayPopover(): Promise<void> {
 }
 
 export async function trayOpenMainWindow(
-  settingsTab?: "card" | "tray",
+  settingsTab?: "general" | "card" | "tray",
 ): Promise<void> {
   return invoke<void>("tray_open_main_window", {
     settingsTab: settingsTab ?? null,
