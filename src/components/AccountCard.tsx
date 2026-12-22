@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeftRight,
+  ChartLine,
   Check,
   ExternalLink,
   Loader2,
@@ -88,6 +89,7 @@ interface Props {
   onReauthorize?: (account: AccountRecord) => void;
   onSwitchDesktop?: (account: AccountRecord) => void;
   onLaunchDesktop?: (account: AccountRecord) => void;
+  onStats?: (account: AccountRecord) => void;
   switchingAccountId?: string | null;
   launchingProvider?: ProviderKind | null;
 }
@@ -132,6 +134,7 @@ export function AccountCard({
   onReauthorize,
   onSwitchDesktop,
   onLaunchDesktop,
+  onStats,
   switchingAccountId,
   launchingProvider = null,
 }: Props) {
@@ -147,6 +150,8 @@ export function AccountCard({
     Boolean(usageUrl) &&
     !acc.authExpired &&
     !appearance.actions?.includes("open");
+  const showStats =
+    (Boolean(onStats) || preview) && !appearance.actions?.includes("stats");
   const showEdit = !appearance.actions?.includes("edit");
   const showDelete = !appearance.actions?.includes("delete");
   const showPlan =
@@ -173,7 +178,7 @@ export function AccountCard({
   const singleWindowReset =
     acc.bars.length === 1 ? acc.resetTimeIso : undefined;
   const hasFooterActions =
-    showLaunch || showSwitch || showOpen || showEdit || showDelete;
+    showLaunch || showSwitch || showOpen || showStats || showEdit || showDelete;
   const priceLabel = showPrice ? formatPrice(acc, t) : null;
   const { label: accountPrefix, brand: mailboxBrand } = resolveAccountPrefix(
     acc.name,
@@ -353,6 +358,19 @@ export function AccountCard({
                     onClick={() => setConfirmUsage(true)}
                   >
                     <ExternalLink size={13} aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              )}
+              {showStats && (
+                <Tooltip content={t("quotaStats.open")}>
+                  <button
+                    className="card-footer-btn"
+                    type="button"
+                    aria-label={t("quotaStats.open")}
+                    disabled={preview}
+                    onClick={() => onStats?.(acc)}
+                  >
+                    <ChartLine size={13} aria-hidden="true" />
                   </button>
                 </Tooltip>
               )}

@@ -34,11 +34,22 @@ import {
   type CardAppearance,
 } from "./dashboard/cardAppearance";
 import {
+  sanitizeSpendDisplayCurrency,
+  type SpendDisplayCurrency,
+} from "./dashboard/accountSummary";
+import {
+  DEFAULT_QUOTA_REFRESH,
+  sanitizeQuotaRefresh,
+  type QuotaRefreshPreferences,
+} from "./dashboard/quotaRefreshPrefs";
+import {
   sanitizeTrayAppearance,
   type TrayAppearance,
 } from "./dashboard/trayAppearance";
 import { useAccountDashboard } from "./dashboard/useAccountDashboard";
+import { QuotaStatsDialog } from "./components/QuotaStatsDialog";
 import * as api from "./services/tauriApi";
+import type { AccountRecord } from "./types/account";
 import {
   clearLegacyDismissedUpdateVersion,
   readLegacyDismissedUpdateVersion,
@@ -51,13 +62,19 @@ export default function App() {
   const { t, i18n } = useTranslation();
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>("card");
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [cardAppearance, setCardAppearance] = useState<CardAppearance>({});
   const [trayAppearance, setTrayAppearance] = useState<TrayAppearance>({});
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<
     string | null
   >(null);
   const [revealAccountNames, setRevealAccountNames] = useState(true);
+  const [spendDisplayCurrency, setSpendDisplayCurrency] =
+    useState<SpendDisplayCurrency>("USD");
+  const [quotaRefresh, setQuotaRefresh] = useState<QuotaRefreshPreferences>(
+    DEFAULT_QUOTA_REFRESH,
+  );
+  const [statsAccount, setStatsAccount] = useState<AccountRecord | null>(null);
   const preferencesRef = useRef<api.AppPreferences>({});
   const overviewId = useId();
   const overviewButton = useRef<HTMLButtonElement>(null);
@@ -106,7 +123,8 @@ export default function App() {
     adding,
     saving,
     deleting,
-  } = useAccountDashboard();
+    showToast,
+  } = useAccountDashboard({ quotaRefresh });
   const updatesEnabled = inTauri && !isDev;
 
   useEffect(() => {
@@ -121,11 +139,16 @@ export default function App() {
             stored.language === "zh-CN" || stored.language === "en"
               ? stored.language
               : undefined;
+          const spendCurrency =
+            sanitizeSpendDisplayCurrency(stored.spendDisplayCurrency) ?? "USD";
+          const refreshPrefs = sanitizeQuotaRefresh(stored.quotaRefresh);
           const sanitized: api.AppPreferences = {
             cardAppearance: sanitizeCardAppearance(stored.cardAppearance),
             trayAppearance: sanitizeTrayAppearance(stored.trayAppearance),
             dismissedUpdateVersion: stored.dismissedUpdateVersion ?? null,
             revealAccountNames: stored.revealAccountNames !== false,
+            spendDisplayCurrency: spendCurrency,
+            quotaRefresh: refreshPrefs,
             ...(lang ? { language: lang } : {}),
           };
           preferencesRef.current = sanitized;
@@ -133,6 +156,8 @@ export default function App() {
           setTrayAppearance(sanitized.trayAppearance ?? {});
           setDismissedUpdateVersion(sanitized.dismissedUpdateVersion ?? null);
           setRevealAccountNames(sanitized.revealAccountNames !== false);
+          setSpendDisplayCurrency(spendCurrency);
+          setQuotaRefresh(refreshPrefs);
           if (lang && i18n.language !== lang) {
             void i18n.changeLanguage(lang);
           }
@@ -170,7 +195,13 @@ export default function App() {
     let unlisten: (() => void) | undefined;
     void listen<string>("open-settings-tab", (event) => {
       if (disposed) return;
-      setSettingsTab(event.payload === "tray" ? "tray" : "card");
+      const tab =
+        event.payload === "tray"
+          ? "tray"
+          : event.payload === "card"
+            ? "card"
+            : "general";
+      setSettingsTab(tab);
       setSettingsOpen(true);
     })
       .then((cleanup) => {
@@ -202,7 +233,25 @@ export default function App() {
   });
   const versionLabel = `v${version}`;
   const updateLabel = appUpdate.update ? t("update.label") : t("update.check");
-  const overviewProps = { stats, providerCounts, filter };
+  const overviewProps = {
+    stats,
+    providerCounts,
+    filter,
+    spendDisplayCurrency,
+    onSpendCurrencyChange: (next: SpendDisplayCurrency) => {
+      setSpendDisplayCurrency(next);
+      const nextPrefs: api.AppPreferences = {
+        ...preferencesRef.current,
+        spendDisplayCurrency: next,
+      };
+      preferencesRef.current = nextPrefs;
+      if (inTauri) {
+        void api.savePreferences(nextPrefs).catch((err) => {
+          console.warn("Failed to persist spend display currency", err);
+        });
+      }
+    },
+  };
   const closeOverview = () => {
     setOverviewOpen(false);
     overviewButton.current?.focus();
@@ -237,41 +286,6 @@ export default function App() {
       });
     }
   };
-
-  if (settingsOpen) {
-    return (
-      <div className="app-shell">
-        <SettingsPage
-          accounts={accounts}
-          appearance={cardAppearance}
-          trayAppearance={trayAppearance}
-          initialTab={settingsTab}
-          onClose={() => setSettingsOpen(false)}
-          onSave={async (saved) => {
-            const next: api.AppPreferences = {
-              ...preferencesRef.current,
-              cardAppearance: saved.cardAppearance,
-              trayAppearance: saved.trayAppearance,
-            };
-            if (inTauri) {
-              await api.savePreferences(next);
-            }
-            preferencesRef.current = next;
-            setCardAppearance(saved.cardAppearance);
-            setTrayAppearance(saved.trayAppearance);
-          }}
-          onReauthorize={
-            inTauri && !demoMode
-              ? (account) => {
-                  setSettingsOpen(false);
-                  handleReauthorize(account);
-                }
-              : undefined
-          }
-        />
-      </div>
-    );
-  }
 
   return (
     <div className="app-shell">
@@ -380,7 +394,7 @@ export default function App() {
               aria-label={t("cardStyle.personalize")}
               title={t("cardStyle.personalizeHint")}
               onClick={() => {
-                setSettingsTab("card");
+                setSettingsTab("general");
                 setSettingsOpen(true);
               }}
             >
@@ -529,11 +543,21 @@ export default function App() {
             onReauthorize={handleReauthorize}
             onSwitchDesktop={canSwitchDesktop ? handleSwitchDesktop : undefined}
             onLaunchDesktop={canLaunchDesktop ? handleLaunchDesktop : undefined}
+            onStats={setStatsAccount}
             switchingAccountId={switchingAccountId}
             launchingProvider={launchingProvider}
           />
         )}
       </div>
+
+      {statsAccount && (
+        <QuotaStatsDialog
+          account={statsAccount}
+          simulation={demoMode || !inTauri}
+          onClose={() => setStatsAccount(null)}
+          onToast={showToast}
+        />
+      )}
 
       {toast &&
         createPortal(
@@ -592,6 +616,40 @@ export default function App() {
           title={errorNotice.title}
           message={errorNotice.message}
           onClose={dismissError}
+        />
+      )}
+      {settingsOpen && (
+        <SettingsPage
+          accounts={accounts}
+          appearance={cardAppearance}
+          trayAppearance={trayAppearance}
+          quotaRefresh={quotaRefresh}
+          initialTab={settingsTab}
+          onClose={() => setSettingsOpen(false)}
+          onSave={async (saved) => {
+            const next: api.AppPreferences = {
+              ...preferencesRef.current,
+              cardAppearance: saved.cardAppearance,
+              trayAppearance: saved.trayAppearance,
+              quotaRefresh: saved.quotaRefresh,
+            };
+            if (inTauri) {
+              await api.savePreferences(next);
+            }
+            preferencesRef.current = next;
+            setCardAppearance(saved.cardAppearance);
+            setTrayAppearance(saved.trayAppearance);
+            setQuotaRefresh(saved.quotaRefresh);
+          }}
+          onToast={showToast}
+          onReauthorize={
+            inTauri && !demoMode
+              ? (account) => {
+                  setSettingsOpen(false);
+                  handleReauthorize(account);
+                }
+              : undefined
+          }
         />
       )}
     </div>

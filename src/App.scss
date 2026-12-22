@@ -372,11 +372,48 @@ body,
   display: flex;
   flex-direction: column;
   gap: 2px;
+  text-align: left;
+  color: inherit;
+  font: inherit;
 }
 
 .stat-label {
   font-size: clamp(11px, 1.25vw, 12px);
   color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stat-item-spend {
+  min-width: 0;
+}
+
+.stat-currency-select {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 6px;
+  padding: 0 18px 0 0;
+  background:
+    linear-gradient(45deg, transparent 50%, var(--text-muted) 50%)
+      calc(100% - 10px) / 5px 5px no-repeat,
+    linear-gradient(135deg, var(--text-muted) 50%, transparent 50%)
+      calc(100% - 5px) / 5px 5px no-repeat,
+    transparent;
+  color: var(--text-primary);
+  font-size: clamp(14px, 1.85vw, 20px);
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.stat-currency-select:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent, #60a5fa) 70%, transparent);
+  outline-offset: 2px;
 }
 
 .stat-value {

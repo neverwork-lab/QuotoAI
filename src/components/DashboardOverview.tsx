@@ -1,5 +1,11 @@
 import { useTranslation } from "react-i18next";
-import type { FilterTab, summarizeAccounts } from "../dashboard/accountSummary";
+import {
+  formatMonthlySpendOption,
+  SPEND_DISPLAY_CURRENCIES,
+  type FilterTab,
+  type SpendDisplayCurrency,
+  type summarizeAccounts,
+} from "../dashboard/accountSummary";
 import type { ProviderKind } from "../types/account";
 import { PROVIDER_ORDER, PROVIDER_THEMES } from "../types/account";
 
@@ -7,14 +13,18 @@ interface Props {
   stats: ReturnType<typeof summarizeAccounts>["stats"];
   providerCounts: Record<ProviderKind, number>;
   filter: FilterTab;
+  spendDisplayCurrency: SpendDisplayCurrency;
   onFilterChange: (filter: FilterTab) => void;
+  onSpendCurrencyChange: (currency: SpendDisplayCurrency) => void;
 }
 
 export function DashboardOverview({
   stats,
   providerCounts,
   filter,
+  spendDisplayCurrency,
   onFilterChange,
+  onSpendCurrencyChange,
 }: Props) {
   const { t } = useTranslation();
 
@@ -33,9 +43,26 @@ export function DashboardOverview({
           <span className="stat-label">{t("exhaustedAccounts")}</span>
           <span className="stat-value exhausted">{stats.exhausted}</span>
         </div>
-        <div className="stat-item">
-          <span className="stat-label">{t("monthlySpend")}</span>
-          <span className="stat-value">${stats.monthlyUsd}</span>
+        <div className="stat-item stat-item-spend">
+          <label className="stat-label" htmlFor="spend-display-currency">
+            {t("monthlySpend")}
+          </label>
+          <select
+            id="spend-display-currency"
+            className="stat-currency-select"
+            value={spendDisplayCurrency}
+            aria-label={t("monthlySpendCurrency")}
+            title={t("monthlySpendCurrency")}
+            onChange={(event) => {
+              onSpendCurrencyChange(event.target.value as SpendDisplayCurrency);
+            }}
+          >
+            {SPEND_DISPLAY_CURRENCIES.map((currency) => (
+              <option key={currency} value={currency}>
+                {formatMonthlySpendOption(stats.monthlyUsd, currency)}
+              </option>
+            ))}
+          </select>
         </div>
       </section>
 
