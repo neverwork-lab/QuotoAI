@@ -12,6 +12,7 @@ import {
 } from "../dashboard/trayAppearance";
 import * as api from "../services/tauriApi";
 import type { AccountRecord, ProviderKind } from "../types/account";
+import { resolveEffectiveLanguage } from "../i18n";
 import { TrayPopoverCard } from "./TrayPopoverCard";
 import "../App.scss";
 import "./trayPopover.scss";
@@ -25,6 +26,7 @@ export function TrayPopoverApp() {
     inTauri ? [] : DEMO_ACCOUNTS,
   );
   const [appearance, setAppearance] = useState<TrayAppearance>({});
+  const [revealAccountNames, setRevealAccountNames] = useState(true);
   const [isDev, setIsDev] = useState(import.meta.env.DEV);
   const [refreshing, setRefreshing] = useState(false);
   const [switchingAccountId, setSwitchingAccountId] = useState<string | null>(
@@ -48,9 +50,11 @@ export function TrayPopoverApp() {
   const applyPreferences = useCallback(
     (preferences: api.AppPreferences | null | undefined) => {
       setAppearance(sanitizeTrayAppearance(preferences?.trayAppearance));
-      if (preferences?.language === "zh-CN" || preferences?.language === "en") {
-        if (i18n.language !== preferences.language) {
-          void i18n.changeLanguage(preferences.language);
+      setRevealAccountNames(preferences?.revealAccountNames !== false);
+      if (preferences?.language) {
+        const effective = resolveEffectiveLanguage(preferences.language);
+        if (i18n.language !== effective) {
+          void i18n.changeLanguage(effective);
         }
       }
     },
@@ -277,6 +281,7 @@ export function TrayPopoverApp() {
       <TrayPopoverCard
         accounts={accounts}
         appearance={appearance}
+        revealAccountNames={revealAccountNames}
         now={now}
         isDev={isDev}
         refreshing={refreshing}

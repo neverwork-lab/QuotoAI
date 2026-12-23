@@ -36,6 +36,14 @@ pub async fn save_preferences(
     preferences: Value,
     state: State<'_, AppState>,
 ) -> Result<()> {
+    let close_to_tray = preferences
+        .get("closeAction")
+        .and_then(Value::as_str)
+        .map(|action| action != "quit")
+        .unwrap_or(true);
+    state
+        .close_to_tray
+        .store(close_to_tray, std::sync::atomic::Ordering::Relaxed);
     state.preferences.lock().await.save(&preferences)?;
     crate::tray::sync_preferences(&app, &preferences);
     crate::keep_alive::notify_config_changed(&state);
@@ -727,6 +735,17 @@ pub async fn run_background_keep_alive(
     for id in previous_ids {
         if !accounts.iter().any(|account| account.id == id) {
             vault.delete_secret(&id)?;
+        }
+    }
+    {
+        let history = state.quota_history.lock().await;
+        for account in &accounts {
+            if account.stale || account.bars.is_empty() {
+                continue;
+            }
+            if let Err(err) = history.append_account_bars(&account.id, &account.bars) {
+                log::warn!("failed to append quota history for {}: {err}", account.id);
+            }
         }
     }
     crate::tray::sync_accounts(app, &accounts);

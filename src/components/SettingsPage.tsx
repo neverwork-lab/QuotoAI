@@ -10,12 +10,13 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DEMO_ACCOUNTS } from "../data/demoAccounts";
 import {
   DEFAULT_AUTO_REFRESH_AUTH,
   type AutoRefreshAuthConfig,
   type AutoRefreshStatus,
+  type CloseAction,
 } from "../services/tauriApi";
+import type { LanguagePreference } from "../i18n";
 import {
   CARD_ACTIONS,
   CARD_MEMBERSHIP,
@@ -28,7 +29,6 @@ import {
   type QuotaAppearance,
 } from "../dashboard/cardAppearance";
 import {
-  BACKGROUND_INTERVAL_OPTIONS,
   DEFAULT_QUOTA_REFRESH,
   FOREGROUND_INTERVAL_OPTIONS,
   isQuotaRefreshEqual,
@@ -40,8 +40,10 @@ import {
   isTrayProviderVisible,
   isTrayQuotaVisible,
   isTrayResetTimeVisible,
+  resolveTrayLayout,
   resolveTrayProgressStyle,
   resolveTrayScope,
+  TRAY_LAYOUTS,
   TRAY_PROGRESS_STYLES,
   TRAY_SCOPES,
   type TrayAppearance,
@@ -78,6 +80,13 @@ interface Props {
   quotaRefresh: QuotaRefreshPreferences;
   autoRefreshAuth: AutoRefreshAuthConfig;
   autoRefreshStatus: AutoRefreshStatus | null;
+  showOverviewBar: boolean;
+  language: LanguagePreference;
+  closeAction: CloseAction;
+  appVersion: string;
+  updateCheckStatus?: "idle" | "checking" | "current" | "checkFailed";
+  updateAvailableVersion?: string | null;
+  onCheckUpdate?: () => void;
   runningKeepAlive?: boolean;
   accounts: AccountRecord[];
   initialTab?: SettingsTab;
@@ -87,6 +96,9 @@ interface Props {
     trayAppearance: TrayAppearance;
     quotaRefresh: QuotaRefreshPreferences;
     autoRefreshAuth: AutoRefreshAuthConfig;
+    showOverviewBar: boolean;
+    language: LanguagePreference;
+    closeAction: CloseAction;
   }) => void | Promise<void>;
   onRunKeepAliveNow?: () => void | Promise<void>;
   onReauthorize?: (account: AccountRecord) => void;
@@ -141,17 +153,29 @@ function exampleAccount(
   keys: readonly string[],
   now: number,
   name: string,
+  options?: {
+    isCurrent?: boolean;
+    exhausted?: boolean;
+    email?: string;
+  },
 ): AccountRecord {
+  const defaultEmail =
+    provider === "codex"
+      ? "codex.demo@example.com"
+      : provider === "antigravity"
+        ? "ag.demo@gmail.com"
+        : provider === "claude"
+          ? "claude.demo@example.com"
+          : provider === "cursor"
+            ? "grok.demo@example.com"
+            : provider === "copilot"
+              ? "copilot.demo@github.com"
+              : "muse.demo@example.com";
   return {
-    id: name,
+    id: `preview-${provider}-${name}`,
     provider,
     name,
-    email:
-      provider === "codex"
-        ? "preview@privaterelay.appleid.com"
-        : provider === "antigravity"
-          ? "preview@gmail.com"
-          : "preview@outlook.com",
+    email: options?.email ?? defaultEmail,
     plan: DEFAULT_BILLING[provider].plan,
     billing: {
       currency: "USD",
@@ -159,10 +183,14 @@ function exampleAccount(
       cycle: "monthly",
     },
     renewalDate: new Date(now + 15 * 86400000).toISOString().slice(0, 10),
-    isCurrent: false,
+    isCurrent: options?.isCurrent ?? false,
     bars: keys.map((labelKey, index) => ({
       labelKey,
-      remainingPct: [85, 61, 100, 8][index % 4],
+      remainingPct: options?.exhausted
+        ? index === keys.length - 1
+          ? 0
+          : 65
+        : [88, 64, 92, 42][index % 4],
       resetTimeIso: new Date(
         now + (labelKey.toLowerCase().endsWith("5h") ? 2 : 96) * 3600000,
       ).toISOString(),
@@ -172,12 +200,64 @@ function exampleAccount(
   };
 }
 
+function buildTrayPreviewAccounts(
+  targetProvider: ProviderKind | null,
+  now: number,
+): AccountRecord[] {
+  if (targetProvider) {
+    const keys = QUOTA_OPTIONS[targetProvider];
+    return [
+      exampleAccount(targetProvider, keys, now, `${targetProvider}-1`, {
+        isCurrent: true,
+        email: `${targetProvider}.active@example.com`,
+      }),
+      exampleAccount(targetProvider, keys, now, `${targetProvider}-2`, {
+        isCurrent: false,
+        exhausted: true,
+        email: `${targetProvider}.backup@example.com`,
+      }),
+    ];
+  }
+  return [
+    exampleAccount("codex", ["window5h", "windowWeekly"], now, "codex-1", {
+      isCurrent: true,
+      email: "alex@example.com",
+    }),
+    exampleAccount("codex", ["window5h", "windowWeekly"], now, "codex-2", {
+      isCurrent: false,
+      exhausted: true,
+      email: "dev.codex@example.com",
+    }),
+    exampleAccount(
+      "antigravity",
+      ["agGemini5h", "agGeminiWeekly"],
+      now,
+      "antigravity-1",
+      {
+        isCurrent: true,
+        email: "team@gmail.com",
+      },
+    ),
+    exampleAccount("claude", ["window5h", "windowWeekly"], now, "claude-1", {
+      isCurrent: false,
+      email: "claude.pro@example.com",
+    }),
+  ];
+}
+
 export function SettingsPage({
   appearance,
   trayAppearance,
   quotaRefresh,
   autoRefreshAuth,
   autoRefreshStatus,
+  showOverviewBar,
+  language,
+  closeAction,
+  appVersion,
+  updateCheckStatus = "idle",
+  updateAvailableVersion = null,
+  onCheckUpdate,
   runningKeepAlive = false,
   accounts,
   initialTab = "general",
@@ -197,6 +277,14 @@ export function SettingsPage({
   const [refreshDraft, setRefreshDraft] = useState(quotaRefresh);
   const [authDraft, setAuthDraft] =
     useState<AutoRefreshAuthConfig>(autoRefreshAuth);
+  const [showOverviewDraft, setShowOverviewDraft] = useState(showOverviewBar);
+  const [languageDraft, setLanguageDraft] =
+    useState<LanguagePreference>(language);
+  const [closeActionDraft, setCloseActionDraft] =
+    useState<CloseAction>(closeAction);
+  const [autostartSaved, setAutostartSaved] = useState(false);
+  const [autostartDraft, setAutostartDraft] = useState(false);
+  const [autostartLoaded, setAutostartLoaded] = useState(!historyEnabled);
   const [now] = useState(Date.now);
   const [saveFailed, setSaveFailed] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -221,6 +309,38 @@ export function SettingsPage({
   useEffect(() => {
     setAuthDraft(autoRefreshAuth);
   }, [autoRefreshAuth]);
+
+  useEffect(() => {
+    setShowOverviewDraft(showOverviewBar);
+  }, [showOverviewBar]);
+
+  useEffect(() => {
+    setLanguageDraft(language);
+  }, [language]);
+
+  useEffect(() => {
+    setCloseActionDraft(closeAction);
+  }, [closeAction]);
+
+  useEffect(() => {
+    if (!historyEnabled) return;
+    let cancelled = false;
+    void api
+      .getAutostartEnabled()
+      .then((enabled) => {
+        if (!cancelled) {
+          setAutostartSaved(enabled);
+          setAutostartDraft(enabled);
+          setAutostartLoaded(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setAutostartLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [historyEnabled]);
 
   useEffect(() => {
     if (!historyEnabled || activeNav !== "general") return;
@@ -266,7 +386,13 @@ export function SettingsPage({
   const authDirty =
     autoRefreshAuth.enabled !== authDraft.enabled ||
     autoRefreshAuth.intervalMinutes !== authDraft.intervalMinutes;
-  const dirty = cardDirty || trayDirty || refreshDirty || authDirty;
+  const generalDirty =
+    showOverviewDraft !== showOverviewBar ||
+    languageDraft !== language ||
+    closeActionDraft !== closeAction ||
+    (autostartLoaded && autostartDraft !== autostartSaved);
+  const dirty =
+    cardDirty || trayDirty || refreshDirty || authDirty || generalDirty;
 
   const collectQuotaKeys = (targetProvider: ProviderKind) =>
     Array.from(
@@ -327,7 +453,7 @@ export function SettingsPage({
   })();
 
   const footerResetLabel = (() => {
-    if (activeNav === "general") return t("settingsOther.reset");
+    if (activeNav === "general") return t("settingsGeneral.reset");
     if (activeNav === "auth") return t("autoRefresh.reset");
     if (activeNav === "tray-common" || trayProvider)
       return t("trayStyle.reset");
@@ -406,24 +532,46 @@ export function SettingsPage({
     }));
   };
 
-  const previewAccounts =
-    accounts.length > 0 ? accounts : [DEMO_ACCOUNTS[0], DEMO_ACCOUNTS[2]];
+  const trayPreviewAccounts = buildTrayPreviewAccounts(trayProvider, now);
 
   const handleSave = async (andClose = false): Promise<boolean> => {
     if (!dirty || saving) return true;
     setSaveFailed(false);
     setSaving(true);
     try {
+      if (
+        historyEnabled &&
+        autostartLoaded &&
+        autostartDraft !== autostartSaved
+      ) {
+        const applied = await api.setAutostartEnabled(autostartDraft);
+        setAutostartSaved(applied);
+        setAutostartDraft(applied);
+      }
       await onSave({
         cardAppearance: draft,
         trayAppearance: trayDraft,
         quotaRefresh: refreshDraft,
         autoRefreshAuth: authDraft,
+        showOverviewBar: showOverviewDraft,
+        language: languageDraft,
+        closeAction: closeActionDraft,
       });
       setConfirmLeave(false);
       if (andClose) onClose();
       return true;
-    } catch {
+    } catch (err) {
+      if (
+        historyEnabled &&
+        autostartLoaded &&
+        autostartDraft !== autostartSaved
+      ) {
+        onToast?.(
+          t("settingsGeneral.autostartFailed", {
+            msg: formatErrorMessage(err),
+          }),
+        );
+      }
       setSaveFailed(true);
       return false;
     } finally {
@@ -870,6 +1018,38 @@ export function SettingsPage({
                           );
                         })}
                       </div>
+                      <div className="settings-look-row settings-look-row-inline tray-layout-row">
+                        <span>{t("trayStyle.layoutTitle")}</span>
+                        <div
+                          className="settings-segment"
+                          role="radiogroup"
+                          aria-label={t("trayStyle.layoutTitle")}
+                        >
+                          {TRAY_LAYOUTS.map((value) => (
+                            <button
+                              key={value}
+                              type="button"
+                              role="radio"
+                              aria-checked={
+                                resolveTrayLayout(trayDraft) === value
+                              }
+                              className={
+                                resolveTrayLayout(trayDraft) === value
+                                  ? "is-active"
+                                  : undefined
+                              }
+                              onClick={() =>
+                                setTrayDraft((prev) => ({
+                                  ...prev,
+                                  layout: value,
+                                }))
+                              }
+                            >
+                              {t(`trayStyle.layout_${value}`)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </section>
 
                     <section className="settings-section">
@@ -877,7 +1057,7 @@ export function SettingsPage({
                         <h4>{t("trayStyle.sectionLook")}</h4>
                       </header>
                       <div className="settings-look-rows">
-                        <div className="settings-look-row">
+                        <div className="settings-look-row settings-look-row-inline">
                           <span>{t("trayStyle.progressStyle")}</span>
                           <div
                             className="settings-segment"
@@ -911,7 +1091,7 @@ export function SettingsPage({
                         </div>
                         <div className="settings-look-row settings-look-row-checks">
                           <span>{t("trayStyle.content")}</span>
-                          <div className="card-style-choices">
+                          <div className="settings-chips">
                             <label className="card-style-choice">
                               <input
                                 type="checkbox"
@@ -924,7 +1104,7 @@ export function SettingsPage({
                                   }));
                                 }}
                               />
-                              {t("trayStyle.showAccountName")}
+                              <span>{t("trayStyle.showAccountName")}</span>
                             </label>
                             <label className="card-style-choice">
                               <input
@@ -938,7 +1118,7 @@ export function SettingsPage({
                                   }));
                                 }}
                               />
-                              {t("trayStyle.showResetTime")}
+                              <span>{t("trayStyle.showResetTime")}</span>
                             </label>
                           </div>
                         </div>
@@ -959,7 +1139,7 @@ export function SettingsPage({
                       </p>
                       <div className="tray-settings-preview-stage">
                         <TrayPopoverCard
-                          accounts={previewAccounts}
+                          accounts={trayPreviewAccounts}
                           appearance={trayDraft}
                           now={now}
                           isDev={import.meta.env.DEV}
@@ -1017,7 +1197,7 @@ export function SettingsPage({
                           })}
                         </h4>
                       </header>
-                      <div className="card-style-choices">
+                      <div className="settings-chips">
                         {trayQuotaKeys.map((key) => {
                           const hasLiveData =
                             trayLiveQuotaKeys.size === 0 ||
@@ -1101,10 +1281,14 @@ export function SettingsPage({
 
                   <aside className="settings-split-preview">
                     <div className="settings-preview-sticky">
-                      <h4>{t("trayStyle.previewTitle")}</h4>
+                      <h4>
+                        {t("cardStyle.providerPreview", {
+                          provider: t(`tab_${trayProvider}`),
+                        })}
+                      </h4>
                       <div className="tray-settings-preview-stage">
                         <TrayPopoverCard
-                          accounts={previewAccounts}
+                          accounts={trayPreviewAccounts}
                           appearance={trayDraft}
                           now={now}
                           isDev={import.meta.env.DEV}
@@ -1122,109 +1306,221 @@ export function SettingsPage({
                 id={`${titleId}-tabpanel-general`}
                 role="tabpanel"
                 aria-labelledby={`${titleId}-tab-general`}
-                className="card-settings-body"
+                className="card-settings-body settings-general-body"
               >
-                <h2>{t("settingsOther.title")}</h2>
-                <p className="card-style-hint">{t("settingsOther.hint")}</p>
-                <div className="card-style-fields settings-other-fields">
-                  <fieldset>
-                    <legend>{t("settingsOther.foregroundInterval")}</legend>
-                    <select
-                      className="settings-select"
-                      value={refreshDraft.foregroundIntervalSec}
-                      onChange={(event) => {
-                        const value = Number(event.currentTarget.value);
-                        setRefreshDraft((previous) => ({
-                          ...previous,
-                          foregroundIntervalSec:
-                            FOREGROUND_INTERVAL_OPTIONS.find(
-                              (option) => option === value,
-                            ) ?? previous.foregroundIntervalSec,
-                        }));
-                      }}
-                    >
-                      {FOREGROUND_INTERVAL_OPTIONS.map((value) => (
-                        <option key={value} value={value}>
-                          {t(`settingsOther.interval_${value}`)}
-                        </option>
-                      ))}
-                    </select>
-                  </fieldset>
-                  <fieldset>
-                    <legend>{t("settingsOther.backgroundEnabled")}</legend>
-                    <label className="card-style-choice">
+                <section className="settings-general-group">
+                  <h2 className="settings-general-heading">
+                    {t("settingsGeneral.homeSection")}
+                  </h2>
+                  <div className="settings-list">
+                    <label className="settings-row settings-row--interactive">
+                      <div className="settings-row-copy">
+                        <span className="settings-row-title">
+                          {t("settingsGeneral.showOverviewBar")}
+                        </span>
+                      </div>
                       <input
                         type="checkbox"
-                        checked={refreshDraft.backgroundEnabled}
-                        onChange={(event) => {
-                          const checked = event.currentTarget.checked;
-                          setRefreshDraft((previous) => ({
-                            ...previous,
-                            backgroundEnabled: checked,
-                          }));
-                        }}
+                        className="settings-switch"
+                        checked={showOverviewDraft}
+                        onChange={(event) =>
+                          setShowOverviewDraft(event.currentTarget.checked)
+                        }
                       />
-                      <span>{t("settingsOther.backgroundEnabled")}</span>
                     </label>
-                  </fieldset>
-                  <fieldset>
-                    <legend>{t("settingsOther.backgroundInterval")}</legend>
-                    <select
-                      className="settings-select"
-                      value={refreshDraft.backgroundIntervalSec}
-                      disabled={!refreshDraft.backgroundEnabled}
-                      onChange={(event) => {
-                        const value = Number(event.currentTarget.value);
-                        setRefreshDraft((previous) => ({
-                          ...previous,
-                          backgroundIntervalSec:
-                            BACKGROUND_INTERVAL_OPTIONS.find(
-                              (option) => option === value,
-                            ) ?? previous.backgroundIntervalSec,
-                        }));
-                      }}
-                    >
-                      {BACKGROUND_INTERVAL_OPTIONS.map((value) => (
-                        <option key={value} value={value}>
-                          {t(`settingsOther.interval_${value}`)}
-                        </option>
-                      ))}
-                    </select>
-                  </fieldset>
-                </div>
+                  </div>
+                </section>
 
-                <h2 className="settings-provider-heading">
-                  {t("settingsOther.historyTitle")}
-                </h2>
-                <p className="card-style-hint">
-                  {t("settingsOther.historyHint")}
-                </p>
-                <p className="settings-history-count" role="status">
-                  {historyBusy && historyCount == null
-                    ? t("settingsOther.historyCountLoading")
-                    : t("settingsOther.historyCount", {
-                        count: historyCount ?? 0,
-                      })}
-                </p>
-                {historyError && (
-                  <p className="settings-leave-error" role="alert">
-                    {historyError}
-                  </p>
-                )}
-                <div className="settings-other-actions">
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    disabled={
-                      !historyEnabled ||
-                      historyBusy ||
-                      (historyCount ?? 0) === 0
-                    }
-                    onClick={() => setConfirmClearAll(true)}
-                  >
-                    {t("settingsOther.clearAll")}
-                  </button>
-                </div>
+                <section className="settings-general-group">
+                  <h2 className="settings-general-heading">
+                    {t("settingsGeneral.appSection")}
+                  </h2>
+                  <div className="settings-list">
+                    <div className="settings-row">
+                      <div className="settings-row-copy">
+                        <span className="settings-row-title">
+                          {t("settingsGeneral.language")}
+                        </span>
+                      </div>
+                      <div
+                        className="settings-segment"
+                        role="radiogroup"
+                        aria-label={t("settingsGeneral.language")}
+                      >
+                        {(
+                          [
+                            ["system", "settingsGeneral.languageSystem"],
+                            ["zh-CN", "settingsGeneral.languageZh"],
+                            ["en", "settingsGeneral.languageEn"],
+                          ] as const
+                        ).map(([value, labelKey]) => (
+                          <button
+                            key={value}
+                            type="button"
+                            role="radio"
+                            aria-checked={languageDraft === value}
+                            className={
+                              languageDraft === value ? "is-active" : undefined
+                            }
+                            onClick={() => setLanguageDraft(value)}
+                          >
+                            {t(labelKey)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {historyEnabled && (
+                      <label className="settings-row settings-row--interactive">
+                        <div className="settings-row-copy">
+                          <span className="settings-row-title">
+                            {t("settingsGeneral.autostart")}
+                          </span>
+                        </div>
+                        <input
+                          type="checkbox"
+                          className="settings-switch"
+                          checked={autostartDraft}
+                          disabled={!autostartLoaded}
+                          onChange={(event) =>
+                            setAutostartDraft(event.currentTarget.checked)
+                          }
+                        />
+                      </label>
+                    )}
+
+                    <div className="settings-row">
+                      <div className="settings-row-copy">
+                        <span className="settings-row-title">
+                          {t("settingsGeneral.closeAction")}
+                        </span>
+                      </div>
+                      <div
+                        className="settings-segment"
+                        role="radiogroup"
+                        aria-label={t("settingsGeneral.closeAction")}
+                      >
+                        {(
+                          [
+                            ["tray", "settingsGeneral.closeToTray"],
+                            ["quit", "settingsGeneral.closeQuit"],
+                          ] as const
+                        ).map(([value, labelKey]) => (
+                          <button
+                            key={value}
+                            type="button"
+                            role="radio"
+                            aria-checked={closeActionDraft === value}
+                            className={
+                              closeActionDraft === value
+                                ? "is-active"
+                                : undefined
+                            }
+                            onClick={() => setCloseActionDraft(value)}
+                          >
+                            {t(labelKey)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section className="settings-general-group">
+                  <h2 className="settings-general-heading">
+                    {t("settingsGeneral.statsSection")}
+                  </h2>
+                  <div className="settings-list">
+                    <div className="settings-row settings-row--align-top">
+                      <div className="settings-row-copy">
+                        <span className="settings-row-title">
+                          {t("settingsOther.historyTitle")}
+                        </span>
+                        <span className="settings-row-desc">
+                          {t("settingsOther.historyHint")}
+                        </span>
+                        <span className="settings-row-meta" role="status">
+                          {historyBusy && historyCount == null
+                            ? t("settingsOther.historyCountLoading")
+                            : t("settingsOther.historyCount", {
+                                count: historyCount ?? 0,
+                              })}
+                        </span>
+                        {historyError && (
+                          <span className="settings-leave-error" role="alert">
+                            {historyError}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-btn settings-action-btn"
+                        disabled={
+                          !historyEnabled ||
+                          historyBusy ||
+                          (historyCount ?? 0) === 0
+                        }
+                        onClick={() => setConfirmClearAll(true)}
+                      >
+                        {t("settingsOther.clearAll")}
+                      </button>
+                    </div>
+                  </div>
+                </section>
+
+                <section className="settings-general-group">
+                  <h2 className="settings-general-heading">
+                    {t("settingsGeneral.upgradeSection")}
+                  </h2>
+                  <div className="settings-list">
+                    <div className="settings-row">
+                      <div className="settings-row-copy">
+                        <span className="settings-row-title">
+                          {t("settingsGeneral.versionLabel")} {appVersion}
+                        </span>
+                        {updateCheckStatus === "checking" && (
+                          <span className="settings-row-desc">
+                            {t("update.checking")}
+                          </span>
+                        )}
+                        {updateCheckStatus === "current" && (
+                          <span className="settings-row-desc">
+                            {t("update.current")}
+                          </span>
+                        )}
+                        {updateCheckStatus === "checkFailed" && (
+                          <span className="settings-leave-error" role="alert">
+                            {t("update.checkFailed")}
+                          </span>
+                        )}
+                        {updateAvailableVersion && (
+                          <span className="settings-row-desc">
+                            {t("update.availableTitle", {
+                              version: updateAvailableVersion,
+                            })}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="icon-btn settings-action-btn"
+                        disabled={
+                          !onCheckUpdate || updateCheckStatus === "checking"
+                        }
+                        onClick={() => onCheckUpdate?.()}
+                      >
+                        {updateCheckStatus === "checking" ? (
+                          <Loader2
+                            size={14}
+                            className="spin"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                        {t("settingsGeneral.checkUpdate")}
+                      </button>
+                    </div>
+                  </div>
+                </section>
 
                 {confirmClearAll && (
                   <Dialog
@@ -1281,7 +1577,38 @@ export function SettingsPage({
                 role="tabpanel"
                 aria-labelledby={`${titleId}-nav-auth`}
               >
-                <h2>{t("autoRefresh.title")}</h2>
+                <h2>{t("settingsOther.title")}</h2>
+                <p className="card-style-hint">{t("settingsOther.hint")}</p>
+                <div className="settings-foreground-row">
+                  <label htmlFor={`${titleId}-foreground-interval`}>
+                    {t("settingsOther.foregroundInterval")}
+                  </label>
+                  <select
+                    id={`${titleId}-foreground-interval`}
+                    className="settings-select"
+                    value={refreshDraft.foregroundIntervalSec}
+                    onChange={(event) => {
+                      const value = Number(event.currentTarget.value);
+                      setRefreshDraft((previous) => ({
+                        ...previous,
+                        foregroundIntervalSec:
+                          FOREGROUND_INTERVAL_OPTIONS.find(
+                            (option) => option === value,
+                          ) ?? previous.foregroundIntervalSec,
+                      }));
+                    }}
+                  >
+                    {FOREGROUND_INTERVAL_OPTIONS.map((value) => (
+                      <option key={value} value={value}>
+                        {t(`settingsOther.interval_${value}`)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <h2 className="settings-provider-heading">
+                  {t("autoRefresh.title")}
+                </h2>
                 <p className="card-style-hint">{t("autoRefresh.hint")}</p>
 
                 <div className="auth-keepalive-grid">
@@ -1427,9 +1754,13 @@ export function SettingsPage({
                 className="icon-btn"
                 onClick={() => {
                   if (activeNav === "general") {
-                    setRefreshDraft({ ...DEFAULT_QUOTA_REFRESH });
+                    setShowOverviewDraft(false);
+                    setLanguageDraft("system");
+                    setCloseActionDraft("tray");
+                    setAutostartDraft(false);
                   } else if (activeNav === "auth") {
                     setAuthDraft({ ...DEFAULT_AUTO_REFRESH_AUTH });
+                    setRefreshDraft({ ...DEFAULT_QUOTA_REFRESH });
                   } else if (
                     activeNav === "tray-common" ||
                     trayProvider != null

@@ -476,9 +476,8 @@ fn show_popover_at_anchor<R: Runtime>(app: &AppHandle<R>, anchor: TrayAnchor, fo
         inner.last_shown_at = Some(Instant::now());
     }
     let _ = window.show();
-    if focus {
-        let _ = window.set_focus();
-    }
+    let _ = focus;
+    let _ = window.set_focus();
     let _ = app.emit("tray-popover-shown", ());
 }
 
@@ -706,6 +705,22 @@ pub fn tray_open_main_window(app: AppHandle, settings_tab: Option<String>) {
 #[tauri::command]
 pub fn tray_quit_app(app: AppHandle) {
     app.exit(0);
+}
+
+#[tauri::command]
+pub fn set_main_always_on_top(app: AppHandle, enabled: bool) -> bool {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_always_on_top(enabled);
+        return window.is_always_on_top().unwrap_or(enabled);
+    }
+    false
+}
+
+#[tauri::command]
+pub fn get_main_always_on_top(app: AppHandle) -> bool {
+    app.get_webview_window("main")
+        .and_then(|window| window.is_always_on_top().ok())
+        .unwrap_or(false)
 }
 
 fn product_name<R: Runtime>(app: &AppHandle<R>) -> String {
@@ -991,7 +1006,7 @@ pub fn handle_window_event<R: Runtime>(window: &tauri::Window<R>, event: &Window
                     let recently_shown = inner
                         .last_shown_at
                         .is_some_and(|at| at.elapsed() < Duration::from_millis(BLUR_GRACE_MS));
-                    inner.pinned && !inner.over_tray && !recently_shown
+                    !recently_shown
                 };
                 if should_hide {
                     hide_popover_window(app);
@@ -1004,8 +1019,21 @@ pub fn handle_window_event<R: Runtime>(window: &tauri::Window<R>, event: &Window
 
     match event {
         WindowEvent::CloseRequested { api, .. } => {
-            api.prevent_close();
-            let _ = window.hide();
+            let app = window.app_handle();
+            let close_to_tray = app
+                .try_state::<crate::commands::AppState>()
+                .map(|state| {
+                    state
+                        .close_to_tray
+                        .load(std::sync::atomic::Ordering::Relaxed)
+                })
+                .unwrap_or(true);
+            if close_to_tray {
+                api.prevent_close();
+                let _ = window.hide();
+            } else {
+                app.exit(0);
+            }
         }
         #[cfg(windows)]
         WindowEvent::Focused(true) => {

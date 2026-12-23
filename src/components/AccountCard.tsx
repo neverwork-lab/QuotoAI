@@ -527,19 +527,6 @@ export function AccountCard({
                   </button>
                 </Tooltip>
               )}
-              {showOpen && (
-                <Tooltip content={t("openUsageDashboard")}>
-                  <button
-                    className="card-footer-btn"
-                    type="button"
-                    aria-label={t("openUsageDashboard")}
-                    disabled={preview}
-                    onClick={() => setConfirmUsage(true)}
-                  >
-                    <ExternalLink size={13} aria-hidden="true" />
-                  </button>
-                </Tooltip>
-              )}
               {showStats && (
                 <Tooltip content={t("quotaStats.open")}>
                   <button
@@ -553,7 +540,7 @@ export function AccountCard({
                   </button>
                 </Tooltip>
               )}
-              {(showEdit || showDelete) && (
+              {(showOpen || showEdit || showDelete) && (
                 <details
                   className="card-more-actions"
                   onBlur={(event) => {
@@ -579,6 +566,21 @@ export function AccountCard({
                     <MoreHorizontal size={16} aria-hidden="true" />
                   </summary>
                   <div className="card-more-menu">
+                    {showOpen && (
+                      <button
+                        type="button"
+                        disabled={preview}
+                        onClick={(event) => {
+                          event.currentTarget
+                            .closest("details")
+                            ?.removeAttribute("open");
+                          setConfirmUsage(true);
+                        }}
+                      >
+                        <ExternalLink size={14} aria-hidden="true" />
+                        {t("openUsageDashboard")}
+                      </button>
+                    )}
                     {showEdit && (
                       <button
                         type="button"

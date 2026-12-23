@@ -54,3 +54,13 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Keep target/ small without hurting incremental builds: workspace code keeps
+# line tables (backtraces work), dependencies carry no debug info.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 0
+

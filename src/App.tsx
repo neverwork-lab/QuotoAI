@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import {
   ArrowUpCircle,
   CheckCircle2,
+  ChevronDown,
   FlaskConical,
   FolderInput,
   Eye,
@@ -9,6 +10,8 @@ import {
   Globe,
   Loader2,
   MoreHorizontal,
+  Pin,
+  PinOff,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -22,10 +25,12 @@ import { version } from "../package.json";
 import { AccountGroups } from "./components/AccountGroups";
 import { AddAccountDialog } from "./components/AddAccountDialog";
 import { AppUpdateNotice } from "./components/AppUpdateNotice";
+import { CompactAccountList } from "./components/CompactAccountList";
 import {
   AccountSearch,
   DashboardFilterTools,
   DashboardOverview,
+  DashboardStatsRow,
 } from "./components/DashboardOverview";
 import { DeleteAccountDialog } from "./components/DeleteAccountDialog";
 import { EditAccountDialog } from "./components/EditAccountDialog";
@@ -38,7 +43,9 @@ import {
   sanitizeSpendDisplayCurrency,
   type AvailabilityStatus,
   type FilterTab,
+  type SpendDisplayCurrency,
 } from "./dashboard/accountSummary";
+import { resolveEffectiveLanguage, type LanguagePreference } from "./i18n";
 import {
   clearLegacyCardAppearance,
   readLegacyCardAppearance,
@@ -57,7 +64,7 @@ import {
 import { useAccountDashboard } from "./dashboard/useAccountDashboard";
 import { QuotaStatsDialog } from "./components/QuotaStatsDialog";
 import * as api from "./services/tauriApi";
-import type { AccountRecord } from "./types/account";
+import { PROVIDER_ORDER, type AccountRecord } from "./types/account";
 import {
   clearLegacyDismissedUpdateVersion,
   readLegacyDismissedUpdateVersion,
@@ -65,9 +72,23 @@ import {
 } from "./services/useAppUpdate";
 import "./App.scss";
 
+type ViewportMode = "full" | "compact" | "mini";
+
+function resolveViewportMode(width: number, height: number): ViewportMode {
+  if (width < 500 || height < 310) return "mini";
+  if (width < 840) return "compact";
+  return "full";
+}
+
 // The dashboard hook owns state and desktop commands. This component composes the UI.
 export default function App() {
   const { t, i18n } = useTranslation();
+  const [viewportMode, setViewportMode] = useState<ViewportMode>(() =>
+    typeof window !== "undefined"
+      ? resolveViewportMode(window.innerWidth, window.innerHeight)
+      : "full",
+  );
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [availability, setAvailability] = useState<AvailabilityStatus>("all");
@@ -83,6 +104,15 @@ export default function App() {
     string | null
   >(null);
   const [revealAccountNames, setRevealAccountNames] = useState(true);
+  const [showOverviewBar, setShowOverviewBar] = useState(false);
+  const [languagePref, setLanguagePref] =
+    useState<LanguagePreference>("system");
+  const [closeAction, setCloseAction] = useState<api.CloseAction>("tray");
+  const [spendDisplayCurrency, setSpendDisplayCurrency] =
+    useState<SpendDisplayCurrency>("USD");
+  const [quotaChartHiddenSeries, setQuotaChartHiddenSeries] = useState<
+    Partial<Record<AccountRecord["provider"], string[]>>
+  >({});
   const [quotaRefresh, setQuotaRefresh] = useState<QuotaRefreshPreferences>(
     DEFAULT_QUOTA_REFRESH,
   );
@@ -93,6 +123,7 @@ export default function App() {
     isDev,
     demoMode,
     accounts,
+    stats,
     filter,
     setFilter,
     refreshing,
@@ -144,16 +175,26 @@ export default function App() {
         const stored = await api.loadPreferences();
         if (!active) return;
         if (stored) {
-          const lang =
-            stored.language === "zh-CN" || stored.language === "en"
+          const lang: LanguagePreference =
+            stored.language === "zh-CN" ||
+            stored.language === "en" ||
+            stored.language === "system"
               ? stored.language
-              : undefined;
+              : "system";
           const savedFilter = isFilterTab(stored.activeFilter)
             ? stored.activeFilter
             : undefined;
           const spendCurrency =
             sanitizeSpendDisplayCurrency(stored.spendDisplayCurrency) ?? "USD";
           const refreshPrefs = sanitizeQuotaRefresh(stored.quotaRefresh);
+          const nextCloseAction: api.CloseAction =
+            stored.closeAction === "quit" ? "quit" : "tray";
+          const nextShowOverviewBar = stored.showOverviewBar === true;
+          const nextHiddenSeries =
+            stored.quotaChartHiddenSeries &&
+            typeof stored.quotaChartHiddenSeries === "object"
+              ? stored.quotaChartHiddenSeries
+              : {};
           const sanitized: api.AppPreferences = {
             cardAppearance: sanitizeCardAppearance(stored.cardAppearance),
             trayAppearance: sanitizeTrayAppearance(stored.trayAppearance),
@@ -163,9 +204,12 @@ export default function App() {
             ...(savedFilter ? { activeFilter: savedFilter } : {}),
             dismissedUpdateVersion: stored.dismissedUpdateVersion ?? null,
             revealAccountNames: stored.revealAccountNames !== false,
+            showOverviewBar: nextShowOverviewBar,
+            closeAction: nextCloseAction,
             spendDisplayCurrency: spendCurrency,
             quotaRefresh: refreshPrefs,
-            ...(lang ? { language: lang } : {}),
+            quotaChartHiddenSeries: nextHiddenSeries,
+            language: lang,
           };
           preferencesRef.current = sanitized;
           setCardAppearance(sanitized.cardAppearance ?? {});
@@ -178,9 +222,15 @@ export default function App() {
           }
           setDismissedUpdateVersion(sanitized.dismissedUpdateVersion ?? null);
           setRevealAccountNames(sanitized.revealAccountNames !== false);
+          setShowOverviewBar(nextShowOverviewBar);
+          setCloseAction(nextCloseAction);
+          setSpendDisplayCurrency(spendCurrency);
+          setQuotaChartHiddenSeries(nextHiddenSeries);
+          setLanguagePref(lang);
           setQuotaRefresh(refreshPrefs);
-          if (lang && i18n.language !== lang) {
-            void i18n.changeLanguage(lang);
+          const effectiveLang = resolveEffectiveLanguage(lang);
+          if (i18n.language !== effectiveLang) {
+            void i18n.changeLanguage(effectiveLang);
           }
           return;
         }
@@ -209,6 +259,40 @@ export default function App() {
       active = false;
     };
   }, [inTauri, i18n, setFilter]);
+
+  useEffect(() => {
+    const onResize = () => {
+      setViewportMode(
+        resolveViewportMode(window.innerWidth, window.innerHeight),
+      );
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  useEffect(() => {
+    if (!inTauri) return;
+    let active = true;
+    void api
+      .getAlwaysOnTop()
+      .then((pinned) => {
+        if (active) setAlwaysOnTop(pinned);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [inTauri]);
+
+  const toggleAlwaysOnTop = () => {
+    if (!inTauri) return;
+    const next = !alwaysOnTop;
+    setAlwaysOnTop(next);
+    void api
+      .setAlwaysOnTop(next)
+      .then((applied) => setAlwaysOnTop(applied))
+      .catch(() => setAlwaysOnTop(!next));
+  };
 
   useEffect(() => {
     if (!inTauri) return;
@@ -363,7 +447,9 @@ export default function App() {
   };
 
   const toggleLanguage = () => {
-    const nextLang = i18n.language === "zh-CN" ? "en" : "zh-CN";
+    const nextLang: LanguagePreference =
+      i18n.language === "zh-CN" ? "en" : "zh-CN";
+    setLanguagePref(nextLang);
     void i18n.changeLanguage(nextLang);
     const nextPrefs: api.AppPreferences = {
       ...preferencesRef.current,
@@ -375,6 +461,52 @@ export default function App() {
         console.warn("Failed to persist language preference", err);
       });
     }
+  };
+
+  const handleSpendCurrencyChange = (currency: SpendDisplayCurrency) => {
+    setSpendDisplayCurrency(currency);
+    const nextPrefs: api.AppPreferences = {
+      ...preferencesRef.current,
+      spendDisplayCurrency: currency,
+    };
+    preferencesRef.current = nextPrefs;
+    if (inTauri) {
+      void api.savePreferences(nextPrefs).catch((err) => {
+        console.warn("Failed to persist spend display currency", err);
+      });
+    }
+  };
+
+  const handleToggleQuotaChartSeries = (
+    provider: AccountRecord["provider"],
+    labelKey: string,
+  ) => {
+    setQuotaChartHiddenSeries((previous) => {
+      const current = previous[provider] ?? [];
+      const exists = current.includes(labelKey);
+      const nextForProvider = exists
+        ? current.filter((item) => item !== labelKey)
+        : [...current, labelKey];
+      const nextMap: Partial<Record<AccountRecord["provider"], string[]>> = {
+        ...previous,
+      };
+      if (nextForProvider.length > 0) {
+        nextMap[provider] = nextForProvider;
+      } else {
+        delete nextMap[provider];
+      }
+      const nextPrefs: api.AppPreferences = {
+        ...preferencesRef.current,
+        quotaChartHiddenSeries: nextMap,
+      };
+      preferencesRef.current = nextPrefs;
+      if (inTauri) {
+        void api.savePreferences(nextPrefs).catch((err) => {
+          console.warn("Failed to persist quota chart hidden series", err);
+        });
+      }
+      return nextMap;
+    });
   };
 
   const toggleRevealAccountNames = () => {
@@ -392,49 +524,217 @@ export default function App() {
     }
   };
 
+  const isMiniMode = viewportMode === "mini";
+  const isCompactMode = viewportMode === "compact";
+  const miniProviders = PROVIDER_ORDER.filter(
+    (provider) => providerCounts[provider] > 0 || filter === provider,
+  );
+
   return (
-    <div className="app-shell">
+    <div className={`app-shell viewport-${viewportMode}`}>
       <header className="header">
         <div className="header-inner">
-          <div className="brand">
+          <div className="brand" title={`${t("appTitle")} ${versionLabel}`}>
             <img
               src="/quotoai.svg"
-              alt=""
+              alt={t("appTitle")}
               className="brand-logo"
-              width={28}
-              height={28}
+              width={isMiniMode ? 22 : 28}
+              height={isMiniMode ? 22 : 28}
             />
-            <span className="brand-title">{t("appTitle")}</span>
-            {updatesEnabled ? (
-              <button
-                type="button"
-                className="brand-version brand-version-button"
-                title={updateLabel}
-                aria-label={`${versionLabel} · ${updateLabel}`}
-                aria-controls="app-update"
-                aria-expanded={appUpdate.noticeOpen}
-                onClick={() => void appUpdate.checkForUpdate(true)}
-              >
-                {versionLabel}
-                {appUpdate.update && <ArrowUpCircle size={13} aria-hidden />}
-              </button>
-            ) : (
-              <span className="brand-version">{versionLabel}</span>
+            {!isMiniMode && !isCompactMode && (
+              <>
+                <span className="brand-title">{t("appTitle")}</span>
+                {updatesEnabled ? (
+                  <button
+                    type="button"
+                    className="brand-version brand-version-button"
+                    title={updateLabel}
+                    aria-label={`${versionLabel} · ${updateLabel}`}
+                    aria-controls="app-update"
+                    aria-expanded={appUpdate.noticeOpen}
+                    onClick={() => void appUpdate.checkForUpdate(true)}
+                  >
+                    {versionLabel}
+                    {appUpdate.update && (
+                      <ArrowUpCircle size={13} aria-hidden />
+                    )}
+                  </button>
+                ) : (
+                  <span className="brand-version">{versionLabel}</span>
+                )}
+                {isDev && <span className="brand-dev-badge">DEV</span>}
+              </>
             )}
-            {isDev && <span className="brand-dev-badge">DEV</span>}
           </div>
 
           <div className="header-center">
-            <DashboardFilterTools
-              {...filterToolsProps}
-              onFilterChange={handleFilterChange}
-            >
-              <DashboardOverview {...overviewProps} />
-            </DashboardFilterTools>
+            {isMiniMode ? (
+              <details
+                className="mini-summary-menu"
+                onBlur={(event) => {
+                  if (
+                    !event.currentTarget.contains(
+                      event.relatedTarget as Node | null,
+                    )
+                  ) {
+                    event.currentTarget.open = false;
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.currentTarget.open = false;
+                    event.currentTarget.querySelector("summary")?.focus();
+                  }
+                }}
+              >
+                <summary className="mini-summary-pill">
+                  <span
+                    className={`mini-summary-dot${stats.available > 0 ? " is-ok" : " is-empty"}`}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {t("miniSummary", {
+                      available: stats.available,
+                      total: stats.total,
+                    })}
+                  </span>
+                  <ChevronDown size={12} aria-hidden="true" />
+                </summary>
+                <div
+                  className="mini-summary-dropdown"
+                  onClick={(event) => {
+                    if ((event.target as HTMLElement).closest("button")) {
+                      event.currentTarget
+                        .closest("details")
+                        ?.removeAttribute("open");
+                    }
+                  }}
+                >
+                  <button
+                    type="button"
+                    className={
+                      availability === "all" && filter === "all"
+                        ? "is-active"
+                        : undefined
+                    }
+                    onClick={() => {
+                      setAvailability("all");
+                      handleFilterChange("all");
+                    }}
+                  >
+                    <span>{t("miniFilterAll")}</span>
+                    <strong>{stats.total}</strong>
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      availability === "all" && filter === "ungrouped"
+                        ? "is-active"
+                        : undefined
+                    }
+                    onClick={() => {
+                      setAvailability("all");
+                      handleFilterChange("ungrouped");
+                    }}
+                  >
+                    <span>{t("tabUngrouped")}</span>
+                    <strong>{stats.total}</strong>
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      availability === "available" ? "is-active" : undefined
+                    }
+                    onClick={() => {
+                      setAvailability("available");
+                      if (filter === "in_use") handleFilterChange("all");
+                    }}
+                  >
+                    <span>{t("miniFilterAvailable")}</span>
+                    <strong>{stats.available}</strong>
+                  </button>
+                  <button
+                    type="button"
+                    className={filter === "in_use" ? "is-active" : undefined}
+                    onClick={() => {
+                      setAvailability("all");
+                      handleFilterChange("in_use");
+                    }}
+                  >
+                    <span>{t("tabInUse")}</span>
+                    <strong>{stats.inUse}</strong>
+                  </button>
+                  {miniProviders.length > 0 && <hr />}
+                  {miniProviders.map((provider) => (
+                    <button
+                      key={provider}
+                      type="button"
+                      className={filter === provider ? "is-active" : undefined}
+                      onClick={() => {
+                        setAvailability("all");
+                        handleFilterChange(provider);
+                      }}
+                    >
+                      <span>{t(`tab_${provider}`)}</span>
+                      <strong>{providerCounts[provider]}</strong>
+                    </button>
+                  ))}
+                </div>
+              </details>
+            ) : (
+              <DashboardFilterTools
+                {...filterToolsProps}
+                onFilterChange={handleFilterChange}
+              >
+                <DashboardOverview {...overviewProps} />
+              </DashboardFilterTools>
+            )}
           </div>
 
           <div className="header-actions">
-            <AccountSearch query={searchQuery} onChange={setSearchQuery} />
+            {isMiniMode ? (
+              <>
+                {inTauri && (
+                  <button
+                    type="button"
+                    className={`icon-btn header-mini-btn${alwaysOnTop ? " is-pinned" : ""}`}
+                    onClick={toggleAlwaysOnTop}
+                    aria-pressed={alwaysOnTop}
+                    title={alwaysOnTop ? t("unpinWindow") : t("pinWindow")}
+                    aria-label={alwaysOnTop ? t("unpinWindow") : t("pinWindow")}
+                  >
+                    {alwaysOnTop ? (
+                      <PinOff size={14} aria-hidden="true" />
+                    ) : (
+                      <Pin size={14} aria-hidden="true" />
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="icon-btn header-mini-btn"
+                  onClick={openAdd}
+                  title={t("addAccount")}
+                  aria-label={t("addAccount")}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                </button>
+              </>
+            ) : (
+              <>
+                <AccountSearch query={searchQuery} onChange={setSearchQuery} />
+                <button
+                  type="button"
+                  className="icon-btn header-add-btn"
+                  onClick={openAdd}
+                  title={t("addAccount")}
+                  aria-label={t("addAccount")}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                </button>
+              </>
+            )}
             <details
               className="header-tools"
               onBlur={(event) => {
@@ -489,22 +789,6 @@ export default function App() {
                   <Plus size={14} />
                   <span>{t("addAccount")}</span>
                 </button>
-                {inTauri && !demoMode && (
-                  <button
-                    className="icon-btn header-ghost"
-                    onClick={handleScanLocal}
-                    disabled={scanning}
-                    title={t("scanLocalBtn")}
-                    aria-label={t("scanLocalBtn")}
-                  >
-                    {scanning ? (
-                      <Loader2 size={14} className="spin" />
-                    ) : (
-                      <FolderInput size={14} />
-                    )}
-                    <span>{t("scanLocalBtn")}</span>
-                  </button>
-                )}
                 <hr />
                 <button
                   type="button"
@@ -610,96 +894,139 @@ export default function App() {
       <div className="main-container">
         {updatesEnabled && <AppUpdateNotice appUpdate={appUpdate} />}
 
-        {visibleProviders.length === 0 || visibleAccountCount === 0 ? (
-          <div className="empty-state-card">
-            <img
-              src="/quotoai.svg"
-              alt="QuotoAI"
-              width={56}
-              height={56}
-              className="empty-state-logo"
-            />
-            <div className="empty-state-title">
-              {normalizedSearch
-                ? t("searchNoResults")
-                : availability !== "all" || filter !== "all"
-                  ? t("statusNoResults")
-                  : t("emptyTitle")}
-            </div>
-            <div className="empty-state-desc">
-              {normalizedSearch
-                ? t("searchNoResultsHint")
-                : availability !== "all" || filter !== "all"
-                  ? t("statusNoResultsHint")
-                  : isDev
-                    ? t("emptyDesc")
-                    : t("emptyDescProd")}
-            </div>
-            <div className="empty-state-actions">
-              {normalizedSearch && (
-                <button className="icon-btn" onClick={() => setSearchQuery("")}>
-                  {t("clearSearch")}
-                </button>
-              )}
-              {(availability !== "all" || filter !== "all") && (
-                <button
-                  className="icon-btn"
-                  onClick={() => {
-                    setAvailability("all");
-                    handleFilterChange("all");
-                  }}
-                >
-                  {t("clearFilters")}
-                </button>
-              )}
-              <button className="primary-cta" onClick={openAdd}>
-                <Plus size={14} />
-                {t("addAccount")}
-              </button>
-              {inTauri && !demoMode && (
-                <button
-                  className="icon-btn"
-                  onClick={handleScanLocal}
-                  disabled={scanning}
-                >
-                  {scanning ? (
-                    <Loader2 size={14} className="spin" />
-                  ) : (
-                    <FolderInput size={14} />
-                  )}
-                  {t("scanLocalBtn")}
-                </button>
-              )}
-              {isDev && (
-                <button className="icon-btn" onClick={toggleDemoMode}>
-                  {t("enableDemoBtn")}
-                </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          <AccountGroups
-            accounts={statusAccounts}
-            appearance={cardAppearance}
-            revealAccountNames={revealAccountNames}
-            visibleProviders={visibleProviders}
-            filter={filter}
-            onEdit={setEditingAccount}
-            onDelete={setDeletingAccount}
-            onReauthorize={handleReauthorize}
-            onSwitchDesktop={canSwitchDesktop ? handleSwitchDesktop : undefined}
-            onLaunchDesktop={canLaunchDesktop ? handleLaunchDesktop : undefined}
-            onStats={setStatsAccount}
-            switchingAccountId={switchingAccountId}
-            launchingProvider={launchingProvider}
+        {showOverviewBar && !isMiniMode && (
+          <DashboardStatsRow
+            stats={stats}
+            spendDisplayCurrency={spendDisplayCurrency}
+            onSpendCurrencyChange={handleSpendCurrencyChange}
           />
         )}
+
+        <div className="main-content-stage">
+          {visibleProviders.length === 0 || visibleAccountCount === 0 ? (
+            <div className="empty-state-card">
+              <img
+                src="/quotoai.svg"
+                alt="QuotoAI"
+                width={56}
+                height={56}
+                className="empty-state-logo"
+              />
+              <div className="empty-state-title">
+                {normalizedSearch
+                  ? t("searchNoResults")
+                  : availability !== "all" ||
+                      (filter !== "all" && filter !== "ungrouped")
+                    ? t("statusNoResults")
+                    : t("emptyTitle")}
+              </div>
+              <div className="empty-state-desc">
+                {normalizedSearch
+                  ? t("searchNoResultsHint")
+                  : availability !== "all" ||
+                      (filter !== "all" && filter !== "ungrouped")
+                    ? t("statusNoResultsHint")
+                    : isDev
+                      ? t("emptyDesc")
+                      : t("emptyDescProd")}
+              </div>
+              <div className="empty-state-actions">
+                {normalizedSearch && (
+                  <button
+                    className="icon-btn"
+                    onClick={() => setSearchQuery("")}
+                  >
+                    {t("clearSearch")}
+                  </button>
+                )}
+                {(availability !== "all" ||
+                  (filter !== "all" && filter !== "ungrouped")) && (
+                  <button
+                    className="icon-btn"
+                    onClick={() => {
+                      setAvailability("all");
+                      handleFilterChange("all");
+                    }}
+                  >
+                    {t("clearFilters")}
+                  </button>
+                )}
+                <button className="primary-cta" onClick={openAdd}>
+                  <Plus size={14} />
+                  {t("addAccount")}
+                </button>
+                {inTauri && !demoMode && (
+                  <button
+                    className="icon-btn"
+                    onClick={handleScanLocal}
+                    disabled={scanning}
+                  >
+                    {scanning ? (
+                      <Loader2 size={14} className="spin" />
+                    ) : (
+                      <FolderInput size={14} />
+                    )}
+                    {t("scanLocalBtn")}
+                  </button>
+                )}
+                {isDev && (
+                  <button className="icon-btn" onClick={toggleDemoMode}>
+                    {t("enableDemoBtn")}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : isMiniMode ? (
+            <CompactAccountList
+              accounts={statusAccounts}
+              appearance={cardAppearance}
+              revealAccountNames={revealAccountNames}
+              visibleProviders={visibleProviders}
+              filter={filter}
+              onEdit={setEditingAccount}
+              onReauthorize={handleReauthorize}
+              onSwitchDesktop={
+                canSwitchDesktop ? handleSwitchDesktop : undefined
+              }
+              onLaunchDesktop={
+                canLaunchDesktop ? handleLaunchDesktop : undefined
+              }
+              onStats={setStatsAccount}
+              switchingAccountId={switchingAccountId}
+              launchingProvider={launchingProvider}
+            />
+          ) : (
+            <AccountGroups
+              accounts={statusAccounts}
+              appearance={cardAppearance}
+              revealAccountNames={revealAccountNames}
+              visibleProviders={visibleProviders}
+              filter={filter}
+              onEdit={setEditingAccount}
+              onDelete={setDeletingAccount}
+              onReauthorize={handleReauthorize}
+              onSwitchDesktop={
+                canSwitchDesktop ? handleSwitchDesktop : undefined
+              }
+              onLaunchDesktop={
+                canLaunchDesktop ? handleLaunchDesktop : undefined
+              }
+              onStats={setStatsAccount}
+              switchingAccountId={switchingAccountId}
+              launchingProvider={launchingProvider}
+            />
+          )}
+        </div>
       </div>
 
       {statsAccount && (
         <QuotaStatsDialog
           account={statsAccount}
           simulation={demoMode || !inTauri}
+          hiddenSeriesKeys={quotaChartHiddenSeries[statsAccount.provider] ?? []}
+          onToggleSeries={(labelKey) =>
+            handleToggleQuotaChartSeries(statsAccount.provider, labelKey)
+          }
           onClose={() => setStatsAccount(null)}
           onToast={showToast}
         />
@@ -718,11 +1045,13 @@ export default function App() {
           providerCounts={providerCounts}
           pendingAuth={pendingAuth}
           busy={adding}
+          scanning={scanning}
           simulation={demoMode || !inTauri}
           onClose={closeAdd}
           onCancel={cancelAuth}
           onStart={handleStartOAuth}
           onImport={handleImportLocal}
+          onScanLocal={inTauri && !demoMode ? handleScanLocal : undefined}
           onSimulate={completeSimulatedAuth}
         />
       )}
@@ -772,6 +1101,19 @@ export default function App() {
           quotaRefresh={quotaRefresh}
           autoRefreshAuth={autoRefreshAuth}
           autoRefreshStatus={autoRefreshStatus}
+          showOverviewBar={showOverviewBar}
+          language={languagePref}
+          closeAction={closeAction}
+          appVersion={versionLabel}
+          updateCheckStatus={appUpdate.checkStatus}
+          updateAvailableVersion={appUpdate.update?.version ?? null}
+          onCheckUpdate={
+            updatesEnabled
+              ? () => {
+                  void appUpdate.checkForUpdate(true);
+                }
+              : undefined
+          }
           runningKeepAlive={runningKeepAlive}
           initialTab={settingsTab}
           onClose={() => setSettingsOpen(false)}
@@ -782,6 +1124,9 @@ export default function App() {
               trayAppearance: saved.trayAppearance,
               quotaRefresh: saved.quotaRefresh,
               autoRefreshAuth: saved.autoRefreshAuth,
+              showOverviewBar: saved.showOverviewBar,
+              language: saved.language,
+              closeAction: saved.closeAction,
             };
             if (inTauri) {
               await api.savePreferences(next);
@@ -791,6 +1136,13 @@ export default function App() {
             setTrayAppearance(saved.trayAppearance);
             setQuotaRefresh(saved.quotaRefresh);
             setAutoRefreshAuth(saved.autoRefreshAuth);
+            setShowOverviewBar(saved.showOverviewBar);
+            setLanguagePref(saved.language);
+            setCloseAction(saved.closeAction);
+            const effectiveLang = resolveEffectiveLanguage(saved.language);
+            if (i18n.language !== effectiveLang) {
+              void i18n.changeLanguage(effectiveLang);
+            }
           }}
           onRunKeepAliveNow={
             inTauri && !demoMode

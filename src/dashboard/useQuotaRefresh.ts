@@ -136,12 +136,9 @@ export function useQuotaRefresh({
     };
 
     const activeIntervalMs = () => {
-      const prefs = prefsRef.current;
-      if (document.hidden) {
-        if (!prefs.backgroundEnabled) return null;
-        return prefs.backgroundIntervalSec * 1000;
-      }
-      return prefs.foregroundIntervalSec * 1000;
+      // Background refresh & token renewal are handled by the Rust keep-alive scheduler.
+      if (document.hidden) return null;
+      return prefsRef.current.foregroundIntervalSec * 1000;
     };
 
     const startPolling = () => {
@@ -149,8 +146,7 @@ export function useQuotaRefresh({
       const intervalMs = activeIntervalMs();
       if (intervalMs == null) return;
       pollTimer = window.setInterval(() => {
-        if (accountsCountRef.current <= 0) return;
-        if (document.hidden && !prefsRef.current.backgroundEnabled) return;
+        if (accountsCountRef.current <= 0 || document.hidden) return;
         void runQuotaRefresh({ silent: true, force: false });
       }, intervalMs);
     };

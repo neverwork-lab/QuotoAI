@@ -2,6 +2,7 @@
 
 mod accounts;
 mod authorization;
+pub mod autostart;
 pub mod commands;
 pub mod domain;
 pub mod error;
@@ -116,8 +117,12 @@ pub fn run() {
             tray::hide_tray_popover,
             tray::tray_open_main_window,
             tray::tray_quit_app,
+            tray::set_main_always_on_top,
+            tray::get_main_always_on_top,
             keep_alive::get_auto_refresh_status,
             keep_alive::run_auto_refresh_now,
+            autostart::get_autostart_enabled,
+            autostart::set_autostart_enabled,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -92,6 +92,32 @@
   line-height: 1.45;
 }
 
+.modal-subtitle-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.modal-subtitle-scan {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modal-subtitle-or {
+  color: var(--text-muted);
+}
+
+.modal-scan-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
 .auth-provider-list {
   display: flex;
   flex-direction: column;
