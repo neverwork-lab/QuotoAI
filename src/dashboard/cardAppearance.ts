@@ -1,6 +1,12 @@
 import type { ProviderKind } from "../types/account";
 
-export const CARD_ACTIONS = ["launch", "open", "edit", "delete"] as const;
+export const CARD_ACTIONS = [
+  "launch",
+  "open",
+  "stats",
+  "edit",
+  "delete",
+] as const;
 export const CARD_MEMBERSHIP = ["plan", "price", "renewal"] as const;
 export const QUOTA_OPTIONS: Record<ProviderKind, readonly string[]> = {
   codex: ["window5h", "windowWeekly", "windowPrimary"],

@@ -22,6 +22,7 @@ interface Props {
   onReauthorize: (account: AccountRecord) => void;
   onSwitchDesktop?: (account: AccountRecord) => void;
   onLaunchDesktop?: (account: AccountRecord) => void;
+  onStats?: (account: AccountRecord) => void;
   switchingAccountId: string | null;
   launchingProvider?: ProviderKind | null;
 }
@@ -37,6 +38,7 @@ export function AccountGroups({
   onReauthorize,
   onSwitchDesktop,
   onLaunchDesktop,
+  onStats,
   switchingAccountId,
   launchingProvider = null,
 }: Props) {
@@ -138,6 +140,7 @@ export function AccountGroups({
                             onReauthorize={onReauthorize}
                             onSwitchDesktop={onSwitchDesktop}
                             onLaunchDesktop={onLaunchDesktop}
+                            onStats={onStats}
                             switchingAccountId={switchingAccountId}
                             launchingProvider={launchingProvider}
                           />
