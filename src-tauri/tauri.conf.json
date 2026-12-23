@@ -16,8 +16,8 @@
         "title": "QuotoAI",
         "width": 1180,
         "height": 780,
-        "minWidth": 420,
-        "minHeight": 560,
+        "minWidth": 360,
+        "minHeight": 360,
         "resizable": true
       }
     ],

@@ -25,12 +25,25 @@ pub struct AppState {
     pub keep_alive_notify: Arc<Notify>,
     pub keep_alive_run_now: Arc<AtomicBool>,
     pub keep_alive_status: Arc<RwLock<AutoRefreshStatus>>,
+    pub close_to_tray: Arc<AtomicBool>,
 }
 
 impl AppState {
     pub fn new() -> Result<Self> {
         let vault = Vault::open_default()?;
-        let preferences = Mutex::new(vault.preferences_store());
+        let pref_store = vault.preferences_store();
+        let initial_close_to_tray = pref_store
+            .load()
+            .ok()
+            .flatten()
+            .and_then(|prefs| {
+                prefs
+                    .get("closeAction")
+                    .and_then(|value| value.as_str())
+                    .map(|action| action != "quit")
+            })
+            .unwrap_or(true);
+        let preferences = Mutex::new(pref_store);
         let quota_history = QuotaHistory::open_in(vault.dir())?;
         Ok(Self {
             vault: Mutex::new(vault),
@@ -41,6 +54,7 @@ impl AppState {
             keep_alive_notify: Arc::new(Notify::new()),
             keep_alive_run_now: Arc::new(AtomicBool::new(false)),
             keep_alive_status: Arc::new(RwLock::new(AutoRefreshStatus::default())),
+            close_to_tray: Arc::new(AtomicBool::new(initial_close_to_tray)),
         })
     }
 }

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Mutex, time::Duration};
-use tauri::{Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
+use tauri::{LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
 
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq)]
 struct Placement {
@@ -85,6 +85,7 @@ impl State {
 }
 
 pub fn attach(window: WebviewWindow) {
+    let _ = window.set_min_size(Some(LogicalSize::new(360.0, 360.0)));
     let Ok(dir) = window.app_handle().path().app_config_dir() else {
         return;
     };

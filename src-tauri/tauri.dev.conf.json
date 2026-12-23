@@ -5,7 +5,12 @@
   "app": {
     "windows": [
       {
-        "title": "QuotoAI Dev"
+        "title": "QuotoAI Dev",
+        "width": 1180,
+        "height": 780,
+        "minWidth": 360,
+        "minHeight": 360,
+        "resizable": true
       }
     ]
   },
