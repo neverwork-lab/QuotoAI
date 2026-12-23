@@ -18,6 +18,7 @@ import { ProviderIcon } from "./ProviderIcon";
 interface Props {
   providerCounts: Record<ProviderKind, number>;
   busy: boolean;
+  scanning?: boolean;
   pendingAuth: PendingUiAuth | null;
   /** Enables the demo provider and simulated login completion. */
   simulation: boolean;
@@ -25,18 +26,21 @@ interface Props {
   onCancel: () => void;
   onStart: (provider: ProviderKind, mode: PendingUiAuth["mode"]) => void;
   onImport: (provider: ProviderKind) => void;
+  onScanLocal?: () => void;
   onSimulate: (provider: ProviderKind) => void;
 }
 
 export function AddAccountDialog({
   providerCounts,
   busy,
+  scanning = false,
   pendingAuth,
   simulation,
   onClose,
   onCancel,
   onStart,
   onImport,
+  onScanLocal,
   onSimulate,
 }: Props) {
   const { t } = useTranslation();
@@ -63,12 +67,38 @@ export function AddAccountDialog({
               <X size={14} />
             </button>
           </div>
-          <div className="modal-subtitle">
-            {pendingAuth
-              ? t("modalSubtitle")
-              : selectedProvider
-                ? t("chooseAuthMethod")
-                : t("chooseAccountProvider")}
+          <div className="modal-subtitle modal-subtitle-row">
+            {pendingAuth ? (
+              t("modalSubtitle")
+            ) : selectedProvider ? (
+              t("chooseAuthMethod")
+            ) : (
+              <>
+                <span>{t("chooseAccountProvider")}</span>
+                {onScanLocal && (
+                  <span className="modal-subtitle-scan">
+                    <span className="modal-subtitle-or">{t("orText")}</span>
+                    <button
+                      type="button"
+                      className="icon-btn modal-scan-btn"
+                      disabled={busy || scanning}
+                      onClick={onScanLocal}
+                    >
+                      {scanning ? (
+                        <Loader2
+                          size={13}
+                          className="spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <FolderInput size={13} aria-hidden="true" />
+                      )}
+                      <span>{t("scanLocalBtn")}</span>
+                    </button>
+                  </span>
+                )}
+              </>
+            )}
           </div>
           {!pendingAuth && selectedProvider && (
             <button

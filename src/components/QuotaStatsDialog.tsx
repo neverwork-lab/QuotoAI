@@ -32,6 +32,8 @@ const SERIES_COLORS = [
 interface Props {
   account: AccountRecord;
   simulation?: boolean;
+  hiddenSeriesKeys?: readonly string[];
+  onToggleSeries?: (labelKey: string) => void;
   onClose: () => void;
   onToast?: (message: string) => void;
 }
@@ -132,6 +134,9 @@ function QuotaTrendChart({
   locale,
   emptyLabel,
   resetLabel,
+  toggleHint,
+  hiddenSeries,
+  onToggleSeries,
   labelForKey,
 }: {
   points: QuotaSnapshotPoint[];
@@ -139,6 +144,9 @@ function QuotaTrendChart({
   locale: string;
   emptyLabel: string;
   resetLabel: string;
+  toggleHint: string;
+  hiddenSeries: ReadonlySet<string>;
+  onToggleSeries?: (labelKey: string) => void;
   labelForKey: (key: string) => string;
 }) {
   const width = 640;
@@ -204,6 +212,7 @@ function QuotaTrendChart({
     let snapMs = atMs;
     let snapDist = Number.POSITIVE_INFINITY;
     for (const [colorIndex, labelKey] of labelKeys.entries()) {
+      if (hiddenSeries.has(labelKey)) continue;
       const nearest = nearestSeriesPoint(seriesByKey.get(labelKey) ?? [], atMs);
       if (!nearest) continue;
       const dist = Math.abs(nearest.recordedAt - atMs);
@@ -293,6 +302,7 @@ function QuotaTrendChart({
           ))}
 
           {labelKeys.map((labelKey, colorIndex) => {
+            if (hiddenSeries.has(labelKey)) return null;
             const series = seriesByKey.get(labelKey) ?? [];
             const segments = splitSeriesAtResets(series);
             const markers = resetMarkers(series);
@@ -416,18 +426,32 @@ function QuotaTrendChart({
           </div>
         )}
       </div>
-      <ul className="quota-stats-legend">
-        {labelKeys.map((labelKey, colorIndex) => (
-          <li key={labelKey}>
-            <span
-              className="quota-stats-legend-swatch"
-              style={{
-                background: SERIES_COLORS[colorIndex % SERIES_COLORS.length],
-              }}
-            />
-            {labelForKey(labelKey)}
-          </li>
-        ))}
+      <ul className="quota-stats-legend" aria-label={toggleHint}>
+        {labelKeys.map((labelKey, colorIndex) => {
+          const color = SERIES_COLORS[colorIndex % SERIES_COLORS.length];
+          const hidden = hiddenSeries.has(labelKey);
+          return (
+            <li key={labelKey}>
+              <button
+                type="button"
+                className={`quota-stats-legend-btn${hidden ? " is-hidden" : ""}`}
+                aria-pressed={!hidden}
+                title={toggleHint}
+                onClick={() => onToggleSeries?.(labelKey)}
+              >
+                <span
+                  className="quota-stats-legend-swatch"
+                  style={
+                    hidden
+                      ? { background: "transparent", borderColor: color }
+                      : { background: color, borderColor: color }
+                  }
+                />
+                <span>{labelForKey(labelKey)}</span>
+              </button>
+            </li>
+          );
+        })}
         <li className="quota-stats-legend-reset">
           <span className="quota-stats-legend-reset-mark" aria-hidden="true" />
           {resetLabel}
@@ -440,10 +464,16 @@ function QuotaTrendChart({
 export function QuotaStatsDialog({
   account,
   simulation = false,
+  hiddenSeriesKeys = [],
+  onToggleSeries,
   onClose,
   onToast,
 }: Props) {
   const { t, i18n } = useTranslation();
+  const hiddenSeries = useMemo(
+    () => new Set(hiddenSeriesKeys),
+    [hiddenSeriesKeys],
+  );
   const [range, setRange] = useState<QuotaHistoryRange>(
     DEFAULT_QUOTA_HISTORY_RANGE,
   );
@@ -536,6 +566,9 @@ export function QuotaStatsDialog({
               locale={i18n.language}
               emptyLabel={t("quotaStats.empty")}
               resetLabel={t("quotaStats.suspectedReset")}
+              toggleHint={t("quotaStats.toggleSeriesHint")}
+              hiddenSeries={hiddenSeries}
+              onToggleSeries={onToggleSeries}
               labelForKey={(key) => t(key)}
             />
           )}

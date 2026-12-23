@@ -43,7 +43,14 @@ export function QuotaRow({ bar, iso, now, appearance, labelOverride }: Props) {
         totalSeconds === 0
           ? t("quotaResetPending")
           : t("quotaResetAfter", { duration });
-      terse = detail;
+      terse =
+        totalSeconds === 0
+          ? t("quotaResetPending")
+          : days > 0
+            ? `${days}d ${hours}h`
+            : hours > 0
+              ? `${hours}h ${minutes}m`
+              : `${Math.max(1, minutes)}m`;
       exact = new Date(timestamp).toLocaleString(i18n.language, {
         dateStyle: "medium",
         timeStyle: "short",

@@ -134,12 +134,52 @@
 .quota-stats-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 14px;
+  align-items: center;
+  gap: 8px 10px;
   margin: 0;
   padding: 0;
   list-style: none;
   font-size: 12px;
   color: var(--text-secondary);
+}
+
+.quota-stats-legend-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    opacity 0.15s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
+
+  &:hover {
+    border-color: var(--border-strong);
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .quota-stats-legend-swatch {
+    margin-right: 0;
+    border: 1.5px solid transparent;
+    box-sizing: border-box;
+  }
+
+  &.is-hidden {
+    opacity: 0.45;
+    color: var(--text-muted);
+    background: transparent;
+    border-style: dashed;
+
+    span:last-child {
+      text-decoration: line-through;
+    }
+  }
 }
 
 .quota-stats-legend-swatch,

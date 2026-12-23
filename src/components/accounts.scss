@@ -1794,7 +1794,98 @@ $single-column-width: 580px;
 .account-status-section .accounts-flow-grid {
   align-items: stretch;
   grid-auto-rows: 1fr;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
+}
+.accounts-flow-grid--ungrouped {
+  align-items: stretch;
+  grid-auto-rows: 1fr;
+  grid-template-columns: repeat(var(--ungrouped-cols, 3), minmax(0, 1fr));
+  gap: 14px;
+
+  &.is-single {
+    grid-template-columns: minmax(0, 440px);
+  }
+}
+
+@media (max-width: 680px) {
+  .account-status-section .accounts-flow-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 224px), 1fr));
+    gap: 10px;
+  }
+
+  .accounts-flow-grid--ungrouped {
+    gap: 10px;
+  }
+}
+
+/* Compact 2-column card styling when card width is 220px–285px */
+@container quota-card (max-width: 285px) {
+  .account-card {
+    padding: 11px 12px 9px;
+    gap: 5px;
+  }
+
+  .account-card .card-header {
+    padding-bottom: 7px;
+    margin-bottom: 3px;
+    gap: 6px;
+  }
+
+  .account-card .account-email,
+  .account-card .account-renewal-label,
+  .account-card .card-meta-sep {
+    display: none;
+  }
+
+  .account-card .quota-row-main {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+    min-height: 22px;
+  }
+
+  .account-card .quota-name {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 11px;
+  }
+
+  .account-card .quota-row .quota-reset,
+  .account-card .quota-row.zero .quota-reset {
+    grid-column: 2;
+    grid-row: 1;
+    padding: 2px 5px;
+    font-size: 10px;
+  }
+
+  .account-card .quota-reset .quota-reset-full {
+    display: none;
+  }
+
+  .account-card .quota-reset .quota-reset-compact {
+    display: inline;
+  }
+
+  .account-card .quota-tile-value {
+    grid-column: 3;
+    grid-row: 1;
+    min-width: 38px;
+  }
+
+  .account-card .quota-pct {
+    font-size: 15px;
+  }
+
+  .account-card .card-bottom {
+    padding-top: 6px;
+    gap: 6px;
+  }
+
+  .account-card .card-bottom .icon-btn {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    padding: 0;
+  }
 }
 .account-status-heading {
   display: flex;
@@ -1843,25 +1934,62 @@ $single-column-width: 580px;
   color: #a7bbcd;
 }
 @container quota-card (max-width: 300px) {
+  .account-card {
+    padding: 11px 12px 9px;
+    gap: 5px;
+  }
+  .account-card .card-header {
+    padding-bottom: 7px;
+    margin-bottom: 3px;
+    gap: 6px;
+  }
+  .account-card .card-account-address,
+  .account-card .account-email,
+  .account-card .account-renewal-label,
+  .account-card .card-meta-sep {
+    display: none;
+  }
   .account-card .quota-row-main {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+    min-height: 22px;
   }
   .account-card .quota-name {
     grid-column: 1;
     grid-row: 1;
+    font-size: 11px;
   }
-  .account-card .quota-tile-value {
+  .account-card .quota-row .quota-reset,
+  .account-card .quota-row.zero .quota-reset {
     grid-column: 2;
     grid-row: 1;
-  }
-  .account-card .quota-row .quota-reset {
-    grid-column: 1 / -1;
-    grid-row: 2;
     justify-self: end;
+    padding: 2px 5px;
+    font-size: 10px;
+  }
+  .account-card .quota-reset .quota-reset-full {
+    display: none;
+  }
+  .account-card .quota-reset .quota-reset-compact {
+    display: inline;
+  }
+  .account-card .quota-tile-value {
+    grid-column: 3;
+    grid-row: 1;
+    min-width: 38px;
+  }
+  .account-card .quota-pct {
+    font-size: 15px;
   }
   .account-card .card-bottom {
-    flex-wrap: wrap;
+    padding-top: 6px;
     gap: 6px;
+  }
+  .account-card .card-bottom .icon-btn {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    padding: 0;
   }
 }
 
@@ -1871,4 +1999,41 @@ $single-column-width: 580px;
   white-space: normal;
   line-height: 1.4;
   color: var(--text-secondary);
+}
+
+/* Short window height (before switching to mini rows): compact vertical card rhythm */
+@media (max-height: 460px) {
+  .accounts-flow-grid .account-card {
+    padding: 9px 12px 8px;
+    gap: 4px;
+  }
+
+  .account-card .card-header {
+    padding-bottom: 6px;
+    margin-bottom: 2px;
+  }
+
+  .account-card .card-body > .card-quotas .quota-row {
+    padding-block: 3px;
+  }
+
+  .account-card .quota-row-main {
+    min-height: 20px;
+  }
+
+  .account-card .quota-pct {
+    font-size: 15px;
+  }
+
+  .account-card .card-bottom {
+    padding-top: 5px;
+    min-height: 22px;
+  }
+
+  .account-card .card-bottom .icon-btn {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    padding: 0;
+  }
 }

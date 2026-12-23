@@ -2,9 +2,13 @@ import { useLayoutEffect, useRef } from "react";
 import { SelectMenu } from "./SelectMenu";
 import { Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type {
-  AvailabilityStatus,
-  FilterTab,
+import {
+  formatMonthlySpendOption,
+  SPEND_DISPLAY_CURRENCIES,
+  type AvailabilityStatus,
+  type FilterTab,
+  type SpendDisplayCurrency,
+  type summarizeAccounts,
 } from "../dashboard/accountSummary";
 import type { ProviderKind } from "../types/account";
 import { PROVIDER_ORDER } from "../types/account";
@@ -40,6 +44,7 @@ export function DashboardFilterTools({
             onChange={(value) => onFilterChange(value as FilterTab)}
             options={[
               { value: "all", label: t("tabAll") },
+              { value: "ungrouped", label: t("tabUngrouped") },
               { value: "in_use", label: `${t("tabInUse")} · ${inUseCount}` },
               ...activeProviders.map((provider) => ({
                 value: provider,
@@ -132,6 +137,58 @@ export function AccountSearch({
         />
       </label>
     </details>
+  );
+}
+
+interface StatsRowProps {
+  stats: ReturnType<typeof summarizeAccounts>["stats"];
+  spendDisplayCurrency: SpendDisplayCurrency;
+  onSpendCurrencyChange: (currency: SpendDisplayCurrency) => void;
+}
+
+export function DashboardStatsRow({
+  stats,
+  spendDisplayCurrency,
+  onSpendCurrencyChange,
+}: StatsRowProps) {
+  const { t } = useTranslation();
+
+  return (
+    <section className="stats-row" aria-label={t("accountOverview")}>
+      <div className="stat-item">
+        <span className="stat-label">{t("totalAccounts")}</span>
+        <span className="stat-value">{stats.total}</span>
+      </div>
+      <div className="stat-item">
+        <span className="stat-label">{t("availableAccounts")}</span>
+        <span className="stat-value available">{stats.available}</span>
+      </div>
+      <div className="stat-item">
+        <span className="stat-label">{t("exhaustedAccounts")}</span>
+        <span className="stat-value exhausted">{stats.exhausted}</span>
+      </div>
+      <div className="stat-item stat-item-spend">
+        <label className="stat-label" htmlFor="spend-display-currency">
+          {t("monthlySpend")}
+        </label>
+        <select
+          id="spend-display-currency"
+          className="stat-currency-select"
+          value={spendDisplayCurrency}
+          aria-label={t("monthlySpendCurrency")}
+          title={t("monthlySpendCurrency")}
+          onChange={(event) => {
+            onSpendCurrencyChange(event.target.value as SpendDisplayCurrency);
+          }}
+        >
+          {SPEND_DISPLAY_CURRENCIES.map((currency) => (
+            <option key={currency} value={currency}>
+              {formatMonthlySpendOption(stats.monthlyUsd, currency)}
+            </option>
+          ))}
+        </select>
+      </div>
+    </section>
   );
 }
 

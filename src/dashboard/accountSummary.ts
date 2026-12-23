@@ -7,7 +7,7 @@ import type {
   QuotaBar,
 } from "../types/account";
 
-export type FilterTab = "all" | "in_use" | ProviderKind;
+export type FilterTab = "all" | "ungrouped" | "in_use" | ProviderKind;
 export type AvailabilityStatus =
   "all" | "available" | "exhausted" | "expired" | "unknown";
 
@@ -64,6 +64,7 @@ export function getEffectiveRemainingPct(
 export function isFilterTab(value: unknown): value is FilterTab {
   return (
     value === "all" ||
+    value === "ungrouped" ||
     value === "in_use" ||
     (typeof value === "string" &&
       (PROVIDER_ORDER as readonly string[]).includes(value))
@@ -294,7 +295,8 @@ export function summarizeAccounts(
         ),
       );
     }
-    if (filter !== "all") return providerCounts[filter] ? [filter] : [];
+    if (filter !== "all" && filter !== "ungrouped")
+      return providerCounts[filter] ? [filter] : [];
     return PROVIDER_ORDER.filter((p) => providerCounts[p] > 0);
   })();
 
