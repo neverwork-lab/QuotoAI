@@ -252,7 +252,7 @@ const resources = {
         actions: "操作",
         launch: "打开客户端",
         open: "打开链接",
-        stats: "新数据",
+        stats: "额度趋势",
         edit: "编辑",
         delete: "删除",
         membership: "会员",
@@ -322,7 +322,7 @@ const resources = {
         reset: "恢复刷新默认",
       },
       quotaStats: {
-        open: "额度统计",
+        open: "额度趋势",
         title: "{{name}} · 额度走势",
         subtitle: "按刷新快照绘制剩余百分比；疑似重置处断开曲线并标虚线。",
         range_1h: "1 小时",
@@ -701,7 +701,7 @@ const resources = {
         actions: "Actions",
         launch: "Open client",
         open: "Open link",
-        stats: "Stats",
+        stats: "Quota trend",
         edit: "Edit",
         delete: "Delete",
         membership: "Membership",
@@ -773,7 +773,7 @@ const resources = {
         reset: "Restore refresh defaults",
       },
       quotaStats: {
-        open: "Quota stats",
+        open: "Quota trend",
         title: "{{name}} · Quota trend",
         subtitle:
           "Remaining % from refresh snapshots. Suspected resets break the line and show a dashed marker.",
