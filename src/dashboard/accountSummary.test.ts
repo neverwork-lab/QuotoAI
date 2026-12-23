@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { hasOAuth, isFreePlan, summarizeAccounts } from "./accountSummary";
+import {
+  getAccountAvailability,
+  hasOAuth,
+  isFreePlan,
+  summarizeAccounts,
+} from "./accountSummary";
 import {
   PROVIDER_ORDER,
   PROVIDER_USAGE_DASHBOARD_URLS,
@@ -52,6 +57,43 @@ describe("PROVIDER_USAGE_DASHBOARD_URLS", () => {
 });
 
 describe("summarizeAccounts", () => {
+  it("classifies real usability across shared and independent quota pools", () => {
+    expect(
+      getAccountAvailability(
+        stubAccount({ id: "expired", provider: "codex", authExpired: true }),
+      ),
+    ).toBe("expired");
+    expect(
+      getAccountAvailability(
+        stubAccount({ id: "stale", provider: "codex", stale: true }),
+      ),
+    ).toBe("unknown");
+    expect(
+      getAccountAvailability(
+        stubAccount({
+          id: "shared",
+          provider: "codex",
+          bars: [
+            { labelKey: "fiveHour", remainingPct: 0 },
+            { labelKey: "weekly", remainingPct: 50 },
+          ],
+        }),
+      ),
+    ).toBe("exhausted");
+    expect(
+      getAccountAvailability(
+        stubAccount({
+          id: "independent",
+          provider: "antigravity",
+          bars: [
+            { labelKey: "agGeminiFiveHour", remainingPct: 0 },
+            { labelKey: "agClaudeFiveHour", remainingPct: 50 },
+          ],
+        }),
+      ),
+    ).toBe("available");
+  });
+
   it("counts available accounts and monthly USD spend", () => {
     const accounts = [
       stubAccount({

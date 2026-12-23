@@ -30,7 +30,7 @@ pub(super) fn uses_unified_session() -> Result<bool> {
 pub(super) fn read_unified_session() -> Result<String> {
     let raw = Store::Keyring(UNIFIED_USER)
         .read()?
-        .ok_or_else(|| invalid("Sign in to Antigravity once to initialize its desktop session"))?;
+        .ok_or_else(|| invalid("Antigravity desktop session unavailable during account switch. Wait for the IDE to finish switching and retry"))?;
     String::from_utf8(raw).map_err(|_| invalid("Antigravity credential is not UTF-8"))
 }
 
@@ -153,10 +153,10 @@ fn build_payload(previous: &Value, grant: &Value) -> Result<Vec<u8>> {
 struct Change {
     store: Store,
     before: Vec<u8>,
-    after: Vec<u8>,
+    after: Option<Vec<u8>>,
 }
 
-fn changes(grant: &Value) -> Result<Vec<Change>> {
+fn changes(grant: &Value, original: &Value) -> Result<Vec<Change>> {
     let fallback = fallback_token_path()
         .ok_or_else(|| invalid("Antigravity home directory is unavailable"))?;
     let unified = uses_unified_session()?;
@@ -165,17 +165,25 @@ fn changes(grant: &Value) -> Result<Vec<Change>> {
     // Primary keyring + file, and also the sibling keyring when it still has a
     // session. Leaving the unused slot on the previous account is a common cause
     // of "works at first, then silently switches back".
-    let mut stores = vec![Store::Keyring(primary_user)];
+    // Match read_legacy_raw: a file-only session is valid when the legacy slot is absent.
+    let primary = Store::Keyring(primary_user);
+    let mut stores = if !unified && primary.read()?.is_none() {
+        vec![Store::File(fallback.clone())]
+    } else {
+        vec![primary]
+    };
     if Store::Keyring(sibling_user).read()?.is_some() {
         stores.push(Store::Keyring(sibling_user));
     }
-    stores.push(Store::File(fallback));
+    if matches!(stores.first(), Some(Store::Keyring(_))) {
+        stores.push(Store::File(fallback));
+    }
     let mut pending = Vec::new();
     for (index, store) in stores.into_iter().enumerate() {
         let Some(before) = store.read()? else {
             if index == 0 {
                 return Err(invalid(
-                    "Sign in to Antigravity once to initialize its desktop session",
+                    "Antigravity desktop session unavailable during account switch. Wait for the IDE to finish switching and retry",
                 ));
             }
             continue;
@@ -183,22 +191,81 @@ fn changes(grant: &Value) -> Result<Vec<Change>> {
         let raw = std::str::from_utf8(&before)
             .map_err(|_| invalid("Antigravity credential is not UTF-8"))?;
         let bundle = decode_keyring_value(raw)?;
+        if index == 0 && !same_session(original, &bundle) {
+            return Err(invalid("Antigravity 登录账号已变化，请确认当前账号后重试"));
+        }
         let after = build_payload(&bundle, grant)?;
         pending.push(Change {
             store,
             before,
-            after,
+            after: Some(after),
         });
     }
     if pending.is_empty() {
         return Err(invalid(
-            "Sign in to Antigravity once to initialize its desktop session",
+            "Antigravity desktop session unavailable during account switch. Wait for the IDE to finish switching and retry",
         ));
+    }
+    if let Some(root) = dirs::config_dir() {
+        pending.extend(profile_changes(&root.join("Antigravity"), grant)?);
     }
     Ok(pending)
 }
 
-fn write_changes(changes: &[Change]) -> Result<()> {
+pub(crate) fn profile_matches(email: &str) -> bool {
+    let Some(root) = dirs::config_dir() else {
+        return true;
+    };
+    let Ok(bytes) = fs::read(root.join("Antigravity/app_storage.json")) else {
+        return true;
+    };
+    let Ok(profile) =
+        serde_json::from_slice::<Value>(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
+    else {
+        return false;
+    };
+    profile["agy.onboarding.lastLoginUsername"]
+        .as_str()
+        .filter(|s| s.contains('@'))
+        .is_none_or(|s| s.trim().eq_ignore_ascii_case(email))
+}
+
+// Standalone Antigravity uses this profile even when there is no IDE state.vscdb.
+// Include both files in the same compare-before-write and rollback sequence.
+fn profile_changes(root: &Path, grant: &Value) -> Result<Vec<Change>> {
+    let storage = Store::File(root.join("app_storage.json"));
+    let Some(before) = storage.read()? else {
+        return Ok(Vec::new());
+    };
+    let email = grant["id_token_email"]
+        .as_str()
+        .map(str::trim)
+        .filter(|e| e.contains('@') && !e.eq_ignore_ascii_case("antigravity@gmail.com"))
+        .ok_or_else(|| invalid("Cannot identify the target Antigravity profile"))?;
+    let mut profile: Value =
+        serde_json::from_slice(before.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&before))?;
+    let obj = profile
+        .as_object_mut()
+        .ok_or_else(|| invalid("Invalid Antigravity app_storage.json"))?;
+    obj.insert("agy.onboarding.lastLoginUsername".into(), email.into());
+    let mut updates = vec![Change {
+        store: storage,
+        before,
+        after: Some(serde_json::to_vec_pretty(&profile)?),
+    }];
+    // The desktop regenerates this per-user cache on next launch.
+    let scope = Store::File(root.join("credential-user-scope"));
+    if let Some(before) = scope.read()? {
+        updates.push(Change {
+            store: scope,
+            before,
+            after: None,
+        });
+    }
+    Ok(updates)
+}
+
+fn write_changes(changes: &[Change], commit: impl FnOnce() -> Result<()>) -> Result<()> {
     for (index, change) in changes.iter().enumerate() {
         let mut attempted_write = false;
         let result = (|| {
@@ -208,31 +275,45 @@ fn write_changes(changes: &[Change]) -> Result<()> {
                 ));
             }
             attempted_write = true;
-            change.store.write(&change.after)?;
-            if change.store.read()?.as_deref() != Some(change.after.as_slice()) {
+            match (&change.store, &change.after) {
+                (store, Some(bytes)) => store.write(bytes)?,
+                (Store::File(path), None) => fs::remove_file(path)?,
+                (Store::Keyring(_), None) => return Err(invalid("Invalid keyring change")),
+            }
+            if change.store.read()?.as_deref() != change.after.as_deref() {
                 return Err(invalid("Could not verify the Antigravity credential write"));
             }
             Ok(())
         })();
         if let Err(error) = result {
-            let mut restored = true;
-            for applied in changes[..index + usize::from(attempted_write)].iter().rev() {
-                match applied.store.read() {
-                    Ok(current) if current.as_deref() == Some(applied.after.as_slice()) => {
-                        restored &= applied.store.write(&applied.before).is_ok()
-                            && applied.store.read().is_ok_and(|value| {
-                                value.as_deref() == Some(applied.before.as_slice())
-                            });
-                    }
-                    Ok(current) if current.as_deref() == Some(applied.before.as_slice()) => {}
-                    _ => restored = false,
-                }
-            }
-            if !restored {
-                return Err(AppError::AntigravityRollbackFailed);
-            }
+            restore_changes(&changes[..index + usize::from(attempted_write)])?;
             return Err(error);
         }
+    }
+    if let Err(error) = commit() {
+        restore_changes(changes)?;
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn restore_changes(changes: &[Change]) -> Result<()> {
+    let mut restored = true;
+    for applied in changes.iter().rev() {
+        match applied.store.read() {
+            Ok(current) if current.as_deref() == applied.after.as_deref() => {
+                restored &= applied.store.write(&applied.before).is_ok()
+                    && applied
+                        .store
+                        .read()
+                        .is_ok_and(|value| value.as_deref() == Some(applied.before.as_slice()));
+            }
+            Ok(current) if current.as_deref() == Some(applied.before.as_slice()) => {}
+            _ => restored = false,
+        }
+    }
+    if !restored {
+        return Err(AppError::AntigravityRollbackFailed);
     }
     Ok(())
 }
@@ -240,7 +321,13 @@ fn write_changes(changes: &[Change]) -> Result<()> {
 const PROCESS_SCRIPT: &str = r#"
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-if ($env:QUOTO_AG_MODE -eq 'find') {
+if ($env:QUOTO_AG_MODE -in @('close', 'verify')) {
+    # A PowerTools relaunch worker can itself run under Antigravity.exe.
+    $workers = Get-CimInstance Win32_Process -Filter "Name='node.exe' OR Name='Antigravity.exe' OR Name='cmd.exe'" |
+        Where-Object { $_.CommandLine -match 'agy-powertools.*relaunch-worker\.mjs' }
+    if ($workers) { exit 14 }
+}
+if ($env:QUOTO_AG_MODE -in @('find', 'verify')) {
     $paths = @(Get-Process -Name Antigravity -ErrorAction SilentlyContinue |
         ForEach-Object { if ($_.Path) { $_.Path } } | Sort-Object -Unique)
     $paths | ForEach-Object { [Console]::WriteLine($_) }
@@ -339,7 +426,15 @@ do {
         }
     } else {
         if ($related | Where-Object { !$initial.ContainsKey([int]$_.Id) }) { exit 12 }
-        if ($related.Count -eq 0) { exit 0 }
+        if ($related.Count -eq 0) {
+            # The bundled server can outlive Electron and flush the previous session.
+            $serverPath = Join-Path $exeDir 'resources\bin\language_server.exe'
+            $servers = @(Get-Process -Name language_server -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -eq $serverPath })
+            if ($servers.Count -eq 0) { exit 0 }
+            Start-Sleep -Milliseconds 350
+            continue
+        }
         $windows |
             ForEach-Object {
                 if ($closedWindows.Add($_.MainWindowHandle)) { [void]$_.CloseMainWindow() }
@@ -391,6 +486,9 @@ async fn process_command(mode: &str, exe: Option<&Path>) -> Result<std::process:
     match output.status.code() {
         Some(0) => Ok(output),
         Some(1) if mode == "focus" => Err(invalid("Antigravity window was not found")),
+        Some(14) => Err(invalid(
+            "PowerTools 正在重启 Antigravity，已让出切换，请稍后重试",
+        )),
         Some(11) => Err(invalid(
             "Quit the running Antigravity CLI (agy) and try switching again",
         )),
@@ -431,9 +529,9 @@ async fn installation() -> Result<(PathBuf, bool)> {
         .ok_or_else(|| invalid("Antigravity was not found. Open the IDE once and try again"))
 }
 
-fn launch(exe: &Path) -> Result<()> {
+fn launch(exe: &Path) -> Result<u32> {
     use std::os::windows::process::CommandExt;
-    std::process::Command::new(exe)
+    let child = std::process::Command::new(exe)
         .current_dir(
             exe.parent()
                 .ok_or_else(|| invalid("Antigravity install directory is unavailable"))?,
@@ -444,7 +542,7 @@ fn launch(exe: &Path) -> Result<()> {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()?;
-    Ok(())
+    Ok(child.id())
 }
 
 async fn focus(exe: &Path) -> Result<()> {
@@ -474,27 +572,73 @@ pub(crate) async fn prepare_grant(
     browser::prepare_desktop_grant(http, saved, email).await
 }
 
+fn same_session(expected: &Value, live: &Value) -> bool {
+    let email = |value: &Value| {
+        super::account_from_bundle(value, false)
+            .ok()
+            .map(|(a, _)| a.email)
+            .filter(|e| !e.is_empty() && e != "antigravity@gmail.com")
+    };
+    if let (Some(a), Some(b)) = (email(expected), email(live)) {
+        return a.eq_ignore_ascii_case(&b);
+    }
+    expected["token"]["refresh_token"]
+        .as_str()
+        .is_some_and(|t| !t.is_empty() && live["token"]["refresh_token"].as_str() == Some(t))
+}
+
+// Only inspect the file timestamp. Never read or change plugin settings or accounts.
+pub(crate) fn relaunch_stamp() -> Option<std::time::SystemTime> {
+    dirs::home_dir()?
+        .join(".gemini/antigravity/plugin_data/agy-powertools/relaunch-antigravity.log")
+        .metadata()
+        .ok()?
+        .modified()
+        .ok()
+}
+
+fn ensure_no_relaunch(stamp: Option<std::time::SystemTime>) -> Result<()> {
+    let current = relaunch_stamp();
+    if stamp != current
+        || current.is_some_and(|time| time.elapsed().is_ok_and(|age| age.as_secs() < 5))
+    {
+        return Err(invalid(
+            "检测到 PowerTools 重启活动，本次切换已取消，请稍后重试",
+        ));
+    }
+    Ok(())
+}
+
 /// Returns whether the IDE reopened and its persisted session still matches the target.
-pub(crate) async fn switch(grant: &Value) -> Result<bool> {
+pub(crate) async fn switch(
+    grant: &Value,
+    original: &Value,
+    stamp: Option<std::time::SystemTime>,
+) -> Result<(bool, u32)> {
+    ensure_no_relaunch(stamp)?;
     let (exe, was_running) = installation().await?;
-    changes(grant)?; // Fail on unsupported or unreadable stores before closing the IDE.
-    // Cold start: skip close, write credentials, then launch (same end state as 启动 + 切换).
+    changes(grant, original)?; // Fail on unsupported or unreadable stores before closing the IDE.
+    // Check for a lingering server even if Electron already closed.
+    ensure_no_relaunch(stamp)?;
+    process_command("close", Some(&exe)).await?;
     if was_running {
-        process_command("close", Some(&exe)).await?;
-        // Let Credential Manager / fallback file settle after process exit.
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     }
+    // A separate launcher may have started another instance during shutdown.
+    if !process_command("verify", None).await?.stdout.is_empty() {
+        return Err(invalid("Antigravity 已被其他程序重启，本次切换已取消"));
+    }
+    ensure_no_relaunch(stamp)?;
     // Capture the final previous session after the IDE has flushed its state.
-    if let Err(error) = changes(grant)
-        .and_then(|pending| write_changes(&pending))
-        .and_then(|()| sync_state_db(grant))
+    if let Err(error) = changes(grant, original)
+        .and_then(|pending| write_changes(&pending, || sync_state_db(grant)))
     {
         if was_running && !matches!(error, AppError::AntigravityRollbackFailed) {
             let _ = launch(&exe);
         }
         return Err(error);
     }
-    launch(&exe).map_err(|error| {
+    let pid = launch(&exe).map_err(|error| {
         invalid(&format!(
             "Could not {}: {error}",
             if was_running {
@@ -506,40 +650,30 @@ pub(crate) async fn switch(grant: &Value) -> Result<bool> {
     })?;
     // Keep the ready failure message as-is (already user-facing); avoid nesting AppError prefixes.
     process_command("ready", Some(&exe)).await?;
-    let expected = grant["token"]["refresh_token"].as_str();
-    if confirm_live_refresh_token(grant).await {
-        // Late in-memory flush from Antigravity often lands a few seconds after ready.
-        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        if expected.is_some_and(|token| super::live_refresh_token().as_deref() == Some(token)) {
-            return Ok(true);
-        }
-    }
-    // Re-apply after the process is up so a restored previous session cannot stick.
-    changes(grant).and_then(|pending| write_changes(&pending))?;
-    let _ = sync_state_db(grant);
-    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-    Ok(confirm_live_refresh_token(grant).await)
+    // A late change may be a manual login. Never overwrite a running client.
+    Ok((
+        confirm_live_refresh_token(grant).await
+            && profile_matches(grant["id_token_email"].as_str().unwrap_or_default()),
+        pid,
+    ))
 }
 
-/// IDE may rewrite the keyring from an in-memory session right after launch.
-/// Require two consecutive matches, with retries, before treating the switch as confirmed.
+fn stable_login(streak: &mut u8, matches: bool) -> bool {
+    *streak = if matches { streak.saturating_add(1) } else { 0 };
+    *streak >= 11
+}
+
 async fn confirm_live_refresh_token(grant: &Value) -> bool {
-    let Some(expected) = grant["token"]["refresh_token"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-    else {
-        return false;
-    };
-    // Give the IDE a moment to finish its own credential flush before the first read.
-    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
-    for _ in 0..12 {
-        if super::live_refresh_token().as_deref() == Some(expected) {
-            tokio::time::sleep(std::time::Duration::from_millis(450)).await;
-            if super::live_refresh_token().as_deref() == Some(expected) {
-                return true;
-            }
-        }
+    // Five uninterrupted seconds of matches after startup.
+    let mut streak = 0;
+    for _ in 0..20 {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        if stable_login(
+            &mut streak,
+            super::import_local().is_ok_and(|(_, live)| same_session(grant, &live)),
+        ) {
+            return true;
+        }
     }
     false
 }
@@ -557,7 +691,7 @@ fn sync_state_db(grant: &Value) -> Result<()> {
     let Some(db_path) = state_db_path() else {
         return Ok(());
     };
-    if !db_path.exists() {
+    if !db_path.try_exists()? {
         return Ok(());
     }
     sync_state_db_at(&db_path, grant)
@@ -590,9 +724,12 @@ fn sync_state_db_at(db_path: &Path, grant: &Value) -> Result<()> {
         .map(|(account, _)| account.email)
         .filter(|value| !value.eq_ignore_ascii_case("antigravity@gmail.com"));
 
-    let conn = Connection::open(db_path)
+    let mut db = Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(|error| invalid(&format!("Cannot open Antigravity state.vscdb: {error}")))?;
 
+    let conn = db
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|error| invalid(&format!("Cannot lock Antigravity state: {error}")))?;
     let current_topic = conn
         .query_row(
             "SELECT value FROM ItemTable WHERE key = ?",
@@ -632,7 +769,8 @@ fn sync_state_db_at(db_path: &Path, grant: &Value) -> Result<()> {
     )
     .map_err(|error| invalid(&format!("Cannot update Antigravity onboarding: {error}")))?;
 
-    Ok(())
+    conn.commit()
+        .map_err(|error| invalid(&format!("Cannot commit Antigravity state: {error}")))
 }
 
 fn pb_varint(mut value: u64) -> Vec<u8> {
@@ -772,6 +910,29 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn identity_survives_rotation_but_not_another_login() {
+        let a = json!({"id_token_email":"a@example.com","token":{"refresh_token":"one"}});
+        let rotated = json!({"id_token_email":"A@example.com","token":{"refresh_token":"two"}});
+        let b = json!({"id_token_email":"b@example.com","token":{"refresh_token":"one"}});
+        assert!(same_session(&a, &rotated));
+        assert!(!same_session(&a, &b));
+        assert!(!same_session(&json!({}), &json!({})));
+    }
+
+    #[test]
+    fn late_session_change_resets_confirmation() {
+        let mut streak = 0;
+        for _ in 0..10 {
+            assert!(!stable_login(&mut streak, true));
+        }
+        assert!(!stable_login(&mut streak, false));
+        for _ in 0..10 {
+            assert!(!stable_login(&mut streak, true));
+        }
+        assert!(stable_login(&mut streak, true));
+    }
+
+    #[test]
     fn desktop_payload_replaces_identity_and_preserves_unified_fields() {
         let previous = json!({
             "token": {"access_token": "old", "account_only": "old"},
@@ -804,6 +965,57 @@ mod tests {
     }
 
     #[test]
+    fn standalone_profile_switch_and_rollback() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = dir.path().join("app_storage.json");
+        let scope = dir.path().join("credential-user-scope");
+        let original = br#"{"agy.onboarding.lastLoginUsername":"old@example.com","theme":"dark"}"#;
+        fs::write(&storage, original).unwrap();
+        fs::write(&scope, b"previous").unwrap();
+        let grant = json!({"id_token_email":"new@example.com"});
+        let pending = profile_changes(dir.path(), &grant).unwrap();
+        assert!(write_changes(&pending, || Err(invalid("db failed"))).is_err());
+        assert_eq!(fs::read(&storage).unwrap(), original);
+        assert_eq!(fs::read(&scope).unwrap(), b"previous");
+        write_changes(&pending, || Ok(())).unwrap();
+        let profile: Value = serde_json::from_slice(&fs::read(storage).unwrap()).unwrap();
+        assert_eq!(
+            profile["agy.onboarding.lastLoginUsername"],
+            "new@example.com"
+        );
+        assert_eq!(profile["theme"], "dark");
+        assert!(!scope.exists());
+    }
+
+    #[test]
+    fn database_failure_restores_credentials_and_topic() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.vscdb");
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch("CREATE TABLE ItemTable(key TEXT PRIMARY KEY CHECK(key != 'antigravityOnboarding'), value TEXT);
+            INSERT INTO ItemTable VALUES('antigravityUnifiedStateSync.oauthToken','');").unwrap();
+        let file = dir.path().join("session");
+        fs::write(&file, b"old").unwrap();
+        let change = Change {
+            store: Store::File(file.clone()),
+            before: b"old".to_vec(),
+            after: Some(b"new".to_vec()),
+        };
+        let grant = json!({"token":{"access_token":"a","refresh_token":"b","expires_at":1800000000},"id_token_email":"test@example.com"});
+        let result = write_changes(&[change], || sync_state_db_at(&path, &grant));
+        assert!(result.unwrap_err().to_string().contains("onboarding"));
+        assert_eq!(fs::read(file).unwrap(), b"old");
+        let values = db
+            .prepare("SELECT value FROM ItemTable")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(values, [""]);
+    }
+
+    #[test]
     fn rolls_back_an_earlier_store_when_another_changes() {
         let dir = tempfile::tempdir().unwrap();
         let first = dir.path().join("first");
@@ -814,15 +1026,15 @@ mod tests {
             Change {
                 store: Store::File(first.clone()),
                 before: b"original".to_vec(),
-                after: b"target".to_vec(),
+                after: Some(b"target".to_vec()),
             },
             Change {
                 store: Store::File(second.clone()),
                 before: b"original".to_vec(),
-                after: b"target".to_vec(),
+                after: Some(b"target".to_vec()),
             },
         ];
-        assert!(write_changes(&changes).is_err());
+        assert!(write_changes(&changes, || Ok(())).is_err());
         assert_eq!(fs::read(first).unwrap(), b"original");
         assert_eq!(fs::read(second).unwrap(), b"newer login");
     }

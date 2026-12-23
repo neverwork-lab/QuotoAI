@@ -313,7 +313,7 @@ pub(super) async fn refresh_if_needed(
             .ok()
             .map(|expiry| expiry.timestamp())
     });
-    if expiry.is_some_and(|expiry| expiry > Utc::now().timestamp() + 60)
+    if expiry.is_some_and(|expiry| expiry > Utc::now().timestamp() + 15 * 60)
         || (client_id.is_none() && expiry.is_none())
     {
         return Ok(None);

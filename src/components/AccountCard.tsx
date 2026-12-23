@@ -5,6 +5,7 @@ import {
   Check,
   ExternalLink,
   Loader2,
+  MoreHorizontal,
   Pencil,
   Play,
   Trash2,
@@ -21,7 +22,11 @@ import {
   maskAccountLabel,
   resolveAccountPrefix,
 } from "../dashboard/accountIdentity";
-import { isFreePlan } from "../dashboard/accountSummary";
+import {
+  getAccountAvailability,
+  getEffectiveRemainingPct,
+  isFreePlan,
+} from "../dashboard/accountSummary";
 import {
   isQuotaVisible,
   type CardAppearance,
@@ -98,6 +103,41 @@ async function openUsageDashboard(url: string) {
   } catch {
     window.open(url, "_blank", "noopener,noreferrer");
   }
+}
+
+function getPlanTier(
+  plan: string,
+): "supreme" | "ultra" | "pro" | "plus" | "free" {
+  const lower = plan.trim().toLowerCase();
+  if (
+    lower.includes("500") ||
+    lower.includes("ultra") ||
+    lower.includes("20x") ||
+    lower.includes("maximum") ||
+    lower.includes("enterprise")
+  ) {
+    return "supreme";
+  }
+  if (lower.includes("200") || lower.includes("5x") || lower.includes("pro+")) {
+    return "ultra";
+  }
+  if (
+    lower.includes("100") ||
+    lower.includes("pro") ||
+    lower.includes("max") ||
+    lower.includes("power")
+  ) {
+    return "pro";
+  }
+  if (
+    lower.includes("plus") ||
+    lower.includes("team") ||
+    lower.includes("business") ||
+    lower.includes("workspace")
+  ) {
+    return "plus";
+  }
+  return "free";
 }
 
 function formatPrice(
@@ -182,6 +222,10 @@ export function AccountCard({
   const displayPrefix = revealAccountNames
     ? accountPrefix
     : maskAccountLabel(accountPrefix);
+  const accountAddress = acc.email?.trim() || acc.name;
+  const displayAddress = revealAccountNames
+    ? accountAddress
+    : maskAccountLabel(accountAddress);
   const identityHint = revealAccountNames
     ? [acc.name, acc.email, mailboxBrand === "Apple" ? t("appleRelayHint") : ""]
         .filter(Boolean)
@@ -190,17 +234,40 @@ export function AccountCard({
   const visibleBars = acc.bars.filter((bar) =>
     isQuotaVisible(acc.provider, bar.labelKey, appearance),
   );
+  const heroPct = getEffectiveRemainingPct(acc);
+  const availabilityStatus = getAccountAvailability(acc);
+  const isExpired = Boolean(acc.authExpired);
+  const isExhausted = availabilityStatus === "exhausted";
+  const isLowQuota =
+    availabilityStatus === "available" && heroPct !== null && heroPct <= 30;
+  const planTier = getPlanTier(acc.plan);
+  const quotaDenied =
+    acc.provider === "antigravity" && acc.lastError?.includes("HTTP 403");
+  const missingWeekly =
+    acc.provider === "antigravity" &&
+    !acc.stale &&
+    acc.bars.length > 0 &&
+    !acc.bars.some(
+      (bar) =>
+        bar.labelKey === "agGeminiWeekly" || bar.labelKey === "agClaudeWeekly",
+    );
 
   return (
     <article
-      className={`account-card${acc.isCurrent ? " is-current" : ""}`}
+      data-availability={availabilityStatus}
+      className={`account-card${acc.isCurrent ? " is-current" : ""}${isExpired ? " is-expired" : isExhausted ? " is-exhausted" : isLowQuota ? " is-low-quota" : ""}`}
       style={
         {
           "--provider-accent": theme.accent,
           "--provider-soft": theme.softBg,
           ...(acc.isCurrent
             ? {
-                "--current-accent": theme.accent,
+                "--current-accent":
+                  availabilityStatus === "exhausted"
+                    ? "#e17c86"
+                    : isLowQuota
+                      ? "#e6a563"
+                      : theme.accent,
                 "--current-soft": theme.softBg,
                 "--current-border": theme.border,
               }
@@ -217,82 +284,194 @@ export function AccountCard({
 
           <div className="card-identity">
             <div className="card-identity-provider">
-              {t(`tab_${acc.provider}`)}
+              <span className="card-provider-title" title={identityHint}>
+                {displayPrefix}
+              </span>
+              {showPlan && (
+                <span
+                  className={`account-plan-badge plan-tier--${planTier}`}
+                  title={acc.plan}
+                >
+                  {acc.provider === "codex"
+                    ? acc.plan.replace(/^pro[ _-]?(100|200|500)$/i, "Pro$1")
+                    : acc.plan}
+                </span>
+              )}
               {acc.isCurrent && (
                 <span
                   className="account-current-badge"
                   title={t("inUseHint")}
                   aria-label={t("inUseHint")}
                 >
-                  <Check size={15} strokeWidth={2.75} aria-hidden="true" />
+                  <Check size={12} strokeWidth={3} aria-hidden="true" />
                 </span>
               )}
             </div>
             <div className="card-identity-account" title={identityHint}>
-              <span className="card-account-prefix">{displayPrefix}</span>
-              {mailboxBrand && (
-                <span className="account-identity-badge">{mailboxBrand}</span>
-              )}
+              <span className="card-account-address">{displayAddress}</span>
             </div>
           </div>
 
-          {(showPlan || showPrice) && (
-            <div className="card-membership">
-              {showPlan && (
-                <span className="account-plan-badge" title={acc.plan}>
-                  {acc.plan}
-                </span>
-              )}
-              {priceLabel && (
-                <span className="card-price" title={priceLabel}>
-                  {priceLabel}
-                </span>
-              )}
-            </div>
-          )}
+          <div className="card-hero-status">
+            {!isExpired && (
+              <span
+                className={`card-status-label status-${availabilityStatus}`}
+              >
+                {t(`availability_${availabilityStatus}`)}
+              </span>
+            )}
+            {isExpired ? (
+              <button
+                type="button"
+                className="stale-badge auth-expired-badge"
+                title={t("signInAgainHint")}
+                disabled={preview}
+                onClick={() => onReauthorize?.(acc)}
+              >
+                {t("loginExpired")}
+              </button>
+            ) : (quotaDenied || missingWeekly) && onReauthorize ? (
+              <button
+                type="button"
+                className="stale-badge auth-expired-badge"
+                disabled={preview}
+                title={t("cardStyle.antigravityReauthorizeWeekly")}
+                onClick={() => onReauthorize(acc)}
+              >
+                {t(quotaDenied ? "quotaDenied" : "weeklyUnavailable")}
+              </button>
+            ) : acc.stale ? (
+              <span className="stale-badge" title={acc.lastError}>
+                {acc.provider === "antigravity" &&
+                acc.lastError === "Provider returned no quota windows"
+                  ? t("missingQuotaWindows")
+                  : t("staleBadge")}
+              </span>
+            ) : null}
+          </div>
         </div>
 
-        {acc.authExpired ? (
-          <button
-            type="button"
-            className="stale-badge auth-expired-badge"
-            title={t("signInAgainHint")}
-            disabled={preview}
-            onClick={() => onReauthorize?.(acc)}
+        {!isExpired && !quotaDenied && acc.stale && heroPct !== null && (
+          <span
+            className="stale-badge stale-badge--inline"
+            title={acc.lastError}
           >
-            {t("loginExpired")}
-          </button>
-        ) : acc.stale ? (
-          <span className="stale-badge" title={acc.lastError}>
             {acc.provider === "antigravity" &&
             acc.lastError === "Provider returned no quota windows"
               ? t("missingQuotaWindows")
               : t("staleBadge")}
           </span>
-        ) : null}
+        )}
 
-        {visibleBars.map((bar) => (
-          <QuotaRow
-            key={bar.labelKey}
-            bar={bar}
-            iso={bar.resetTimeIso ?? singleWindowReset}
-            now={now}
-            appearance={appearance.quotaStyle?.[acc.provider]}
-          />
-        ))}
+        {acc.provider === "antigravity" ? (
+          (() => {
+            const geminiBars = visibleBars.filter((b) =>
+              b.labelKey.startsWith("agGemini"),
+            );
+            const claudeBars = visibleBars.filter((b) =>
+              b.labelKey.startsWith("agClaude"),
+            );
+            const otherBars = visibleBars.filter(
+              (b) =>
+                !b.labelKey.startsWith("agGemini") &&
+                !b.labelKey.startsWith("agClaude"),
+            );
+            const shortWindowLabel = (key: string) =>
+              key.endsWith("5h")
+                ? t("window5h")
+                : key.endsWith("Weekly")
+                  ? t("windowWeekly")
+                  : undefined;
+            const groups = [
+              {
+                id: "gemini",
+                title: "Gemini",
+                accent: "#60a5fa",
+                bars: geminiBars,
+              },
+              {
+                id: "claude",
+                title: "Claude / GPT",
+                accent: "#f09a7e",
+                bars: claudeBars,
+              },
+            ].filter((g) => g.bars.length > 0);
+
+            return (
+              <div
+                className={`quota-model-groups${groups.length === 1 && otherBars.length === 0 ? " is-single-pool" : ""}`}
+              >
+                {groups.map((group) => (
+                  <section
+                    key={group.id}
+                    className="quota-pool"
+                    style={{ "--model-accent": group.accent } as CSSProperties}
+                  >
+                    <div className="quota-model-header">
+                      <span className="quota-model-dot" aria-hidden="true" />
+                      <span className="quota-model-title">{group.title}</span>
+                    </div>
+                    <div className="card-quotas">
+                      {group.bars.map((bar) => (
+                        <QuotaRow
+                          key={bar.labelKey}
+                          bar={bar}
+                          iso={bar.resetTimeIso ?? singleWindowReset}
+                          now={now}
+                          appearance={appearance.quotaStyle?.[acc.provider]}
+                          labelOverride={shortWindowLabel(bar.labelKey)}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                ))}
+                {otherBars.length > 0 && (
+                  <div className="card-quotas">
+                    {otherBars.map((bar) => (
+                      <QuotaRow
+                        key={bar.labelKey}
+                        bar={bar}
+                        iso={bar.resetTimeIso ?? singleWindowReset}
+                        now={now}
+                        appearance={appearance.quotaStyle?.[acc.provider]}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()
+        ) : (
+          <div className="card-quotas">
+            {visibleBars.map((bar) => (
+              <QuotaRow
+                key={bar.labelKey}
+                bar={bar}
+                iso={bar.resetTimeIso ?? singleWindowReset}
+                now={now}
+                appearance={appearance.quotaStyle?.[acc.provider]}
+              />
+            ))}
+          </div>
+        )}
       </div>
 
-      {(showRenewal || hasFooterActions) && (
+      {(showRenewal || priceLabel || hasFooterActions) && (
         <div className="card-bottom">
-          {showRenewal ? (
-            <AccountRenewal
-              date={acc.renewalDate}
-              label={t("expiresOnLabel")}
-              title={t("expiresOn", { date: acc.renewalDate })}
-            />
-          ) : (
-            <span className="account-renewal-spacer" aria-hidden="true" />
-          )}
+          <div className="card-footer-meta">
+            {showRenewal && (
+              <AccountRenewal
+                date={acc.renewalDate}
+                label={t("expiresOnLabel")}
+                title={t("expiresOn", { date: acc.renewalDate })}
+              />
+            )}
+            {priceLabel && (
+              <span className="card-price" title={priceLabel}>
+                {priceLabel}
+              </span>
+            )}
+          </div>
           {hasFooterActions && (
             <div className="card-footer-actions">
               {showLaunch && (
@@ -356,31 +535,65 @@ export function AccountCard({
                   </button>
                 </Tooltip>
               )}
-              {showEdit && (
-                <Tooltip content={t("editAccount")}>
-                  <button
+              {(showEdit || showDelete) && (
+                <details
+                  className="card-more-actions"
+                  onBlur={(event) => {
+                    if (
+                      !event.currentTarget.contains(
+                        event.relatedTarget as Node | null,
+                      )
+                    )
+                      event.currentTarget.open = false;
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.currentTarget.open = false;
+                      event.currentTarget.querySelector("summary")?.focus();
+                    }
+                  }}
+                >
+                  <summary
                     className="card-footer-btn"
-                    type="button"
-                    aria-label={t("editAccount")}
-                    disabled={preview}
-                    onClick={() => onEdit?.(acc)}
+                    aria-label={t("moreActions")}
+                    title={t("moreActions")}
                   >
-                    <Pencil size={13} aria-hidden="true" />
-                  </button>
-                </Tooltip>
-              )}
-              {showDelete && (
-                <Tooltip content={t("deleteAccount")}>
-                  <button
-                    className="card-footer-btn danger"
-                    type="button"
-                    aria-label={t("deleteAccount")}
-                    disabled={preview}
-                    onClick={() => onDelete?.(acc)}
-                  >
-                    <Trash2 size={13} aria-hidden="true" />
-                  </button>
-                </Tooltip>
+                    <MoreHorizontal size={16} aria-hidden="true" />
+                  </summary>
+                  <div className="card-more-menu">
+                    {showEdit && (
+                      <button
+                        type="button"
+                        disabled={preview}
+                        onClick={(event) => {
+                          event.currentTarget
+                            .closest("details")
+                            ?.removeAttribute("open");
+                          onEdit?.(acc);
+                        }}
+                      >
+                        <Pencil size={14} aria-hidden="true" />
+                        {t("editAccount")}
+                      </button>
+                    )}
+                    {showDelete && (
+                      <button
+                        type="button"
+                        className="danger"
+                        disabled={preview}
+                        onClick={(event) => {
+                          event.currentTarget
+                            .closest("details")
+                            ?.removeAttribute("open");
+                          onDelete?.(acc);
+                        }}
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                        {t("deleteAccount")}
+                      </button>
+                    )}
+                  </div>
+                </details>
               )}
             </div>
           )}

@@ -7,8 +7,20 @@ import { DEFAULT_BILLING } from "../types/account";
 import type { AccountRecord, ProviderKind, QuotaBar } from "../types/account";
 import { DEMO_ACCOUNTS } from "../data/demoAccounts";
 import * as api from "../services/tauriApi";
-import { hasOAuth, summarizeAccounts } from "./accountSummary";
+import { hasOAuth, isFilterTab, summarizeAccounts } from "./accountSummary";
 import type { FilterTab } from "./accountSummary";
+
+const FILTER_STORAGE_KEY = "quotoai.activeFilter.v1";
+
+function readStoredFilter(): FilterTab {
+  try {
+    const saved = window.localStorage.getItem(FILTER_STORAGE_KEY);
+    if (isFilterTab(saved)) return saved;
+  } catch {
+    // Ignore storage read errors in restricted webviews.
+  }
+  return "all";
+}
 import { formatErrorMessage } from "./errorFormatting";
 
 export interface ErrorNotice {
@@ -64,7 +76,15 @@ export function useAccountDashboard() {
   const [demoAccounts, setDemoAccounts] = useState<AccountRecord[]>([]);
   const simulation = demoMode || !inTauri;
   const accounts = simulation ? demoAccounts : realAccounts;
-  const [filter, setFilter] = useState<FilterTab>("all");
+  const [filter, setFilterState] = useState<FilterTab>(readStoredFilter);
+  const setFilter = useCallback((next: FilterTab) => {
+    setFilterState(next);
+    try {
+      window.localStorage.setItem(FILTER_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage write errors in restricted webviews.
+    }
+  }, []);
   const [demoRefreshing, setDemoRefreshing] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [toast, setToast] = useState<{ msg: string } | null>(null);
@@ -162,6 +182,18 @@ export function useAccountDashboard() {
     };
   }, [inTauri, simulation]);
 
+  useEffect(() => {
+    if (!inTauri || simulation) return;
+    let disposed = false;
+    const listener = listen("antigravity-login-changed", () => {
+      if (!disposed) showToast(t("antigravitySwitch.changed"));
+    }).catch(() => undefined);
+    return () => {
+      disposed = true;
+      void listener.then((cleanup) => cleanup?.());
+    };
+  }, [inTauri, simulation, showToast, t]);
+
   const refreshQuotas = useCallback(
     () =>
       enqueueAccountRequest(async () => {
@@ -171,7 +203,6 @@ export function useAccountDashboard() {
     [enqueueAccountRequest],
   );
   const { refreshing, runQuotaRefresh } = useQuotaRefresh({
-    accountCount: accounts.length,
     enabled: !simulation,
     canRefresh: useCallback(() => !reauthorizingRef.current, []),
     refreshQuotas,
@@ -463,7 +494,7 @@ export function useAccountDashboard() {
     let switched = false;
     let reauthorizeTarget: AccountRecord | null = null;
     try {
-      await enqueueAccountRequest(async () => {
+      const switchDesktop = async () => {
         const { accounts, status } =
           account.provider === "codex"
             ? await api.switchCodexAccount(account.id)
@@ -484,7 +515,10 @@ export function useAccountDashboard() {
             t("errorDialog.switchTitle"),
           );
         }
-      });
+      };
+      // Reach the shared switch guard immediately, even during a queued refresh.
+      if (account.provider === "antigravity") await switchDesktop();
+      else await enqueueAccountRequest(switchDesktop);
     } catch (error) {
       showError(formatErrorMessage(error), t("errorDialog.switchTitle"));
       void reloadAccounts().catch(() => {});

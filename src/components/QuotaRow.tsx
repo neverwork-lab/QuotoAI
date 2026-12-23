@@ -7,11 +7,12 @@ interface Props {
   iso?: string;
   now: number;
   appearance?: QuotaAppearance;
+  labelOverride?: string;
 }
 
-export function QuotaRow({ bar, iso, now, appearance }: Props) {
+export function QuotaRow({ bar, iso, now, appearance, labelOverride }: Props) {
   const { t, i18n } = useTranslation();
-  const label = t(bar.labelKey);
+  const label = labelOverride ?? t(bar.labelKey);
   const remaining = t("remainingPct", { pct: bar.remainingPct });
   const tone =
     bar.remainingPct <= 0 ? "zero" : bar.remainingPct <= 50 ? "mid" : "high";
@@ -27,25 +28,22 @@ export function QuotaRow({ bar, iso, now, appearance }: Props) {
     // A calendar date alone gives no exact cutoff for a countdown.
     if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
       detail = t("quotaResetOnDate", { date: iso });
-      terse = iso;
+      terse = detail;
     } else {
-      const totalMinutes = Math.max(0, Math.ceil((timestamp - now) / 60_000));
-      const totalHours = Math.floor(totalMinutes / 60);
-      const days = Math.floor(totalHours / 24);
-      const hours = totalHours % 24;
-      const minutes = totalMinutes % 60;
-      let duration = t("quotaMinutes", { minutes });
-      // Compact form stays language-neutral: 12h30m / 2d21h.
-      if (days > 0) {
-        duration = t("quotaDaysHours", { days, hours });
-        terse = `${days}d${hours}h${minutes > 0 ? `${minutes}m` : ""}`;
-      } else if (hours > 0) {
-        duration = t("quotaHoursMinutes", { hours, minutes });
-        terse = minutes > 0 ? `${hours}h${minutes}m` : `${hours}h`;
-      } else {
-        terse = `${minutes}m`;
-      }
-      detail = t("quotaResetAfter", { duration });
+      const totalSeconds = Math.max(0, Math.floor((timestamp - now) / 1000));
+      const days = Math.floor(totalSeconds / 86_400);
+      const hours = Math.floor((totalSeconds % 86_400) / 3_600);
+      const minutes = Math.floor((totalSeconds % 3_600) / 60);
+      const seconds = totalSeconds % 60;
+      const pad2 = (n: number) => String(n).padStart(2, "0");
+      const hms = `${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}`;
+      const duration =
+        days > 0 ? t("quotaCountdownDays", { days, time: hms }) : hms;
+      detail =
+        totalSeconds === 0
+          ? t("quotaResetPending")
+          : t("quotaResetAfter", { duration });
+      terse = detail;
       exact = new Date(timestamp).toLocaleString(i18n.language, {
         dateStyle: "medium",
         timeStyle: "short",
@@ -59,29 +57,21 @@ export function QuotaRow({ bar, iso, now, appearance }: Props) {
     .join(" · ");
   return (
     <div className={`quota-row ${tone}`} title={hoverText}>
-      <div className="quota-label-line">
-        <span className="quota-window">
-          <span className="quota-name">{label}</span>
-          {detail && (
-            <time
-              className={`quota-reset${preferCompact ? " prefer-compact" : ""}`}
-              dateTime={iso}
-            >
-              <span className="quota-reset-full">
-                <span aria-hidden="true">· </span>
-                {detail}
-              </span>
-              <span className="quota-reset-compact">
-                <span aria-hidden="true">· </span>
-                {terse}
-              </span>
-            </time>
-          )}
-        </span>
-        <span className="quota-pct">
-          <span>
-            {bar.remainingPct}%
-            <span className="quota-remaining-label">{t("quotaRemaining")}</span>
+      <div className="quota-row-main">
+        <span className="quota-name">{label}</span>
+        {detail && (
+          <time
+            className={`quota-reset${preferCompact ? " prefer-compact" : ""}`}
+            dateTime={iso}
+          >
+            <span className="quota-reset-full">{detail}</span>
+            <span className="quota-reset-compact">{terse}</span>
+          </time>
+        )}
+        <span className="quota-tile-value">
+          <span className="quota-pct">
+            {bar.remainingPct}
+            <span className="quota-unit">%</span>
           </span>
           {progress === "ring" && (
             <span

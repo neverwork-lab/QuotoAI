@@ -91,7 +91,16 @@ export const PROVIDER_THEMES: Record<ProviderKind, ProviderTheme> = {
 };
 
 export const PLAN_OPTIONS: Record<ProviderKind, string[]> = {
-  codex: ["Free", "Plus", "Pro", "Team", "Enterprise"],
+  codex: [
+    "Free",
+    "Plus",
+    "Pro",
+    "Pro 100",
+    "Pro 200",
+    "Pro 500",
+    "Team",
+    "Enterprise",
+  ],
   antigravity: ["Free", "AI Plus", "AI Pro", "AI Ultra", "Workspace"],
   claude: ["Free", "Pro", "Max 5x", "Max 20x", "Team"],
   cursor: ["Hobby", "Pro", "Pro+", "Ultra", "Business"],

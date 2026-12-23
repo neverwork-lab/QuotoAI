@@ -8,13 +8,14 @@ import {
   EyeOff,
   Globe,
   Loader2,
-  Menu,
+  MoreHorizontal,
   Plus,
   RefreshCw,
+  ShieldCheck,
+  ShieldOff,
   SlidersHorizontal,
-  X,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { version } from "../package.json";
@@ -27,6 +28,12 @@ import { EditAccountDialog } from "./components/EditAccountDialog";
 import { ErrorDialog } from "./components/ErrorDialog";
 import { ReauthorizeDialog } from "./components/ReauthorizeDialog";
 import { SettingsPage, type SettingsTab } from "./components/SettingsPage";
+import {
+  getAccountAvailability,
+  isFilterTab,
+  type AvailabilityStatus,
+  type FilterTab,
+} from "./dashboard/accountSummary";
 import {
   clearLegacyCardAppearance,
   readLegacyCardAppearance,
@@ -49,18 +56,22 @@ import "./App.scss";
 // The dashboard hook owns state and desktop commands. This component composes the UI.
 export default function App() {
   const { t, i18n } = useTranslation();
-  const [overviewOpen, setOverviewOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [availability, setAvailability] = useState<AvailabilityStatus>("all");
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("card");
   const [cardAppearance, setCardAppearance] = useState<CardAppearance>({});
   const [trayAppearance, setTrayAppearance] = useState<TrayAppearance>({});
+  const [autoRefreshAuth, setAutoRefreshAuth] =
+    useState<api.AutoRefreshAuthConfig>(api.DEFAULT_AUTO_REFRESH_AUTH);
+  const [autoRefreshStatus, setAutoRefreshStatus] =
+    useState<api.AutoRefreshStatus | null>(null);
+  const [runningKeepAlive, setRunningKeepAlive] = useState(false);
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<
     string | null
   >(null);
   const [revealAccountNames, setRevealAccountNames] = useState(true);
   const preferencesRef = useRef<api.AppPreferences>({});
-  const overviewId = useId();
-  const overviewButton = useRef<HTMLButtonElement>(null);
   const {
     inTauri,
     isDev,
@@ -81,7 +92,6 @@ export default function App() {
     setEditingAccount,
     deletingAccount,
     setDeletingAccount,
-    stats,
     providerCounts,
     visibleProviders,
     toggleDemoMode,
@@ -121,9 +131,16 @@ export default function App() {
             stored.language === "zh-CN" || stored.language === "en"
               ? stored.language
               : undefined;
+          const savedFilter = isFilterTab(stored.activeFilter)
+            ? stored.activeFilter
+            : undefined;
           const sanitized: api.AppPreferences = {
             cardAppearance: sanitizeCardAppearance(stored.cardAppearance),
             trayAppearance: sanitizeTrayAppearance(stored.trayAppearance),
+            autoRefreshAuth: api.sanitizeAutoRefreshAuth(
+              stored.autoRefreshAuth,
+            ),
+            ...(savedFilter ? { activeFilter: savedFilter } : {}),
             dismissedUpdateVersion: stored.dismissedUpdateVersion ?? null,
             revealAccountNames: stored.revealAccountNames !== false,
             ...(lang ? { language: lang } : {}),
@@ -131,6 +148,12 @@ export default function App() {
           preferencesRef.current = sanitized;
           setCardAppearance(sanitized.cardAppearance ?? {});
           setTrayAppearance(sanitized.trayAppearance ?? {});
+          setAutoRefreshAuth(
+            sanitized.autoRefreshAuth ?? api.DEFAULT_AUTO_REFRESH_AUTH,
+          );
+          if (savedFilter) {
+            setFilter(savedFilter);
+          }
           setDismissedUpdateVersion(sanitized.dismissedUpdateVersion ?? null);
           setRevealAccountNames(sanitized.revealAccountNames !== false);
           if (lang && i18n.language !== lang) {
@@ -162,7 +185,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [inTauri, i18n]);
+  }, [inTauri, i18n, setFilter]);
 
   useEffect(() => {
     if (!inTauri) return;
@@ -170,8 +193,38 @@ export default function App() {
     let unlisten: (() => void) | undefined;
     void listen<string>("open-settings-tab", (event) => {
       if (disposed) return;
-      setSettingsTab(event.payload === "tray" ? "tray" : "card");
+      setSettingsTab(
+        event.payload === "tray"
+          ? "tray"
+          : event.payload === "auth"
+            ? "auth"
+            : "card",
+      );
       setSettingsOpen(true);
+    })
+      .then((cleanup) => {
+        if (disposed) cleanup();
+        else unlisten = cleanup;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [inTauri]);
+
+  useEffect(() => {
+    if (!inTauri) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void api
+      .getAutoRefreshStatus()
+      .then((status) => {
+        if (!disposed) setAutoRefreshStatus(status);
+      })
+      .catch(() => {});
+    void listen<api.AutoRefreshStatus>("auto-refresh-completed", (event) => {
+      if (!disposed) setAutoRefreshStatus(event.payload);
     })
       .then((cleanup) => {
         if (disposed) cleanup();
@@ -202,10 +255,86 @@ export default function App() {
   });
   const versionLabel = `v${version}`;
   const updateLabel = appUpdate.update ? t("update.label") : t("update.check");
-  const overviewProps = { stats, providerCounts, filter };
-  const closeOverview = () => {
-    setOverviewOpen(false);
-    overviewButton.current?.focus();
+  const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
+  const searchedAccounts = normalizedSearch
+    ? accounts.filter((account) =>
+        [
+          account.name,
+          account.email,
+          account.plan,
+          account.provider,
+          t(`tab_${account.provider}`),
+        ]
+          .filter(Boolean)
+          .some((value) =>
+            value.toLocaleLowerCase().includes(normalizedSearch),
+          ),
+      )
+    : accounts;
+  const availabilityCounts: Record<AvailabilityStatus, number> = {
+    all: 0,
+    available: 0,
+    exhausted: 0,
+    expired: 0,
+    unknown: 0,
+  };
+  for (const account of searchedAccounts) {
+    if (
+      !visibleProviders.includes(account.provider) ||
+      (filter === "in_use" && !account.isCurrent)
+    )
+      continue;
+    availabilityCounts.all += 1;
+    availabilityCounts[getAccountAvailability(account)] += 1;
+  }
+  const statusScopedAccounts =
+    availability === "all"
+      ? searchedAccounts
+      : searchedAccounts.filter(
+          (account) => getAccountAvailability(account) === availability,
+        );
+  const statusProviderCounts = { ...providerCounts };
+  for (const provider of Object.keys(statusProviderCounts) as Array<
+    keyof typeof statusProviderCounts
+  >) {
+    statusProviderCounts[provider] = 0;
+  }
+  for (const account of statusScopedAccounts)
+    statusProviderCounts[account.provider] += 1;
+  const overviewProps = {
+    inUseCount: statusScopedAccounts.filter((account) => account.isCurrent)
+      .length,
+    providerCounts: statusProviderCounts,
+    filter,
+    availability,
+    availabilityCounts,
+    onAvailabilityChange: setAvailability,
+    searchQuery,
+    onSearchChange: setSearchQuery,
+  };
+  const statusAccounts =
+    availability === "all"
+      ? searchedAccounts
+      : searchedAccounts.filter(
+          (account) => getAccountAvailability(account) === availability,
+        );
+  const visibleAccountCount = statusAccounts.filter(
+    (account) =>
+      visibleProviders.includes(account.provider) &&
+      (filter !== "in_use" || account.isCurrent),
+  ).length;
+  const handleFilterChange = (nextFilter: FilterTab) => {
+    setFilter(nextFilter);
+    const nextPrefs: api.AppPreferences = {
+      ...preferencesRef.current,
+      activeFilter: nextFilter,
+    };
+    preferencesRef.current = nextPrefs;
+    if (inTauri) {
+      void api.savePreferences(nextPrefs).catch((err) => {
+        console.warn("Failed to persist active filter tab", err);
+      });
+    }
   };
 
   const toggleLanguage = () => {
@@ -238,13 +367,16 @@ export default function App() {
     }
   };
 
-  if (settingsOpen) {
-    return (
-      <div className="app-shell">
+  return (
+    <div className="app-shell">
+      {settingsOpen && (
         <SettingsPage
           accounts={accounts}
           appearance={cardAppearance}
           trayAppearance={trayAppearance}
+          autoRefreshAuth={autoRefreshAuth}
+          autoRefreshStatus={autoRefreshStatus}
+          runningKeepAlive={runningKeepAlive}
           initialTab={settingsTab}
           onClose={() => setSettingsOpen(false)}
           onSave={async (saved) => {
@@ -252,6 +384,7 @@ export default function App() {
               ...preferencesRef.current,
               cardAppearance: saved.cardAppearance,
               trayAppearance: saved.trayAppearance,
+              autoRefreshAuth: saved.autoRefreshAuth,
             };
             if (inTauri) {
               await api.savePreferences(next);
@@ -259,7 +392,22 @@ export default function App() {
             preferencesRef.current = next;
             setCardAppearance(saved.cardAppearance);
             setTrayAppearance(saved.trayAppearance);
+            setAutoRefreshAuth(saved.autoRefreshAuth);
           }}
+          onRunKeepAliveNow={
+            inTauri && !demoMode
+              ? async () => {
+                  if (runningKeepAlive) return;
+                  setRunningKeepAlive(true);
+                  try {
+                    const status = await api.runAutoRefreshNow();
+                    setAutoRefreshStatus(status);
+                  } finally {
+                    setRunningKeepAlive(false);
+                  }
+                }
+              : undefined
+          }
           onReauthorize={
             inTauri && !demoMode
               ? (account) => {
@@ -269,21 +417,8 @@ export default function App() {
               : undefined
           }
         />
-      </div>
-    );
-  }
-
-  return (
-    <div className="app-shell">
-      <header
-        className="header"
-        onKeyDown={(event) => {
-          if (overviewOpen && event.key === "Escape") {
-            event.preventDefault();
-            closeOverview();
-          }
-        }}
-      >
+      )}
+      <header className="header">
         <div className="header-inner">
           <div className="brand">
             <img
@@ -315,183 +450,216 @@ export default function App() {
 
           <div className="header-actions">
             <button
-              className="icon-btn"
-              onClick={toggleLanguage}
-              title="Switch Language"
-            >
-              <Globe size={13} />
-              {i18n.language === "zh-CN" ? "EN" : "中文"}
-            </button>
-            <button
-              className="icon-btn"
+              className="icon-btn header-ghost"
               onClick={handleRefresh}
               disabled={refreshing}
               title={t("refreshAll")}
+              aria-label={t("refreshAll")}
             >
-              <RefreshCw size={13} className={refreshing ? "spin" : ""} />
-              <span className="header-secondary-label">{t("refreshAll")}</span>
+              <RefreshCw size={14} className={refreshing ? "spin" : ""} />
+              <span>{t("toolbarRefresh")}</span>
             </button>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={toggleRevealAccountNames}
-              aria-pressed={revealAccountNames}
-              aria-label={
-                revealAccountNames
-                  ? t("hideAccountNames")
-                  : t("revealAccountNames")
-              }
-              title={
-                revealAccountNames
-                  ? t("hideAccountNames")
-                  : t("revealAccountNames")
-              }
-            >
-              {revealAccountNames ? (
-                <Eye size={14} aria-hidden="true" />
-              ) : (
-                <EyeOff size={14} aria-hidden="true" />
-              )}
-            </button>
-            {inTauri && !demoMode && (
-              <button
-                className="icon-btn"
-                onClick={handleScanLocal}
-                disabled={scanning}
-                title={t("scanLocalBtn")}
-              >
-                {scanning ? (
-                  <Loader2 size={13} className="spin" />
-                ) : (
-                  <FolderInput size={13} />
-                )}
-                <span className="header-secondary-label">
-                  {t("scanLocalBtn")}
-                </span>
-              </button>
-            )}
             <button className="primary-cta" onClick={openAdd}>
               <Plus size={14} />
               {t("addAccount")}
             </button>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label={t("cardStyle.personalize")}
-              title={t("cardStyle.personalizeHint")}
-              onClick={() => {
-                setSettingsTab("card");
-                setSettingsOpen(true);
+            <details
+              className="header-tools"
+              onBlur={(event) => {
+                if (
+                  !event.currentTarget.contains(
+                    event.relatedTarget as Node | null,
+                  )
+                )
+                  event.currentTarget.open = false;
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.currentTarget.open = false;
+                  event.currentTarget.querySelector("summary")?.focus();
+                }
               }}
             >
-              <SlidersHorizontal size={15} aria-hidden="true" />
-              <span className="header-secondary-label">
-                {t("cardStyle.personalize")}
-              </span>
-            </button>
-            {isDev && (
-              <button
+              <summary
                 className="icon-btn"
-                onClick={toggleDemoMode}
-                aria-pressed={demoMode}
-                title={demoMode ? t("demoModeOn") : t("demoModeOff")}
-                style={
-                  demoMode
-                    ? {
-                        borderColor: "rgba(245, 158, 11, 0.45)",
-                        color: "#fcd34d",
-                      }
-                    : undefined
-                }
+                aria-label={t("moreActions")}
+                title={t("moreActions")}
               >
-                <FlaskConical size={13} />
-                <span className="header-demo-label">
-                  {demoMode ? t("demoModeOn") : t("demoModeOff")}
-                </span>
-              </button>
-            )}
-            <button
-              ref={overviewButton}
-              className="icon-btn overview-toggle"
-              type="button"
-              aria-label={t("accountOverview")}
-              aria-controls={overviewId}
-              aria-expanded={overviewOpen}
-              title={t("accountOverview")}
-              onClick={() => setOverviewOpen(!overviewOpen)}
-            >
-              <Menu
-                size={16}
-                className="overview-menu-icon"
-                aria-hidden="true"
-              />
-              <X size={16} className="overview-close-icon" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-        <div
-          id={overviewId}
-          className="header-overview"
-          data-open={overviewOpen}
-          inert={!overviewOpen}
-        >
-          <div className="header-overview-clip">
-            <div className="header-overview-content">
-              <DashboardOverview
-                {...overviewProps}
-                onFilterChange={(nextFilter) => {
-                  setFilter(nextFilter);
-                  closeOverview();
+                <MoreHorizontal size={18} />
+              </summary>
+              <div
+                className="header-tools-menu"
+                onClick={(event) => {
+                  if ((event.target as HTMLElement).closest("button"))
+                    event.currentTarget
+                      .closest("details")
+                      ?.removeAttribute("open");
                 }}
-              />
-            </div>
+              >
+                <button
+                  type="button"
+                  className="icon-btn header-ghost"
+                  aria-label={t("toolbarSettings")}
+                  title={t("cardStyle.personalizeHint")}
+                  onClick={() => {
+                    setSettingsTab("card");
+                    setSettingsOpen(true);
+                  }}
+                >
+                  <SlidersHorizontal size={14} aria-hidden="true" />
+                  <span>{t("toolbarSettings")}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`icon-btn header-ghost keepalive-pill${autoRefreshAuth.enabled ? " is-active" : ""}`}
+                  title={
+                    autoRefreshAuth.enabled
+                      ? t("autoRefresh.headerBadgeOn", {
+                          minutes: autoRefreshAuth.intervalMinutes,
+                        })
+                      : t("autoRefresh.headerBadgeOff")
+                  }
+                  aria-label={t("cardStyle.tabAuth")}
+                  onClick={() => {
+                    setSettingsTab("auth");
+                    setSettingsOpen(true);
+                  }}
+                >
+                  {autoRefreshAuth.enabled ? (
+                    <ShieldCheck size={14} aria-hidden="true" />
+                  ) : (
+                    <ShieldOff size={14} aria-hidden="true" />
+                  )}
+                  <span>{t("cardStyle.tabAuth")}</span>
+                  {autoRefreshAuth.enabled && (
+                    <span className="keepalive-dot" aria-hidden="true" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn header-ghost"
+                  onClick={toggleRevealAccountNames}
+                  aria-pressed={revealAccountNames}
+                  aria-label={
+                    revealAccountNames
+                      ? t("hideAccountNames")
+                      : t("revealAccountNames")
+                  }
+                  title={
+                    revealAccountNames
+                      ? t("hideAccountNames")
+                      : t("revealAccountNames")
+                  }
+                >
+                  {revealAccountNames ? (
+                    <Eye size={14} aria-hidden="true" />
+                  ) : (
+                    <EyeOff size={14} aria-hidden="true" />
+                  )}
+                  <span>
+                    {revealAccountNames
+                      ? t("hideAccountNames")
+                      : t("revealAccountNames")}
+                  </span>
+                </button>
+                {inTauri && !demoMode && (
+                  <button
+                    className="icon-btn header-ghost"
+                    onClick={handleScanLocal}
+                    disabled={scanning}
+                    title={t("scanLocalBtn")}
+                    aria-label={t("scanLocalBtn")}
+                  >
+                    {scanning ? (
+                      <Loader2 size={14} className="spin" />
+                    ) : (
+                      <FolderInput size={14} />
+                    )}
+                    <span>{t("scanLocalBtn")}</span>
+                  </button>
+                )}
+                <button
+                  className="icon-btn header-ghost"
+                  onClick={toggleLanguage}
+                  title="Switch Language"
+                >
+                  <Globe size={13} />
+                  <span>{i18n.language === "zh-CN" ? "EN" : "中文"}</span>
+                </button>
+                {isDev && (
+                  <button
+                    className="icon-btn header-ghost"
+                    onClick={toggleDemoMode}
+                    aria-pressed={demoMode}
+                    title={demoMode ? t("demoModeOn") : t("demoModeOff")}
+                    style={
+                      demoMode
+                        ? {
+                            color: "#fcd34d",
+                            background: "rgba(245, 158, 11, 0.12)",
+                          }
+                        : undefined
+                    }
+                  >
+                    <FlaskConical size={14} />
+                    <span>{demoMode ? t("demoModeOn") : t("demoModeOff")}</span>
+                  </button>
+                )}
+              </div>
+            </details>
           </div>
         </div>
       </header>
 
       <div className="main-container">
         {updatesEnabled && <AppUpdateNotice appUpdate={appUpdate} />}
-        <div className="desktop-overview">
-          <DashboardOverview {...overviewProps} onFilterChange={setFilter} />
-        </div>
+        <DashboardOverview
+          {...overviewProps}
+          onFilterChange={handleFilterChange}
+        />
 
-        {visibleProviders.length === 0 ? (
-          <div
-            style={{
-              border: "1px dashed var(--border-subtle)",
-              borderRadius: 14,
-              padding: "48px 20px",
-              textAlign: "center",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: 12,
-            }}
-          >
+        {visibleProviders.length === 0 || visibleAccountCount === 0 ? (
+          <div className="empty-state-card">
             <img
               src="/quotoai.svg"
               alt="QuotoAI"
               width={56}
               height={56}
-              style={{ borderRadius: 14, marginBottom: 4 }}
+              className="empty-state-logo"
             />
-            <div style={{ fontSize: 16, fontWeight: 600 }}>
-              {filter === "in_use" ? t("emptyInUseTitle") : t("emptyTitle")}
+            <div className="empty-state-title">
+              {normalizedSearch
+                ? t("searchNoResults")
+                : availability !== "all" || filter !== "all"
+                  ? t("statusNoResults")
+                  : t("emptyTitle")}
             </div>
-            <div
-              style={{
-                fontSize: 13,
-                color: "var(--text-muted)",
-                maxWidth: 460,
-              }}
-            >
-              {filter === "in_use"
-                ? t("emptyInUseDesc")
-                : isDev
-                  ? t("emptyDesc")
-                  : t("emptyDescProd")}
+            <div className="empty-state-desc">
+              {normalizedSearch
+                ? t("searchNoResultsHint")
+                : availability !== "all" || filter !== "all"
+                  ? t("statusNoResultsHint")
+                  : isDev
+                    ? t("emptyDesc")
+                    : t("emptyDescProd")}
             </div>
-            <div style={{ display: "flex", gap: 10, marginTop: 6 }}>
+            <div className="empty-state-actions">
+              {normalizedSearch && (
+                <button className="icon-btn" onClick={() => setSearchQuery("")}>
+                  {t("clearSearch")}
+                </button>
+              )}
+              {(availability !== "all" || filter !== "all") && (
+                <button
+                  className="icon-btn"
+                  onClick={() => {
+                    setAvailability("all");
+                    handleFilterChange("all");
+                  }}
+                >
+                  {t("clearFilters")}
+                </button>
+              )}
               <button className="primary-cta" onClick={openAdd}>
                 <Plus size={14} />
                 {t("addAccount")}
@@ -519,7 +687,7 @@ export default function App() {
           </div>
         ) : (
           <AccountGroups
-            accounts={accounts}
+            accounts={statusAccounts}
             appearance={cardAppearance}
             revealAccountNames={revealAccountNames}
             visibleProviders={visibleProviders}

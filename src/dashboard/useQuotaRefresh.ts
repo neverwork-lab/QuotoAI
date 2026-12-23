@@ -8,7 +8,6 @@ const FOCUS_REFRESH_COOLDOWN_MS = 30_000;
 const VISIBLE_POLL_INTERVAL_MS = 3 * 60 * 1000;
 
 interface Options {
-  accountCount: number;
   enabled: boolean;
   canRefresh: () => boolean;
   refreshQuotas: () => Promise<void>;
@@ -18,7 +17,6 @@ interface Options {
 }
 
 export function useQuotaRefresh({
-  accountCount,
   enabled,
   canRefresh,
   refreshQuotas,
@@ -30,14 +28,14 @@ export function useQuotaRefresh({
   const [refreshing, setRefreshing] = useState(false);
   const refreshInFlightRef = useRef(false);
   const lastRefreshAtRef = useRef(0);
-  const accountsCountRef = useRef(0);
-  // Let timer and focus handlers read the latest count without restarting polling.
-  accountsCountRef.current = accountCount;
-
   const runQuotaRefresh = useCallback(
     async (opts: { silent: boolean; force: boolean }) => {
       if (!enabled || !canRefresh()) return;
-      if (refreshInFlightRef.current) return;
+      if (refreshInFlightRef.current) {
+        // A manual click can reveal progress of an existing background request.
+        if (!opts.silent) setRefreshing(true);
+        return;
+      }
       const now = Date.now();
       if (
         !opts.force &&
@@ -47,10 +45,9 @@ export function useQuotaRefresh({
       }
 
       refreshInFlightRef.current = true;
-      setRefreshing(true);
+      setRefreshing(!opts.silent);
       try {
         await refreshQuotas();
-        lastRefreshAtRef.current = Date.now();
         if (!opts.silent) {
           showToast(t("refreshedToast"));
         }
@@ -59,6 +56,8 @@ export function useQuotaRefresh({
           showError(formatErrorMessage(err));
         }
       } finally {
+        // Failed requests also cool down before focus can trigger another attempt.
+        lastRefreshAtRef.current = Date.now();
         refreshInFlightRef.current = false;
         setRefreshing(false);
       }
@@ -71,11 +70,9 @@ export function useQuotaRefresh({
     if (!enabled) return;
     let cancelled = false;
     reloadAccounts()
-      .then((list) => {
+      .then(() => {
         if (cancelled) return;
-        if (list.length > 0) {
-          void runQuotaRefresh({ silent: true, force: true });
-        }
+        void runQuotaRefresh({ silent: true, force: true });
       })
       .catch((err) => {
         if (!cancelled) showError(formatErrorMessage(err));
@@ -100,7 +97,7 @@ export function useQuotaRefresh({
     const startPolling = () => {
       if (pollTimer !== null || document.hidden) return;
       pollTimer = window.setInterval(() => {
-        if (!document.hidden && accountsCountRef.current > 0) {
+        if (!document.hidden) {
           void runQuotaRefresh({ silent: true, force: false });
         }
       }, VISIBLE_POLL_INTERVAL_MS);
@@ -112,7 +109,6 @@ export function useQuotaRefresh({
         return;
       }
       startPolling();
-      if (!accountsCountRef.current) return;
       void runQuotaRefresh({ silent: true, force: false });
     };
 

@@ -5,6 +5,7 @@ mod authorization;
 pub mod commands;
 pub mod domain;
 pub mod error;
+pub mod keep_alive;
 pub mod oauth;
 pub mod profile;
 pub mod providers;
@@ -12,6 +13,7 @@ pub mod tray;
 pub mod vault;
 #[cfg(windows)]
 mod webview_recovery;
+mod window_state;
 
 use commands::AppState;
 use tauri::Manager;
@@ -57,7 +59,11 @@ pub fn run() {
                     webview_recovery::attach(&popover);
                 }
             }
+            if let Some(main) = app.get_webview_window("main") {
+                window_state::attach(main);
+            }
             tray::reveal_main_window(app.handle());
+            keep_alive::spawn(app.handle().clone());
 
             // Installed builds register via the bundle config; runtime register_all
             // also covers `tauri dev` and portable Windows/Linux executables.
@@ -105,16 +111,24 @@ pub fn run() {
             tray::hide_tray_popover,
             tray::tray_open_main_window,
             tray::tray_quit_app,
+            keep_alive::get_auto_refresh_status,
+            keep_alive::run_auto_refresh_now,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
-            #[cfg(windows)]
+            if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
+                window_state::flush(app);
+            }
             if let tauri::RunEvent::Resumed = event {
-                // After system sleep/hibernate the event loop resumes; recover blank frames.
-                if let Some(guard) = app.try_state::<webview_recovery::BlankReloadGuard>() {
-                    for (_, window) in app.webview_windows() {
-                        webview_recovery::probe_and_recover_if_blank(&window, &guard);
+                keep_alive::trigger_immediate_refresh(app);
+                #[cfg(windows)]
+                {
+                    // After system sleep/hibernate the event loop resumes; recover blank frames.
+                    if let Some(guard) = app.try_state::<webview_recovery::BlankReloadGuard>() {
+                        for (_, window) in app.webview_windows() {
+                            webview_recovery::probe_and_recover_if_blank(&window, &guard);
+                        }
                     }
                 }
             }

@@ -1,6 +1,14 @@
+import { useState } from "react";
 import { Dialog } from "./Dialog";
 import { useTranslation } from "react-i18next";
-import { ExternalLink, FolderInput, Loader2, LogIn, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ExternalLink,
+  FolderInput,
+  Loader2,
+  LogIn,
+  X,
+} from "lucide-react";
 import { PROVIDER_ORDER, PROVIDER_THEMES } from "../types/account";
 import type { ProviderKind } from "../types/account";
 import { hasOAuth } from "../dashboard/accountSummary";
@@ -32,6 +40,9 @@ export function AddAccountDialog({
   onSimulate,
 }: Props) {
   const { t } = useTranslation();
+  const [selectedProvider, setSelectedProvider] = useState<ProviderKind | null>(
+    null,
+  );
   function close() {
     onClose();
   }
@@ -52,7 +63,48 @@ export function AddAccountDialog({
               <X size={14} />
             </button>
           </div>
-          <div className="modal-subtitle">{t("modalSubtitle")}</div>
+          <div className="modal-subtitle">
+            {pendingAuth
+              ? t("modalSubtitle")
+              : selectedProvider
+                ? t("chooseAuthMethod")
+                : t("chooseAccountProvider")}
+          </div>
+          {!pendingAuth && selectedProvider && (
+            <button
+              type="button"
+              className="icon-btn auth-back"
+              disabled={busy}
+              onClick={() => setSelectedProvider(null)}
+            >
+              <ArrowLeft size={14} />
+              {t("chooseAnotherProvider")}
+            </button>
+          )}
+          {!pendingAuth && !selectedProvider && (
+            <div className="auth-provider-picker">
+              {PROVIDER_ORDER.filter(
+                (provider) => simulation || provider !== "muse",
+              ).map((provider) => (
+                <button
+                  type="button"
+                  key={provider}
+                  disabled={busy}
+                  onClick={() => setSelectedProvider(provider)}
+                >
+                  <ProviderIcon provider={provider} size={24} />
+                  <span>{t(`providerTitle_${provider}`)}</span>
+                  {providerCounts[provider] > 0 && (
+                    <small>
+                      {t("addedAccountCount", {
+                        count: providerCounts[provider],
+                      })}
+                    </small>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
 
           {pendingAuth ? (
             <div className="oauth-pending-box">
@@ -86,7 +138,7 @@ export function AddAccountDialog({
           ) : (
             <div className="auth-provider-grid">
               {PROVIDER_ORDER.filter(
-                (provider) => simulation || provider !== "muse",
+                (provider) => provider === selectedProvider,
               ).map((provider) => {
                 const count = providerCounts[provider];
                 const theme = PROVIDER_THEMES[provider];

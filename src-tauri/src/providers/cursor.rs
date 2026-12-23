@@ -264,7 +264,7 @@ fn access_token_needs_refresh(access_token: &str) -> bool {
         return true;
     };
     match claims["exp"].as_i64() {
-        Some(exp) => exp <= chrono::Utc::now().timestamp() + 60,
+        Some(exp) => exp <= chrono::Utc::now().timestamp() + 15 * 60,
         None => true,
     }
 }

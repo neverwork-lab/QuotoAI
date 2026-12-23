@@ -1,7 +1,13 @@
-import { ArrowLeft, Loader2 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { SelectMenu } from "./SelectMenu";
+import { X, Loader2, RefreshCw, ShieldCheck, ShieldOff } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DEMO_ACCOUNTS } from "../data/demoAccounts";
+import {
+  DEFAULT_AUTO_REFRESH_AUTH,
+  type AutoRefreshAuthConfig,
+  type AutoRefreshStatus,
+} from "../services/tauriApi";
 import {
   CARD_ACTIONS,
   CARD_MEMBERSHIP,
@@ -37,18 +43,25 @@ import { ProviderIcon } from "./ProviderIcon";
 import { TrayPopoverCard } from "./TrayPopoverCard";
 import "./settings.scss";
 
-export type SettingsTab = "card" | "tray";
+export type SettingsTab = "card" | "tray" | "auth";
+
+const AUTO_REFRESH_INTERVALS = [15, 30, 60, 120] as const;
 
 interface Props {
   appearance: CardAppearance;
   trayAppearance: TrayAppearance;
+  autoRefreshAuth: AutoRefreshAuthConfig;
+  autoRefreshStatus: AutoRefreshStatus | null;
+  runningKeepAlive?: boolean;
   accounts: AccountRecord[];
   initialTab?: SettingsTab;
   onClose: () => void;
   onSave: (next: {
     cardAppearance: CardAppearance;
     trayAppearance: TrayAppearance;
+    autoRefreshAuth: AutoRefreshAuthConfig;
   }) => void | Promise<void>;
+  onRunKeepAliveNow?: () => void | Promise<void>;
   onReauthorize?: (account: AccountRecord) => void;
 }
 
@@ -69,7 +82,7 @@ function isAntigravityMissingWeekly(
   );
 }
 
-const SETTINGS_TABS: readonly SettingsTab[] = ["card", "tray"];
+const SETTINGS_TABS: readonly SettingsTab[] = ["card", "tray", "auth"];
 
 function exampleAccount(
   provider: ProviderKind,
@@ -110,17 +123,30 @@ function exampleAccount(
 export function SettingsPage({
   appearance,
   trayAppearance,
+  autoRefreshAuth,
+  autoRefreshStatus,
+  runningKeepAlive = false,
   accounts,
   initialTab = "card",
   onClose,
   onSave,
+  onRunKeepAliveNow,
   onReauthorize,
 }: Props) {
   const { t } = useTranslation();
   const titleId = useId();
+  const drawerRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const drawer = drawerRef.current;
+    if (!drawer) return;
+    drawer.showModal();
+    return () => drawer.close();
+  }, []);
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   const [draft, setDraft] = useState(appearance);
   const [trayDraft, setTrayDraft] = useState(trayAppearance);
+  const [authDraft, setAuthDraft] =
+    useState<AutoRefreshAuthConfig>(autoRefreshAuth);
   const [provider, setProvider] = useState<ProviderKind>("codex");
   const [trayProvider, setTrayProvider] = useState<ProviderKind>("codex");
   const [previewAccountByProvider, setPreviewAccountByProvider] = useState<
@@ -154,7 +180,10 @@ export function SettingsPage({
       );
     });
   const trayDirty = !isTrayAppearanceEqual(trayAppearance, trayDraft);
-  const dirty = cardDirty || trayDirty;
+  const authDirty =
+    autoRefreshAuth.enabled !== authDraft.enabled ||
+    autoRefreshAuth.intervalMinutes !== authDraft.intervalMinutes;
+  const dirty = cardDirty || trayDirty || authDirty;
 
   const collectQuotaKeys = (targetProvider: ProviderKind) =>
     Array.from(
@@ -281,6 +310,7 @@ export function SettingsPage({
       await onSave({
         cardAppearance: draft,
         trayAppearance: trayDraft,
+        autoRefreshAuth: authDraft,
       });
       setConfirmLeave(false);
       if (andClose) onClose();
@@ -302,19 +332,37 @@ export function SettingsPage({
   };
 
   return (
-    <main className="settings-shell">
+    <dialog
+      ref={drawerRef}
+      className="settings-shell"
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!saving) {
+          if (dirty) setConfirmLeave(true);
+          else onClose();
+        }
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !saving) {
+          if (dirty) setConfirmLeave(true);
+          else onClose();
+        }
+      }}
+    >
       <section className="card-settings" aria-labelledby={titleId}>
         <header className="settings-page-header">
           <div className="settings-header-left">
             <button
               type="button"
-              className="icon-btn"
+              className="icon-btn settings-close-btn"
+              aria-label={t("cancel")}
+              disabled={saving}
               onClick={() => (dirty ? setConfirmLeave(true) : onClose())}
             >
-              <ArrowLeft size={15} aria-hidden="true" />
-              {t("cardStyle.back")}
+              <X size={18} aria-hidden="true" />
             </button>
-            <h1 id={titleId}>{t("cardStyle.title")}</h1>
+            <h1 id={titleId}>{t("toolbarSettings")}</h1>
           </div>
           <div className="settings-header-right">
             <div
@@ -324,13 +372,15 @@ export function SettingsPage({
               onKeyDown={(event) => {
                 const index = SETTINGS_TABS.indexOf(activeTab);
                 const next =
-                  event.key === "ArrowLeft" || event.key === "ArrowRight"
-                    ? 1 - index
-                    : event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? 1
-                        : undefined;
+                  event.key === "ArrowLeft"
+                    ? (index + SETTINGS_TABS.length - 1) % SETTINGS_TABS.length
+                    : event.key === "ArrowRight"
+                      ? (index + 1) % SETTINGS_TABS.length
+                      : event.key === "Home"
+                        ? 0
+                        : event.key === "End"
+                          ? SETTINGS_TABS.length - 1
+                          : undefined;
                 if (next === undefined) return;
                 event.preventDefault();
                 const value = SETTINGS_TABS[next];
@@ -350,17 +400,19 @@ export function SettingsPage({
                   onClick={() => setActiveTab(tab)}
                 >
                   {t(
-                    tab === "card" ? "cardStyle.tabCard" : "cardStyle.tabTray",
+                    tab === "card"
+                      ? "cardStyle.tabCard"
+                      : tab === "tray"
+                        ? "cardStyle.tabTray"
+                        : "cardStyle.tabAuth",
                   )}
                 </button>
               ))}
             </div>
             <button
               type="button"
-              className={`primary-cta settings-save-btn${dirty ? " is-dirty" : " is-hidden"}`}
+              className="primary-cta settings-save-btn"
               title={dirty ? t("cardStyle.unsaved") : undefined}
-              tabIndex={dirty ? 0 : -1}
-              aria-hidden={!dirty}
               disabled={!dirty || saving}
               onClick={() => void handleSave()}
             >
@@ -437,7 +489,10 @@ export function SettingsPage({
             className="card-settings-body"
           >
             <h2>{t("cardStyle.allCards")}</h2>
-            <p className="card-style-hint">{t("cardStyle.fixedIdentity")}</p>
+            <details className="settings-help">
+              <summary>{t("cardStyle.displayHelp")}</summary>
+              <p className="card-style-hint">{t("cardStyle.fixedIdentity")}</p>
+            </details>
             <div className="card-style-fields">
               <fieldset>
                 <legend>{t("cardStyle.actions")}</legend>
@@ -459,51 +514,23 @@ export function SettingsPage({
             <h2 className="settings-provider-heading">
               {t("cardStyle.providerQuota")}
             </h2>
-            <div
-              className="card-style-providers"
-              role="tablist"
-              aria-label={t("cardStyle.provider")}
-              onKeyDown={(event) => {
-                const index = PROVIDER_ORDER.indexOf(provider);
-                const last = PROVIDER_ORDER.length - 1;
-                const next = {
-                  ArrowLeft: index === 0 ? last : index - 1,
-                  ArrowRight: index === last ? 0 : index + 1,
-                  Home: 0,
-                  End: last,
-                }[event.key];
-                if (next === undefined) return;
-                event.preventDefault();
-                const value = PROVIDER_ORDER[next];
-                setProvider(value);
-                document
-                  .getElementById(`${titleId}-provider-${value}`)
-                  ?.focus();
-              }}
-            >
-              {PROVIDER_ORDER.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="tab"
-                  id={`${titleId}-provider-${value}`}
-                  aria-selected={provider === value}
-                  aria-controls={
-                    provider === value ? `${titleId}-provider-panel` : undefined
-                  }
-                  tabIndex={provider === value ? 0 : -1}
-                  onClick={() => setProvider(value)}
-                >
-                  <ProviderIcon provider={value} size={15} />
-                  {t(`providerTitle_${value}`)}
-                </button>
-              ))}
+            <div className="settings-provider-picker">
+              <span>{t("cardStyle.provider")}</span>
+              <SelectMenu
+                label={t("cardStyle.provider")}
+                value={provider}
+                onChange={(value) => setProvider(value as ProviderKind)}
+                options={PROVIDER_ORDER.map((value) => ({
+                  value,
+                  label: t(`providerTitle_${value}`),
+                }))}
+              />
             </div>
             <div
               id={`${titleId}-provider-panel`}
               className="settings-provider-panel"
-              role="tabpanel"
-              aria-labelledby={`${titleId}-provider-${provider}`}
+              role="region"
+              aria-label={t(`providerTitle_${provider}`)}
             >
               <fieldset className="card-style-quota">
                 <legend>{t("cardStyle.quota")}</legend>
@@ -681,7 +708,7 @@ export function SettingsPage({
               </section>
             </div>
           </div>
-        ) : (
+        ) : activeTab === "tray" ? (
           <div
             id={`${titleId}-tabpanel-tray`}
             role="tabpanel"
@@ -930,6 +957,152 @@ export function SettingsPage({
               </section>
             </div>
           </div>
+        ) : null}
+
+        {activeTab === "auth" && (
+          <div
+            className="card-settings-body"
+            id={`${titleId}-tabpanel-auth`}
+            role="tabpanel"
+            aria-labelledby={`${titleId}-tab-auth`}
+          >
+            <h2>{t("autoRefresh.title")}</h2>
+            <p className="card-style-hint">{t("autoRefresh.hint")}</p>
+
+            <div className="auth-keepalive-grid">
+              <div className="auth-keepalive-controls">
+                <label className="auth-toggle-card">
+                  <div className="auth-toggle-copy">
+                    <span className="auth-toggle-title">
+                      {t("autoRefresh.enableLabel")}
+                    </span>
+                    <span className="auth-toggle-desc">
+                      {t("autoRefresh.enableDesc")}
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    className="auth-toggle-switch"
+                    checked={authDraft.enabled}
+                    onChange={(event) => {
+                      const enabled = event.currentTarget.checked;
+                      setAuthDraft((prev) => ({ ...prev, enabled }));
+                    }}
+                  />
+                </label>
+
+                <fieldset
+                  className="auth-interval-fieldset"
+                  disabled={!authDraft.enabled}
+                >
+                  <legend>{t("autoRefresh.intervalTitle")}</legend>
+                  <div className="card-style-option-grid">
+                    {AUTO_REFRESH_INTERVALS.map((minutes) => (
+                      <label key={minutes} className="card-style-option">
+                        <input
+                          type="radio"
+                          name="auto-refresh-interval"
+                          value={minutes}
+                          checked={authDraft.intervalMinutes === minutes}
+                          onChange={() =>
+                            setAuthDraft((prev) => ({
+                              ...prev,
+                              intervalMinutes: minutes,
+                            }))
+                          }
+                        />
+                        <span>{t(`autoRefresh.interval_${minutes}`)}</span>
+                        <small>
+                          {t(`autoRefresh.interval_${minutes}Hint`)}
+                        </small>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              </div>
+
+              <aside className="auth-status-panel">
+                <div className="auth-status-head">
+                  <span
+                    className={`auth-status-pill${authDraft.enabled ? " is-active" : ""}`}
+                  >
+                    {authDraft.enabled ? (
+                      <ShieldCheck size={14} aria-hidden="true" />
+                    ) : (
+                      <ShieldOff size={14} aria-hidden="true" />
+                    )}
+                    {t(
+                      authDraft.enabled
+                        ? "autoRefresh.statusActive"
+                        : "autoRefresh.statusPaused",
+                    )}
+                  </span>
+                </div>
+
+                <div className="auth-status-metrics">
+                  <div className="auth-status-metric">
+                    <span className="auth-status-metric-label">
+                      {t("autoRefresh.protectedCount")}
+                    </span>
+                    <span className="auth-status-metric-value is-good">
+                      {accounts.filter((a) => !a.authExpired).length}
+                    </span>
+                  </div>
+                  <div className="auth-status-metric">
+                    <span className="auth-status-metric-label">
+                      {t("autoRefresh.expiredCount")}
+                    </span>
+                    <span
+                      className={`auth-status-metric-value${accounts.some((a) => a.authExpired) ? " is-warn" : ""}`}
+                    >
+                      {accounts.filter((a) => a.authExpired).length}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="auth-status-meta">
+                  <span>{t("autoRefresh.lastRun")}</span>
+                  <strong>
+                    {autoRefreshStatus?.lastRunAt
+                      ? new Date(
+                          autoRefreshStatus.lastRunAt,
+                        ).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                          second: "2-digit",
+                        })
+                      : t("autoRefresh.neverRun")}
+                  </strong>
+                </div>
+
+                {onRunKeepAliveNow && (
+                  <button
+                    type="button"
+                    className="icon-btn auth-run-now-btn"
+                    disabled={runningKeepAlive}
+                    onClick={() => void onRunKeepAliveNow()}
+                  >
+                    <RefreshCw
+                      size={13}
+                      className={runningKeepAlive ? "spin" : ""}
+                      aria-hidden="true"
+                    />
+                    {t(
+                      runningKeepAlive
+                        ? "autoRefresh.runningNow"
+                        : "autoRefresh.runNow",
+                    )}
+                  </button>
+                )}
+
+                {accounts.some((a) => a.authExpired) && (
+                  <p className="auth-expired-note">
+                    {t("autoRefresh.expiredTip")}
+                  </p>
+                )}
+              </aside>
+            </div>
+          </div>
         )}
 
         <div className="card-settings-footer">
@@ -940,18 +1113,24 @@ export function SettingsPage({
             onClick={() => {
               if (activeTab === "tray") {
                 setTrayDraft({});
+              } else if (activeTab === "auth") {
+                setAuthDraft(DEFAULT_AUTO_REFRESH_AUTH);
               } else {
                 setDraft({});
               }
             }}
           >
-            {activeTab === "tray" ? t("trayStyle.reset") : t("cardStyle.reset")}
+            {activeTab === "tray"
+              ? t("trayStyle.reset")
+              : activeTab === "auth"
+                ? t("autoRefresh.reset")
+                : t("cardStyle.reset")}
           </button>
           <span className="settings-save-status" role="status">
             {dirty ? t("cardStyle.unsaved") : null}
           </span>
         </div>
       </section>
-    </main>
+    </dialog>
   );
 }

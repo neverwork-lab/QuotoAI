@@ -22,6 +22,8 @@ const NONCE_LEN: usize = 12;
 struct RegistryFile {
     #[serde(default)]
     accounts: Vec<AccountRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    ignored_local_ids: Vec<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -34,6 +36,26 @@ struct SecretMap {
 pub struct Vault {
     dir: PathBuf,
     master_key: [u8; 32],
+}
+
+/// Preferences are independent of credential/network operations.
+pub struct PreferencesStore {
+    path: PathBuf,
+}
+
+impl PreferencesStore {
+    pub fn load(&self) -> Result<Option<Value>> {
+        if !self.path.exists() {
+            return Ok(None);
+        }
+        let raw = fs::read_to_string(&self.path)?;
+        Ok(Some(serde_json::from_str(&raw)?))
+    }
+
+    pub fn save(&self, preferences: &Value) -> Result<()> {
+        let raw = serde_json::to_string_pretty(preferences)?;
+        atomic_write(&self.path, raw.as_bytes())
+    }
 }
 
 impl Vault {
@@ -119,23 +141,19 @@ impl Vault {
         self.dir.join("vault.enc")
     }
 
-    fn preferences_path(&self) -> PathBuf {
-        self.dir.join("preferences.json")
+    pub fn preferences_store(&self) -> PreferencesStore {
+        PreferencesStore {
+            path: self.dir.join("preferences.json"),
+        }
     }
 
     pub fn load_preferences(&self) -> Result<Option<Value>> {
-        let path = self.preferences_path();
-        if !path.exists() {
-            return Ok(None);
-        }
-        let raw = fs::read_to_string(path)?;
-        let value: Value = serde_json::from_str(&raw)?;
-        Ok(Some(value))
+        self.preferences_store().load()
     }
 
+    #[cfg(test)]
     pub fn save_preferences(&self, preferences: &Value) -> Result<()> {
-        let raw = serde_json::to_string_pretty(preferences)?;
-        atomic_write(&self.preferences_path(), raw.as_bytes())
+        self.preferences_store().save(preferences)
     }
 
     /// Distinguishes a new installation from an existing empty registry.
@@ -165,8 +183,26 @@ impl Vault {
     }
 
     pub fn save_accounts(&self, accounts: &[AccountRecord]) -> Result<()> {
+        self.save_registry(accounts, None)
+    }
+
+    pub fn ignored_local_ids(&self) -> Result<Vec<String>> {
+        let path = self.registry_path();
+        if !path.try_exists()? {
+            return Ok(Vec::new());
+        }
+        Ok(serde_json::from_slice::<RegistryFile>(&fs::read(path)?)?.ignored_local_ids)
+    }
+
+    pub fn save_registry(&self, accounts: &[AccountRecord], removed: Option<&str>) -> Result<()> {
+        let mut ignored_local_ids = self.ignored_local_ids()?;
+        if let Some(id) = removed {
+            ignored_local_ids.push(id.to_owned());
+        }
+        ignored_local_ids.retain(|id| !accounts.iter().any(|a| &a.id == id));
         let reg = RegistryFile {
             accounts: accounts.to_vec(),
+            ignored_local_ids,
         };
         let raw = serde_json::to_string_pretty(&reg)?;
         atomic_write(&self.registry_path(), raw.as_bytes())
@@ -417,6 +453,24 @@ mod tests {
         if let Ok(entry) = keyring::Entry::new(service, &test_user) {
             let _ = entry.delete_credential();
         }
+    }
+
+    #[tokio::test]
+    async fn preferences_save_while_account_store_locked() {
+        let dir = tempdir().unwrap();
+        let vault = Vault::test_vault(dir.path().to_path_buf());
+        let preferences = tokio::sync::Mutex::new(vault.preferences_store());
+        let accounts = tokio::sync::Mutex::new(vault);
+        let busy_refresh = accounts.lock().await;
+        let expected = serde_json::json!({"cardAppearance": {"actions": ["edit"]}});
+        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            let store = preferences.lock().await;
+            store.save(&expected).unwrap();
+            assert_eq!(store.load().unwrap(), Some(expected.clone()));
+        })
+        .await
+        .expect("preferences must not wait for the account refresh lock");
+        assert_eq!(busy_refresh.load_preferences().unwrap(), Some(expected));
     }
 
     #[test]
