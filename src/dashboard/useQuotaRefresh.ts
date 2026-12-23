@@ -12,8 +12,8 @@ const FOCUS_REFRESH_COOLDOWN_MS = 30_000;
 const MAX_BACKOFF_MS = 30 * 60 * 1000;
 
 interface Options {
-  accountCount: number;
   enabled: boolean;
+  accountCount: number;
   canRefresh: () => boolean;
   refreshQuotas: () => Promise<AccountRecord[] | void>;
   reloadAccounts: () => Promise<AccountRecord[]>;
@@ -28,8 +28,8 @@ function nextBackoffMs(previous: number): number {
 }
 
 export function useQuotaRefresh({
-  accountCount,
   enabled,
+  accountCount,
   canRefresh,
   refreshQuotas,
   reloadAccounts,
@@ -48,11 +48,14 @@ export function useQuotaRefresh({
   // Let timer and focus handlers read the latest count without restarting polling.
   accountsCountRef.current = accountCount;
   prefsRef.current = quotaRefresh;
-
   const runQuotaRefresh = useCallback(
     async (opts: { silent: boolean; force: boolean }) => {
       if (!enabled || !canRefresh()) return;
-      if (refreshInFlightRef.current) return;
+      if (refreshInFlightRef.current) {
+        // A manual click can reveal progress of an existing background request.
+        if (!opts.silent) setRefreshing(true);
+        return;
+      }
       const now = Date.now();
       if (!opts.force && now < backoffUntilRef.current) {
         return;
@@ -65,7 +68,7 @@ export function useQuotaRefresh({
       }
 
       refreshInFlightRef.current = true;
-      setRefreshing(true);
+      setRefreshing(!opts.silent);
       try {
         const accounts = await refreshQuotas();
         lastRefreshAtRef.current = Date.now();
@@ -94,6 +97,8 @@ export function useQuotaRefresh({
           showError(message);
         }
       } finally {
+        // Failed requests also cool down before focus can trigger another attempt.
+        lastRefreshAtRef.current = Date.now();
         refreshInFlightRef.current = false;
         setRefreshing(false);
       }
@@ -106,11 +111,9 @@ export function useQuotaRefresh({
     if (!enabled) return;
     let cancelled = false;
     reloadAccounts()
-      .then((list) => {
+      .then(() => {
         if (cancelled) return;
-        if (list.length > 0) {
-          void runQuotaRefresh({ silent: true, force: true });
-        }
+        void runQuotaRefresh({ silent: true, force: true });
       })
       .catch((err) => {
         if (!cancelled) showError(formatErrorMessage(err));

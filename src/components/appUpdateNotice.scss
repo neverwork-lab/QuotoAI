@@ -4,10 +4,17 @@
   justify-content: space-between;
   align-items: center;
   gap: 10px 14px;
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border-subtle));
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--accent) 8%, var(--bg-card));
+  padding: 11px 15px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
+  border-radius: 14px;
+  background:
+    radial-gradient(
+      280px circle at 0% 50%,
+      rgba(56, 189, 248, 0.12),
+      transparent 70%
+    ),
+    var(--bg-card-elevated);
+  box-shadow: var(--highlight-top), var(--shadow-card);
   font-size: 13px;
 }
 

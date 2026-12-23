@@ -27,8 +27,7 @@ pub struct LocalScanResult {
 
 #[tauri::command]
 pub async fn load_preferences(state: State<'_, AppState>) -> Result<Option<Value>> {
-    let vault = state.vault.lock().await;
-    vault.load_preferences()
+    state.preferences.lock().await.load()
 }
 
 #[tauri::command]
@@ -37,10 +36,9 @@ pub async fn save_preferences(
     preferences: Value,
     state: State<'_, AppState>,
 ) -> Result<()> {
-    let vault = state.vault.lock().await;
-    vault.save_preferences(&preferences)?;
-    let accounts = vault.load_accounts().unwrap_or_default();
-    crate::tray::sync_preferences(&app, &preferences, &accounts);
+    state.preferences.lock().await.save(&preferences)?;
+    crate::tray::sync_preferences(&app, &preferences);
+    crate::keep_alive::notify_config_changed(&state);
     Ok(())
 }
 
@@ -94,15 +92,113 @@ pub struct DesktopSwitchResult {
     status: &'static str,
 }
 
+// Shared by both windows. Reject a second request before it queues behind the vault.
+#[cfg(windows)]
+static AG_SWITCH: tokio::sync::Mutex<u64> = tokio::sync::Mutex::const_new(0);
+
+#[cfg(windows)]
+fn switch_log(app: &AppHandle, generation: u64, event: &str) {
+    use std::io::Write;
+    use tauri::Manager;
+    let Ok(dir) = app.path().app_log_dir() else {
+        return;
+    };
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let path = dir.join("antigravity-switch.log");
+    let reset = path.metadata().is_ok_and(|m| m.len() >= 128 * 1024);
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(!reset)
+        .truncate(reset)
+        .open(path)
+    {
+        let _ = writeln!(
+            file,
+            "{} app_pid={} switch={} {}",
+            chrono::Utc::now().to_rfc3339(),
+            std::process::id(),
+            generation,
+            event
+        );
+    }
+}
+
+#[cfg(windows)]
+fn monitor_antigravity(
+    app: AppHandle,
+    generation: u64,
+    target: String,
+    stamp: Option<std::time::SystemTime>,
+) {
+    use tauri::{Emitter, Manager};
+    tauri::async_runtime::spawn(async move {
+        let start = tokio::time::Instant::now();
+        let mut last_stamp = stamp;
+        for delay in [10, 30, 60, 120, 300] {
+            tokio::time::sleep_until(start + std::time::Duration::from_secs(delay)).await;
+            let state = app.state::<AppState>();
+            let vault = state.vault.lock().await;
+            let Ok(active) = AG_SWITCH.try_lock() else {
+                return;
+            };
+            if *active != generation {
+                return;
+            }
+            let next_stamp = providers::antigravity::desktop::relaunch_stamp();
+            if next_stamp != last_stamp {
+                switch_log(&app, generation, "powertools_relaunch_log_changed");
+                last_stamp = next_stamp;
+            }
+            let Ok(mut accounts) = vault.load_accounts() else {
+                continue;
+            };
+            if !accounts.iter().any(|a| a.id == target) {
+                return;
+            }
+            let Ok((identity, secret)) = providers::antigravity::import_local() else {
+                switch_log(&app, generation, "session_unavailable");
+                continue;
+            };
+            let current = antigravity_index(&vault, &accounts, &identity.email, &secret);
+            if current.is_none() && identity.email == "antigravity@gmail.com" {
+                continue;
+            }
+            if current.is_some_and(|i| accounts[i].id == target) {
+                switch_log(
+                    &app,
+                    generation,
+                    &format!("check={delay}s account=unchanged"),
+                );
+                continue;
+            }
+            switch_log(&app, generation, &format!("check={delay}s account=changed"));
+            for (i, account) in accounts.iter_mut().enumerate() {
+                if account.provider == ProviderKind::Antigravity {
+                    account.is_current = current == Some(i);
+                }
+            }
+            if vault.save_accounts(&accounts).is_ok() {
+                crate::tray::sync_accounts(&app, &accounts);
+            }
+            let _ = app.emit("antigravity-login-changed", ());
+            return;
+        }
+    });
+}
+
 #[tauri::command]
 pub async fn switch_antigravity_account(
+    window: tauri::WebviewWindow,
     app: AppHandle,
     account_id: String,
     state: State<'_, AppState>,
 ) -> Result<DesktopSwitchResult> {
     #[cfg(not(windows))]
     {
-        let _ = (&app, account_id, state);
+        let _ = (&app, account_id, state, window);
         Err(AppError::Invalid(
             "Antigravity switching is available on Windows".into(),
         ))
@@ -111,6 +207,20 @@ pub async fn switch_antigravity_account(
     {
         use providers::antigravity::desktop;
 
+        let mut generation = AG_SWITCH.try_lock().map_err(|_| {
+            AppError::Invalid("Antigravity 正在切换账号，请等待当前切换完成".into())
+        })?;
+
+        let stamp = desktop::relaunch_stamp();
+        // The IDE may briefly remove its session while changing accounts.
+        let mut session = providers::antigravity::import_local();
+        for delay in [200, 400, 800, 1200] {
+            if !matches!(session, Err(AppError::NotFound(_))) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+            session = providers::antigravity::import_local();
+        }
         let vault = state.vault.lock().await;
         let mut accounts = vault.load_accounts()?;
         let target_email = accounts
@@ -123,19 +233,8 @@ pub async fn switch_antigravity_account(
         let saved = vault
             .get_secret(&account_id)?
             .ok_or_else(|| AppError::NotFound(account_id.clone()))?;
-        if let Some(live) = providers::antigravity::live_refresh_token()
-            && saved["token"]["refresh_token"].as_str() == Some(live.as_str())
-        {
-            sync_live_current_flags(&vault, &mut accounts);
-            vault.save_accounts(&accounts)?;
-            crate::tray::sync_accounts(&app, &accounts);
-            return Ok(DesktopSwitchResult {
-                accounts,
-                status: "switched",
-            });
-        }
-        let live_secret = match providers::antigravity::import_local() {
-            Ok((_, secret)) => Some(secret),
+        let (identity, live_secret) = match session {
+            Ok(snapshot) => snapshot,
             Err(AppError::NotFound(_)) => {
                 return Ok(DesktopSwitchResult {
                     accounts,
@@ -144,11 +243,31 @@ pub async fn switch_antigravity_account(
             }
             Err(error) => return Err(error),
         };
-        // Keep the currently signed-in session in vault before overwriting the IDE.
-        if let Some(secret) = live_secret.as_ref() {
-            persist_antigravity_live_backup(&vault, &mut accounts, secret)?;
+        if antigravity_index(&vault, &accounts, &identity.email, &live_secret)
+            .is_some_and(|i| accounts[i].id == account_id)
+            && desktop::profile_matches(&target_email)
+        {
+            sync_live_current_flags(&vault, &mut accounts);
+            let current = accounts.iter().any(|a| a.id == account_id && a.is_current);
+            vault.save_accounts(&accounts)?;
+            crate::tray::sync_accounts(&app, &accounts);
+            return Ok(DesktopSwitchResult {
+                accounts,
+                status: if current { "switched" } else { "unconfirmed" },
+            });
         }
+        persist_antigravity_live_backup(&vault, &mut accounts, &live_secret)?;
         let (credential_identity, _) = providers::antigravity::account_from_bundle(&saved, false)?;
+        if credential_identity.email != "antigravity@gmail.com"
+            && target_email != "antigravity@gmail.com"
+            && !credential_identity
+                .email
+                .eq_ignore_ascii_case(&target_email)
+        {
+            return Err(AppError::Invalid(
+                "Antigravity 授权与目标账号不一致，请重新授权".into(),
+            ));
+        }
         let expected_email = if credential_identity.email == "antigravity@gmail.com" {
             target_email
         } else {
@@ -173,7 +292,21 @@ pub async fn switch_antigravity_account(
         };
         // A refresh can rotate the token. Save it before touching the IDE.
         vault.set_secret(&account_id, grant.clone())?;
-        let confirmed = desktop::switch(&grant).await?;
+        *generation = generation.wrapping_add(1);
+        switch_log(&app, *generation, &format!("source={}", window.label()));
+        let (confirmed, pid) = desktop::switch(&grant, &live_secret, stamp)
+            .await
+            .inspect_err(|_| {
+                switch_log(
+                    &app,
+                    *generation,
+                    if desktop::relaunch_stamp() != stamp {
+                        "cancelled_relaunch_detected"
+                    } else {
+                        "switch_failed"
+                    },
+                );
+            })?;
         if confirmed {
             if let Some(target) = accounts.iter_mut().find(|account| account.id == account_id) {
                 target.auth_expired = false;
@@ -185,6 +318,15 @@ pub async fn switch_antigravity_account(
         sync_live_current_flags(&vault, &mut accounts);
         vault.save_accounts(&accounts)?;
         crate::tray::sync_accounts(&app, &accounts);
+        let confirmed = confirmed && accounts.iter().any(|a| a.id == account_id && a.is_current);
+        switch_log(
+            &app,
+            *generation,
+            &format!("desktop_pid={pid} confirmed={confirmed}"),
+        );
+        if confirmed {
+            monitor_antigravity(app.clone(), *generation, account_id, stamp);
+        }
         Ok(DesktopSwitchResult {
             accounts,
             status: if confirmed { "switched" } else { "unconfirmed" },
@@ -348,9 +490,12 @@ fn persist_antigravity_live_backup(
                 })
                 .unwrap_or(false)
         });
-        let matches_identity = account.id == identity.id
-            || (identity.email != "antigravity@gmail.com" && account.email == identity.email);
-        if !(matches_token || matches_identity) {
+        let matches_identity = if identity.email.eq_ignore_ascii_case("antigravity@gmail.com") {
+            matches_token
+        } else {
+            account.email.eq_ignore_ascii_case(&identity.email)
+        };
+        if !matches_identity {
             continue;
         }
         if let Some(mut stored) = saved_secret {
@@ -388,7 +533,7 @@ async fn scan(http: &reqwest::Client, vault: &Vault) -> Result<LocalScanResult> 
     let mut discovered_count = 0;
     for provider in DISCOVERABLE_PROVIDERS {
         if let Ok((mut account, mut secret)) = discover_local(http, provider).await {
-            resolve_codex_id(vault, &mut account, &secret)?;
+            resolve_local_id(vault, &mut account, &secret)?;
             prefer_stored_secret_for_local_session(vault, &account, &mut secret)?;
             refresh_account_quota(http, &mut account, &mut secret).await;
             upsert(&mut accounts, &mut account);
@@ -404,6 +549,30 @@ async fn scan(http: &reqwest::Client, vault: &Vault) -> Result<LocalScanResult> 
     })
 }
 
+fn should_add_local(
+    vault: &Vault,
+    accounts: &[AccountRecord],
+    live: &AccountRecord,
+) -> Result<bool> {
+    let placeholder = match live.provider {
+        ProviderKind::Antigravity => "antigravity@gmail.com",
+        ProviderKind::Codex => "codex@example.com",
+        ProviderKind::Claude => "claude@example.com",
+        ProviderKind::Cursor => "cursor@example.com",
+        ProviderKind::Copilot => "octocat@github.com",
+        ProviderKind::Muse => return Ok(false),
+    };
+    Ok(!live.email.trim().is_empty()
+        && !live.email.eq_ignore_ascii_case(placeholder)
+        && !accounts.iter().any(|a| {
+            a.id == live.id
+                || (live.provider != ProviderKind::Codex
+                    && a.provider == live.provider
+                    && a.email.eq_ignore_ascii_case(&live.email))
+        })
+        && !vault.ignored_local_ids()?.contains(&live.id))
+}
+
 #[tauri::command]
 pub async fn refresh_all_quotas(
     app: AppHandle,
@@ -415,17 +584,20 @@ pub async fn refresh_all_quotas(
     let mut accounts = vault.load_accounts()?;
     dedup_accounts(&mut accounts);
 
-    // A quota refresh may update credentials for managed accounts. Explicit
-    // scan and import commands handle adding accounts to the registry.
+    // Include providers with no saved accounts so their first login is detected.
     for provider in DISCOVERABLE_PROVIDERS {
-        if !accounts.iter().any(|account| account.provider == provider) {
-            continue;
-        }
         if let Ok((mut live, mut secret)) = discover_local(&state.http, provider).await {
-            resolve_codex_id(&vault, &mut live, &secret)?;
-            if accounts.iter().any(|account| account.id == live.id) {
+            resolve_local_id(&vault, &mut live, &secret)?;
+            if let Some(saved) = accounts.iter().find(|account| account.id == live.id) {
+                if provider != ProviderKind::Codex && !saved.email.eq_ignore_ascii_case(&live.email)
+                {
+                    continue;
+                }
                 prefer_stored_secret_for_local_session(&vault, &live, &mut secret)?;
                 vault.set_secret(&live.id, secret)?;
+            } else if should_add_local(&vault, &accounts, &live)? {
+                vault.set_secret(&live.id, secret)?;
+                accounts.push(live);
             }
         }
     }
@@ -480,6 +652,87 @@ pub async fn refresh_all_quotas(
     Ok(accounts)
 }
 
+/// Runs a background keep-alive pass to proactively refresh expiring tokens
+/// and persist rotated refresh tokens even while the app is minimized to tray.
+pub async fn run_background_keep_alive(
+    app: &AppHandle,
+    state: &AppState,
+) -> Result<(usize, usize)> {
+    let vault = state.vault.lock().await;
+    let mut accounts = vault.load_accounts()?;
+    if accounts.is_empty() {
+        return Ok((0, 0));
+    }
+    dedup_accounts(&mut accounts);
+
+    // Pick up any freshly re-authorized local sessions before refreshing.
+    let mut locally_refreshed = std::collections::HashSet::new();
+    for provider in DISCOVERABLE_PROVIDERS {
+        if !accounts.iter().any(|account| account.provider == provider) {
+            continue;
+        }
+        if let Ok((mut live, mut secret)) = discover_local(&state.http, provider).await {
+            resolve_local_id(&vault, &mut live, &secret)?;
+            if accounts.iter().any(|account| account.id == live.id) {
+                prefer_stored_secret_for_local_session(&vault, &live, &mut secret)?;
+                vault.set_secret(&live.id, secret)?;
+                locally_refreshed.insert(live.id);
+            }
+        }
+    }
+
+    let mut refreshed_count = 0usize;
+    let mut expired_count = 0usize;
+    let mut previous_ids = Vec::new();
+    let mut occupied: std::collections::HashSet<_> =
+        accounts.iter().map(|account| account.id.clone()).collect();
+
+    for account in &mut accounts {
+        // Avoid hammering revoked refresh tokens unless a fresh local session appeared.
+        if account.auth_expired && !locally_refreshed.contains(&account.id) {
+            expired_count += 1;
+            continue;
+        }
+        let Some(mut secret) = vault.get_secret(&account.id)? else {
+            account.stale = true;
+            account.auth_expired = true;
+            account.last_error = Some("Missing stored credential".into());
+            expired_count += 1;
+            continue;
+        };
+        let previous_id = account.id.clone();
+        if account.provider == ProviderKind::Antigravity && account.email == "antigravity@gmail.com"
+        {
+            let previous = account.clone();
+            providers::antigravity::resolve_userinfo(&state.http, account, &mut secret).await;
+            if account.id != previous_id && !occupied.insert(account.id.clone()) {
+                *account = previous;
+            }
+        }
+        refresh_account_quota(&state.http, account, &mut secret).await;
+        if account.id != previous_id {
+            previous_ids.push(previous_id);
+        }
+        vault.set_secret(&account.id, secret)?;
+        if account.auth_expired {
+            expired_count += 1;
+        } else {
+            refreshed_count += 1;
+        }
+    }
+
+    dedup_accounts(&mut accounts);
+    sync_live_current_flags(&vault, &mut accounts);
+    vault.save_accounts(&accounts)?;
+    for id in previous_ids {
+        if !accounts.iter().any(|account| account.id == id) {
+            vault.delete_secret(&id)?;
+        }
+    }
+    crate::tray::sync_accounts(app, &accounts);
+    Ok((refreshed_count, expired_count))
+}
+
 #[tauri::command]
 pub async fn import_local_account(
     app: AppHandle,
@@ -488,7 +741,7 @@ pub async fn import_local_account(
 ) -> Result<AccountRecord> {
     let vault = state.vault.lock().await;
     let (mut account, mut secret) = discover_local(&state.http, provider).await?;
-    resolve_codex_id(&vault, &mut account, &secret)?;
+    resolve_local_id(&vault, &mut account, &secret)?;
     prefer_stored_secret_for_local_session(&vault, &account, &mut secret)?;
     refresh_account_quota(&state.http, &mut account, &mut secret).await;
     save_import(&vault, &mut account, secret)?;
@@ -512,9 +765,24 @@ async fn discover_local(
 
 /// Keeps the legacy ID when it still identifies the same workspace.
 /// Reuses the full-identity ID after a collision so repeated imports stay stable.
-fn resolve_codex_id(vault: &Vault, account: &mut AccountRecord, secret: &Value) -> Result<()> {
+fn resolve_local_id(vault: &Vault, account: &mut AccountRecord, secret: &Value) -> Result<()> {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use sha2::{Digest, Sha256};
+
+    if account.provider == ProviderKind::Antigravity {
+        // Keep existing vault keys and settings, including legacy shortened IDs.
+        let records = vault.load_accounts()?;
+        if let Some(index) = antigravity_index(vault, &records, &account.email, secret) {
+            let existing = &records[index];
+            if existing.email.eq_ignore_ascii_case(&account.email)
+                || account.email == "antigravity@gmail.com"
+            {
+                account.id = existing.id.clone();
+                account.email = existing.email.clone();
+            }
+        }
+        return Ok(());
+    }
 
     if account.provider != ProviderKind::Codex {
         return Ok(());
@@ -551,7 +819,14 @@ fn prefer_stored_secret_for_local_session(
     };
     match account.provider {
         ProviderKind::Codex => {
-            if codex_refresh_time(&stored) > codex_refresh_time(live) {
+            let stored_exp = providers::codex::access_token_exp(&stored).unwrap_or(0);
+            let live_exp = providers::codex::access_token_exp(live).unwrap_or(0);
+            let stored_newer_by_jwt = stored_exp > live_exp;
+            let stored_newer_by_ts = stored_exp == live_exp
+                && codex_refresh_time(&stored).is_some()
+                && codex_refresh_time(live).is_some()
+                && codex_refresh_time(&stored) > codex_refresh_time(live);
+            if stored_newer_by_jwt || stored_newer_by_ts {
                 *live = stored;
             }
         }
@@ -685,7 +960,13 @@ pub async fn refresh_account_quota(
             if let Some(plan) = quota.updated_plan
                 && (!plan.is_empty() || account.plan.eq_ignore_ascii_case("free"))
             {
-                account.plan = plan;
+                // Preserve user-specified Pro sub-tiers (e.g. "Pro 100" / "Pro 200" / "Pro 500")
+                // when the provider only reports generic "Pro".
+                let keep_specific_pro = plan.eq_ignore_ascii_case("pro")
+                    && account.plan.trim().to_ascii_lowercase().starts_with("pro ");
+                if !keep_specific_pro {
+                    account.plan = plan;
+                }
             }
             if let Some(renewal) = quota.updated_renewal_date {
                 account.renewal_date = renewal;
@@ -744,7 +1025,7 @@ pub fn reauthorization_matches(
     candidate: &mut AccountRecord,
     secret: &Value,
 ) -> Result<bool> {
-    resolve_codex_id(vault, candidate, secret)?;
+    resolve_local_id(vault, candidate, secret)?;
     let Some(saved) = vault.get_secret(expected_id)? else {
         return Ok(false);
     };
@@ -835,7 +1116,7 @@ fn save_reauthorized_account(
 }
 
 fn save_import(vault: &Vault, account: &mut AccountRecord, secret: Value) -> Result<()> {
-    resolve_codex_id(vault, account, &secret)?;
+    resolve_local_id(vault, account, &secret)?;
     let mut accounts = vault.load_accounts()?;
     dedup_accounts(&mut accounts);
     if providers::antigravity::browser::is_browser_session(&secret)
@@ -953,7 +1234,11 @@ pub async fn delete_account(
         .filter(|a| a.id != account_id)
         .cloned()
         .collect();
-    vault.save_accounts(&remaining)?;
+    let ignored = original
+        .iter()
+        .find(|a| a.id == account_id)
+        .map(|a| a.id.as_str());
+    vault.save_registry(&remaining, ignored)?;
     // Restore the registry entry if its credential could not be removed.
     if let Err(err) = vault.delete_secret(&account_id) {
         vault.save_accounts(&original)?;
@@ -998,6 +1283,42 @@ pub async fn quota_history_count(state: State<'_, AppState>) -> Result<u64> {
 }
 
 /// Synchronizes each account's `is_current` badge against the actual live local client credentials.
+// Use one session snapshot. The generated ID is a truncated email and can collide.
+fn antigravity_index(
+    vault: &Vault,
+    accounts: &[AccountRecord],
+    email: &str,
+    secret: &Value,
+) -> Option<usize> {
+    let token = secret["token"]["refresh_token"]
+        .as_str()
+        .filter(|t| !t.is_empty());
+    let known = !email.is_empty() && !email.eq_ignore_ascii_case("antigravity@gmail.com");
+    let mut by_email = None;
+    for (i, account) in accounts.iter().enumerate() {
+        if account.provider != ProviderKind::Antigravity {
+            continue;
+        }
+        let same_email = known && account.email.eq_ignore_ascii_case(email);
+        if same_email && by_email.is_none() {
+            by_email = Some(i);
+        }
+        if known && !same_email && account.email != "antigravity@gmail.com" {
+            continue;
+        }
+        if token.is_some()
+            && vault
+                .get_secret(&account.id)
+                .ok()
+                .flatten()
+                .is_some_and(|s| s["token"]["refresh_token"].as_str() == token)
+        {
+            return Some(i);
+        }
+    }
+    by_email
+}
+
 fn sync_live_current_flags(vault: &Vault, accounts: &mut [AccountRecord]) -> bool {
     let mut changed = false;
     for provider in DISCOVERABLE_PROVIDERS {
@@ -1005,33 +1326,22 @@ fn sync_live_current_flags(vault: &Vault, accounts: &mut [AccountRecord]) -> boo
         if !has_provider {
             continue;
         }
-        let live = providers::import_local(provider)
+        let current = providers::import_local(provider)
             .ok()
             .and_then(|(mut record, secret)| {
-                resolve_codex_id(vault, &mut record, &secret).ok()?;
-                Some(record.id)
-            });
-        let live_ag_refresh = if provider == ProviderKind::Antigravity {
-            providers::antigravity::live_refresh_token()
-        } else {
-            None
-        };
-        for acc in accounts.iter_mut().filter(|a| a.provider == provider) {
-            let should_be_current = match &live {
-                Some(l) => {
-                    let same_id = acc.id == *l;
-                    let token_match = live_ag_refresh.as_deref().is_some_and(|rt| {
-                        vault
-                            .get_secret(&acc.id)
-                            .ok()
-                            .flatten()
-                            .and_then(|s| s["token"]["refresh_token"].as_str().map(|v| v == rt))
-                            .unwrap_or(false)
-                    });
-                    same_id || token_match
+                if provider == ProviderKind::Antigravity {
+                    return antigravity_index(vault, accounts, &record.email, &secret);
                 }
-                None => false,
-            };
+                resolve_local_id(vault, &mut record, &secret).ok()?;
+                accounts
+                    .iter()
+                    .position(|a| a.provider == provider && a.id == record.id)
+            });
+        for (index, acc) in accounts.iter_mut().enumerate() {
+            if acc.provider != provider {
+                continue;
+            }
+            let should_be_current = current == Some(index);
             if acc.is_current != should_be_current {
                 acc.is_current = should_be_current;
                 changed = true;
@@ -1064,6 +1374,40 @@ mod tests {
     use super::*;
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use serde_json::json;
+
+    #[test]
+    fn discovery_accepts_real_identities_and_distinct_codex_workspaces() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::test_vault(dir.path().into());
+        let (mut live, _) = codex_fixture("a");
+        for provider in DISCOVERABLE_PROVIDERS {
+            live.provider = provider;
+            assert!(should_add_local(&vault, &[], &live).unwrap());
+            let mut other = live.clone();
+            other.id.push_str("-other");
+            assert_eq!(
+                should_add_local(&vault, &[other], &live).unwrap(),
+                provider == ProviderKind::Codex
+            );
+        }
+    }
+
+    #[test]
+    fn local_discovery_respects_deletion_and_manual_reimport() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::test_vault(dir.path().into());
+        let (mut live, _) = codex_fixture("new");
+        live.provider = ProviderKind::Antigravity;
+        assert!(should_add_local(&vault, &[], &live).unwrap());
+        assert!(!should_add_local(&vault, std::slice::from_ref(&live), &live).unwrap());
+        vault.save_registry(&[], Some(&live.id)).unwrap();
+        vault.save_accounts(&[]).unwrap();
+        assert!(!should_add_local(&vault, &[], &live).unwrap());
+        vault.save_accounts(std::slice::from_ref(&live)).unwrap();
+        assert!(vault.ignored_local_ids().unwrap().is_empty());
+        live.email = "antigravity@gmail.com".into();
+        assert!(!should_add_local(&vault, &[], &live).unwrap());
+    }
 
     #[test]
     fn loads_legacy_expired_login_separately_from_other_refresh_errors() {
@@ -1170,16 +1514,49 @@ mod tests {
         assert_eq!(first.id, second.id);
         vault.set_secret(&first.id, original.clone()).unwrap();
 
-        resolve_codex_id(&vault, &mut second, &other).unwrap();
+        resolve_local_id(&vault, &mut second, &other).unwrap();
         assert_ne!(first.id, second.id);
         vault.set_secret(&second.id, other.clone()).unwrap();
 
         let (mut live, _) = codex_fixture("sharedprefix-account-two");
-        resolve_codex_id(&vault, &mut live, &other).unwrap();
+        resolve_local_id(&vault, &mut live, &other).unwrap();
         assert_eq!(live.id, second.id);
         assert_eq!(vault.get_secret(&first.id).unwrap(), Some(original));
         let mut records = vec![first, second];
         assert!(!dedup_accounts(&mut records));
+    }
+
+    #[test]
+    fn antigravity_uses_full_email_after_rotation_and_token_when_anonymous() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::test_vault(dir.path().into());
+        let first = json!({"id_token_email":"longaccountprefix1@example.com","token":{"refresh_token":"old"}});
+        let second = json!({"id_token_email":"longaccountprefix2@example.com","token":{"refresh_token":"other"}});
+        let (a, _) = providers::antigravity::account_from_bundle(&first, false).unwrap();
+        let (b, _) = providers::antigravity::account_from_bundle(&second, false).unwrap();
+        assert_ne!(a.id, b.id);
+        vault.set_secret(&a.id, first).unwrap();
+        vault.set_secret(&b.id, second).unwrap();
+        let accounts = [a, b];
+        let rotated = json!({"token":{"refresh_token":"rotated"}});
+        assert_eq!(
+            antigravity_index(
+                &vault,
+                &accounts,
+                "longaccountprefix2@EXAMPLE.COM",
+                &rotated
+            ),
+            Some(1)
+        );
+        let anonymous = json!({"token":{"refresh_token":"old"}});
+        assert_eq!(
+            antigravity_index(&vault, &accounts, "antigravity@gmail.com", &anonymous),
+            Some(0)
+        );
+        assert_eq!(
+            antigravity_index(&vault, &accounts, "unknown@example.com", &anonymous),
+            None
+        );
     }
 
     #[cfg(windows)]

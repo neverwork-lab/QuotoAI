@@ -1,5 +1,6 @@
 // Keep Rust command names and IPC argument shapes in one place.
 import { invoke } from "@tauri-apps/api/core";
+import type { FilterTab } from "../dashboard/accountSummary";
 import type { CardAppearance } from "../dashboard/cardAppearance";
 import type { SpendDisplayCurrency } from "../dashboard/accountSummary";
 import type { QuotaSnapshotPoint } from "../dashboard/quotaHistory";
@@ -12,9 +13,41 @@ import {
   ProviderKind,
 } from "../types/account";
 
+export interface AutoRefreshAuthConfig {
+  enabled: boolean;
+  intervalMinutes: number;
+}
+
+export interface AutoRefreshStatus {
+  enabled: boolean;
+  intervalMinutes: number;
+  lastRunAt: string | null;
+  refreshedCount: number;
+  expiredCount: number;
+}
+
+export const DEFAULT_AUTO_REFRESH_AUTH: AutoRefreshAuthConfig = {
+  enabled: true,
+  intervalMinutes: 30,
+};
+
+export function sanitizeAutoRefreshAuth(
+  raw?: Partial<AutoRefreshAuthConfig> | null,
+): AutoRefreshAuthConfig {
+  const enabled = raw?.enabled !== false;
+  const parsed = Number(raw?.intervalMinutes);
+  const intervalMinutes =
+    Number.isFinite(parsed) && parsed >= 5 && parsed <= 720
+      ? Math.round(parsed)
+      : DEFAULT_AUTO_REFRESH_AUTH.intervalMinutes;
+  return { enabled, intervalMinutes };
+}
+
 export interface AppPreferences {
   cardAppearance?: CardAppearance;
   trayAppearance?: TrayAppearance;
+  autoRefreshAuth?: AutoRefreshAuthConfig;
+  activeFilter?: FilterTab;
   dismissedUpdateVersion?: string | null;
   language?: "zh-CN" | "en";
   /** When true, homepage cards show full account names. */
@@ -199,4 +232,12 @@ export async function trayOpenMainWindow(
 
 export async function trayQuitApp(): Promise<void> {
   return invoke<void>("tray_quit_app");
+}
+
+export async function getAutoRefreshStatus(): Promise<AutoRefreshStatus> {
+  return invoke<AutoRefreshStatus>("get_auto_refresh_status");
+}
+
+export async function runAutoRefreshNow(): Promise<AutoRefreshStatus> {
+  return invoke<AutoRefreshStatus>("run_auto_refresh_now");
 }

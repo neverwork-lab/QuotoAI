@@ -21,7 +21,7 @@ const WHAM_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 const SUBSCRIPTIONS_URL: &str = "https://chatgpt.com/backend-api/subscriptions";
 const OPENAI_TOKEN_URL: &str = "https://auth.openai.com/oauth/token";
 /// Refresh access tokens that expire within this window during quota refresh / switch.
-const ACCESS_TOKEN_REFRESH_LEAD_SECS: i64 = 5 * 60;
+const ACCESS_TOKEN_REFRESH_LEAD_SECS: i64 = 30 * 60;
 
 pub fn auth_json_path() -> Result<PathBuf> {
     if let Some(home) = std::env::var_os("CODEX_HOME").filter(|value| !value.is_empty()) {
@@ -34,13 +34,92 @@ pub fn auth_json_path() -> Result<PathBuf> {
 
 /// Refresh token currently written to the live Codex Desktop / CLI auth.json.
 pub fn live_refresh_token() -> Option<String> {
-    let path = auth_json_path().ok()?;
-    let raw = fs::read_to_string(path).ok()?;
-    let credential: Value = serde_json::from_str(&raw).ok()?;
+    let credential = read_live_credential()?;
     credential["tokens"]["refresh_token"]
         .as_str()
         .filter(|token| !token.is_empty())
         .map(str::to_owned)
+}
+
+/// Reads the live Codex Desktop / CLI auth.json if present and valid JSON.
+pub fn read_live_credential() -> Option<Value> {
+    let path = auth_json_path().ok()?;
+    let raw = fs::read_to_string(path).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+/// Server-issued expiry timestamp (`exp`) from the Codex access token JWT.
+pub fn access_token_exp(credential: &Value) -> Option<i64> {
+    let access = credential["tokens"]["access_token"].as_str()?;
+    decode_jwt_claims(access).ok()?["exp"].as_i64()
+}
+
+/// If `~/.codex/auth.json` still holds `previous_refresh_token`, atomically
+/// update it with the rotated `updated` credential so Codex Desktop/CLI never
+/// reuses an invalidated single-use refresh token (`refresh_token_reused`).
+fn sync_rotated_token_to_live_if_matching(previous_refresh_token: &str, updated: &Value) {
+    let Some(new_rt) = updated["tokens"]["refresh_token"].as_str() else {
+        return;
+    };
+    if new_rt.is_empty() || new_rt == previous_refresh_token {
+        return;
+    }
+    let Ok(path) = auth_json_path() else {
+        return;
+    };
+    let Ok(raw) = fs::read_to_string(&path) else {
+        return;
+    };
+    let Ok(live) = serde_json::from_str::<Value>(&raw) else {
+        return;
+    };
+    if live["tokens"]["refresh_token"].as_str() != Some(previous_refresh_token) {
+        return;
+    }
+    let Ok(bytes) = serde_json::to_vec_pretty(updated) else {
+        return;
+    };
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    if let Ok(mut tmp) = tempfile::NamedTempFile::new_in(parent) {
+        use std::io::Write;
+        if tmp.write_all(&bytes).is_ok() && tmp.as_file().sync_all().is_ok() {
+            let _ = tmp.persist(&path);
+        }
+    }
+}
+
+/// If `~/.codex/auth.json` belongs to the same Codex account and already has a
+/// newer rotated token (refreshed by Codex Desktop/CLI), adopt it before we
+/// accidentally reuse our stale refresh token.
+fn adopt_newer_live_credential(secret: &mut Value) -> bool {
+    let Ok(target_identity) = credential_identity(secret) else {
+        return false;
+    };
+    let Some(live) = read_live_credential() else {
+        return false;
+    };
+    let Ok(live_identity) = credential_identity(&live) else {
+        return false;
+    };
+    if live_identity != target_identity {
+        return false;
+    }
+    let stored_rt = secret["tokens"]["refresh_token"].as_str();
+    let live_rt = live["tokens"]["refresh_token"].as_str();
+    let stored_at = secret["tokens"]["access_token"].as_str();
+    let live_at = live["tokens"]["access_token"].as_str();
+    if live_rt == stored_rt && live_at == stored_at {
+        return false;
+    }
+    let live_exp = access_token_exp(&live).unwrap_or(0);
+    let stored_exp = access_token_exp(secret).unwrap_or(0);
+    if live_exp >= stored_exp {
+        *secret = live;
+        return true;
+    }
+    false
 }
 
 /// Refreshes with the saved refresh token, then checks the identity email.
@@ -218,16 +297,27 @@ fn identity_claims<'a>(credential: &'a Value, claims: &'a Value) -> (&'a str, &'
 }
 
 pub async fn fetch_quota(http: &reqwest::Client, secret: &mut Value) -> Result<QuotaRefresh> {
+    // Adopt any freshly rotated token from Codex Desktop/CLI first so we never
+    // reuse an already-rotated single-use refresh token.
+    adopt_newer_live_credential(secret);
     // Soft proactive renew: network / soft failures keep a still-valid access token.
     let _ = ensure_fresh_access_token(http, secret).await;
     let mut response = request_usage(http, secret).await?;
+    if response.status().as_u16() == 401 {
+        // Re-check live auth.json in case Codex Desktop just rotated the token.
+        if adopt_newer_live_credential(secret) {
+            response = request_usage(http, secret).await?;
+        }
+    }
     if response.status().as_u16() == 401 {
         let refresh_token = secret["tokens"]["refresh_token"]
             .as_str()
             .filter(|token| !token.is_empty())
             .ok_or_else(|| AppError::AuthExpired("codex".into()))?
             .to_owned();
-        *secret = refresh_access_token(http, secret, &refresh_token).await?;
+        let rotated = refresh_access_token(http, secret, &refresh_token).await?;
+        sync_rotated_token_to_live_if_matching(&refresh_token, &rotated);
+        *secret = rotated;
         // The token exchange can rotate the refresh token. Keep the new
         // credential even if the subsequent quota endpoint fails.
         response = request_usage(http, secret).await?;
@@ -244,8 +334,16 @@ pub async fn fetch_quota(http: &reqwest::Client, secret: &mut Value) -> Result<Q
 
     let body: Value = response.json().await?;
     let mut quota = parse_wham_usage(&body);
-    if quota.updated_renewal_date.is_none() {
-        quota.updated_renewal_date = fetch_subscription_renewal(http, secret).await;
+    if let Some(subscription) = fetch_subscription(http, secret).await {
+        quota.updated_renewal_date = subscription_renewal(&subscription);
+        if quota
+            .updated_plan
+            .as_deref()
+            .is_some_and(|plan| plan.eq_ignore_ascii_case("pro"))
+            && let Some(tier) = subscription_pro_tier(&subscription)
+        {
+            quota.updated_plan = Some(tier);
+        }
     }
     Ok(quota)
 }
@@ -262,7 +360,14 @@ async fn ensure_fresh_access_token(http: &reqwest::Client, secret: &mut Value) -
         .filter(|token| !token.is_empty())
         .ok_or_else(|| AppError::AuthExpired("codex".into()))?
         .to_owned();
-    *secret = refresh_access_token(http, secret, &refresh_token).await?;
+    // Avoid racing with Codex Desktop/CLI on single-use rotating refresh tokens
+    // while the existing access token is still accepted by the usage endpoint.
+    if !access.is_empty() && live_refresh_token().as_deref() == Some(refresh_token.as_str()) {
+        return Ok(());
+    }
+    let rotated = refresh_access_token(http, secret, &refresh_token).await?;
+    sync_rotated_token_to_live_if_matching(&refresh_token, &rotated);
+    *secret = rotated;
     Ok(())
 }
 
@@ -277,7 +382,7 @@ fn access_token_near_expiry(access_token: &str) -> bool {
     exp <= now + ACCESS_TOKEN_REFRESH_LEAD_SECS
 }
 
-async fn fetch_subscription_renewal(http: &reqwest::Client, secret: &Value) -> Option<String> {
+async fn fetch_subscription(http: &reqwest::Client, secret: &Value) -> Option<Value> {
     let access_token = secret["tokens"]["access_token"].as_str()?;
     let account_id = secret["tokens"]["account_id"]
         .as_str()
@@ -298,7 +403,29 @@ async fn fetch_subscription_renewal(http: &reqwest::Client, secret: &Value) -> O
     if !resp.status().is_success() {
         return None;
     }
-    let body: Value = resp.json().await.ok()?;
+    resp.json().await.ok()
+}
+
+fn subscription_pro_tier(body: &Value) -> Option<String> {
+    let entitlement = &body["entitlement"];
+    if body["is_active"] == false || entitlement["has_active_subscription"] == false {
+        return None;
+    }
+    // Only use explicit current plan identifiers, never scheduled changes or local prices.
+    [
+        entitlement["subscription_plan"].as_str(),
+        body["plan_type"].as_str(),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(|raw| {
+        let normalized = raw.to_ascii_lowercase().replace(['_', '-', ' '], "");
+        let plan = capitalize_plan(normalized.strip_prefix("chatgpt").unwrap_or(&normalized));
+        matches!(plan.as_str(), "Pro 100" | "Pro 200" | "Pro 500").then_some(plan)
+    })
+}
+
+fn subscription_renewal(body: &Value) -> Option<String> {
     body["active_until"]
         .as_str()
         .or_else(|| body["activeUntil"].as_str())
@@ -493,11 +620,33 @@ pub fn parse_wham_usage(body: &Value) -> QuotaRefresh {
 }
 
 fn capitalize_plan(raw: &str) -> String {
-    let mut chars = raw.chars();
-    match chars.next() {
-        None => "Plus".into(),
-        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return "Plus".into();
     }
+    let compact: String = trimmed
+        .chars()
+        .filter(|c| !matches!(c, '_' | '-' | ' '))
+        .collect::<String>()
+        .to_ascii_lowercase();
+    match compact.as_str() {
+        "pro100" => return "Pro 100".into(),
+        "pro200" => return "Pro 200".into(),
+        "pro500" => return "Pro 500".into(),
+        _ => {}
+    }
+    trimmed
+        .split(['_', '-', ' '])
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                None => String::new(),
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn sanitize_id(input: &str) -> String {
@@ -511,6 +660,23 @@ fn sanitize_id(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subscription_tier_requires_explicit_active_plan() {
+        for (raw, expected) in [
+            ("chatgptpro", None),
+            ("chatgptpro100", Some("Pro 100")),
+            ("pro_200", Some("Pro 200")),
+            ("chatgpt_pro_500", Some("Pro 500")),
+        ] {
+            let body = serde_json::json!({"plan_type":"pro","entitlement":{"subscription_plan":raw,"scheduled_plan_change":"pro100"}});
+            assert_eq!(subscription_pro_tier(&body).as_deref(), expected);
+        }
+        assert_eq!(
+            subscription_pro_tier(&serde_json::json!({"is_active":false,"plan_type":"pro100"})),
+            None
+        );
+    }
 
     #[test]
     fn parses_wham_usage_response() {

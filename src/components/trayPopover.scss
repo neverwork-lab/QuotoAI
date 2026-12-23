@@ -22,13 +22,17 @@ html.tray-popover-root #root {
 .tray-popover-shell {
   width: 100%;
   max-height: 624px;
-  background: rgba(16, 20, 28, 0.96);
+  background: linear-gradient(
+    180deg,
+    rgba(20, 26, 38, 0.96) 0%,
+    rgba(11, 15, 24, 0.98) 100%
+  );
   color: var(--text-primary);
-  border: 1px solid #2b3444;
-  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 16px;
   box-shadow:
-    0 12px 28px rgba(0, 0, 0, 0.52),
-    0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 16px 38px rgba(0, 0, 0, 0.62);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -36,16 +40,20 @@ html.tray-popover-root #root {
 }
 
 .tray-popover-shell.is-preview {
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 12px 28px rgba(0, 0, 0, 0.45);
 }
 
 .tray-popover-header {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 12px 8px;
+  padding: 10px 12px 9px;
   border-bottom: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.02);
 }
 
 .tray-popover-title-group {
@@ -57,7 +65,8 @@ html.tray-popover-root #root {
 
 .tray-popover-title {
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 650;
+  letter-spacing: -0.015em;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -67,11 +76,11 @@ html.tray-popover-root #root {
 .tray-popover-dev-badge {
   font-size: 9.5px;
   font-weight: 700;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   padding: 1px 5px;
   border-radius: 4px;
   background: rgba(245, 158, 11, 0.14);
-  color: #fbbf24;
+  color: #fcd34d;
   border: 1px solid rgba(245, 158, 11, 0.35);
   flex-shrink: 0;
 }
@@ -84,9 +93,9 @@ html.tray-popover-root #root {
 }
 
 .tray-popover-icon-btn {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  width: 25px;
+  height: 25px;
+  border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
@@ -94,14 +103,14 @@ html.tray-popover-root #root {
   place-items: center;
   cursor: pointer;
   transition:
-    background 0.14s ease,
-    color 0.14s ease,
-    border-color 0.14s ease;
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
 
   &:hover:not(:disabled) {
     color: var(--text-primary);
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.09);
+    border-color: rgba(255, 255, 255, 0.08);
   }
 
   &:disabled {
@@ -110,54 +119,97 @@ html.tray-popover-root #root {
   }
 }
 
+.tray-popover-group {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: #deebf7;
+
+  &:not(:first-child) {
+    margin-top: 6px;
+  }
+  span {
+    font-size: 12px;
+    font-weight: 500;
+    color: #afbed0;
+  }
+  .available {
+    color: #41dfbc;
+  }
+  .exhausted {
+    color: #ff8495;
+  }
+  .expired {
+    color: #ffc065;
+  }
+  &::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: #ffffff14;
+  }
+}
+
 .tray-popover-list {
   display: grid;
+  grid-auto-rows: max-content;
   grid-template-columns: repeat(var(--tray-cols, 1), minmax(0, 1fr));
   align-items: stretch;
   align-content: start;
   gap: 8px;
-  padding: 9px 10px;
+  padding: 10px;
   flex: 1 1 auto;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: #2e3746 transparent;
-}
-
-.tray-popover-list.is-measuring .tray-popover-account {
-  min-height: 0 !important;
-  height: auto !important;
+  scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
 }
 
 .tray-popover-account {
   --tray-tone: var(--border-subtle);
-  background: rgba(22, 27, 36, 0.92);
+  background: linear-gradient(
+    180deg,
+    rgba(27, 34, 49, 0.88) 0%,
+    rgba(19, 24, 36, 0.94) 100%
+  );
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-  padding: 8px 10px;
+  border-radius: 12px;
+  padding: 9px 10px 8px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  min-height: var(--equal-tray-card-height, auto);
-  height: 100%;
+  min-height: min-content;
   box-sizing: border-box;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .tray-popover-account.is-current {
   border-color: color-mix(
     in srgb,
-    var(--tray-accent, #34d399) 42%,
-    transparent
+    var(--tray-accent, #34d399) 48%,
+    rgba(255, 255, 255, 0.08)
   );
   background:
     linear-gradient(
       135deg,
-      color-mix(in srgb, var(--tray-accent, #34d399) 11%, transparent),
-      transparent 48%
+      color-mix(in srgb, var(--tray-accent, #34d399) 14%, transparent),
+      transparent 50%
     ),
-    rgba(22, 27, 36, 0.96);
+    linear-gradient(
+      180deg,
+      rgba(27, 34, 49, 0.92) 0%,
+      rgba(19, 24, 36, 0.96) 100%
+    );
+  box-shadow:
+    inset 2.5px 0 0 var(--tray-accent, #34d399),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
 .tray-popover-account-head {
@@ -177,18 +229,18 @@ html.tray-popover-root #root {
 
 .tray-popover-provider-name {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
   color: var(--text-primary);
   white-space: nowrap;
 }
 
 .tray-popover-account-name {
+  margin-top: -3px;
+  color: #afc2d6;
   font-size: 11px;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .tray-popover-active-dot {
@@ -196,22 +248,21 @@ html.tray-popover-root #root {
   height: 6px;
   border-radius: 50%;
   background: var(--tray-accent, var(--green));
-  box-shadow: 0 0 0 2px
-    color-mix(in srgb, var(--tray-accent, var(--green)) 25%, transparent);
+  box-shadow: 0 0 0 2.5px
+    color-mix(in srgb, var(--tray-accent, var(--green)) 26%, transparent);
   flex-shrink: 0;
 }
 
 .tray-popover-quotas {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   gap: 5px;
-  min-height: 0;
 }
 
 .tray-popover-quota-item {
   --quota-color: var(--green);
-  --quota-track: #252c38;
+  --quota-track: var(--bg-well);
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -277,27 +328,34 @@ html.tray-popover-root #root {
 }
 
 .tray-popover-bar-track {
-  height: 4px;
+  height: 4.5px;
   width: 100%;
   border-radius: 999px;
   background: var(--quota-track);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
   overflow: hidden;
 }
 
 .tray-popover-bar-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--quota-color);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--quota-color) 82%, white) 0%,
+    var(--quota-color) 100%
+  );
   transition: width 0.25s ease;
 }
 
 .tray-popover-status {
   flex: 1 1 auto;
   font-size: 11px;
-  color: var(--amber);
+  color: #fcd34d;
 }
 
 .tray-popover-account-actions {
+  border-top: 1px solid rgba(160, 192, 220, 0.1);
+  padding-top: 5px;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -313,9 +371,10 @@ html.tray-popover-root #root {
   flex: 1 1 auto;
   min-height: 26px;
   padding: 4px 8px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   color: var(--text-secondary);
   font-size: 11.5px;
   font-weight: 600;
@@ -327,8 +386,8 @@ html.tray-popover-root #root {
 
   &:hover:not(:disabled) {
     color: var(--text-primary);
-    background: rgba(255, 255, 255, 0.09);
-    border-color: #3a4558;
+    background: rgba(255, 255, 255, 0.1);
+    border-color: var(--border-strong);
   }
 
   &:disabled {
@@ -352,24 +411,25 @@ html.tray-popover-root #root {
   bottom: 54px;
   z-index: 2;
   padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid #3a4558;
-  background: rgba(18, 24, 34, 0.96);
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(15, 21, 32, 0.96);
   color: var(--text-primary);
   font-size: 11.5px;
   line-height: 1.35;
   text-align: center;
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
   pointer-events: none;
 }
 
 .tray-popover-footer {
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
-  padding: 7px 10px 9px;
+  padding: 8px 10px 10px;
   border-top: 1px solid var(--border-subtle);
-  background: rgba(12, 16, 23, 0.72);
+  background: rgba(8, 11, 18, 0.78);
 }
 
 .tray-popover-footer-btn {
@@ -379,7 +439,7 @@ html.tray-popover-root #root {
   gap: 5px;
   min-height: 30px;
   padding: 5px 8px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
@@ -398,9 +458,9 @@ html.tray-popover-root #root {
   }
 
   &.danger:hover:not(:disabled) {
-    color: #fca5a5;
-    background: rgba(239, 68, 68, 0.14);
-    border-color: rgba(239, 68, 68, 0.28);
+    color: #fda4af;
+    background: rgba(244, 63, 94, 0.14);
+    border-color: rgba(244, 63, 94, 0.3);
   }
 
   &:disabled {

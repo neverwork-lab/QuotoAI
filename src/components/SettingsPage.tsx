@@ -1,7 +1,21 @@
-import { LayoutTemplate, Loader2, PanelTop, Settings2, X } from "lucide-react";
+import {
+  LayoutTemplate,
+  Loader2,
+  PanelTop,
+  RefreshCw,
+  Settings2,
+  ShieldCheck,
+  ShieldOff,
+  X,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DEMO_ACCOUNTS } from "../data/demoAccounts";
+import {
+  DEFAULT_AUTO_REFRESH_AUTH,
+  type AutoRefreshAuthConfig,
+  type AutoRefreshStatus,
+} from "../services/tauriApi";
 import {
   CARD_ACTIONS,
   CARD_MEMBERSHIP,
@@ -46,10 +60,13 @@ import { ProviderIcon } from "./ProviderIcon";
 import { TrayPopoverCard } from "./TrayPopoverCard";
 import "./settings.scss";
 
-export type SettingsTab = "general" | "card" | "tray";
+export type SettingsTab = "general" | "auth" | "card" | "tray";
+
+const AUTO_REFRESH_INTERVALS = [15, 30, 60, 120] as const;
 
 type SettingsNavId =
   | "general"
+  | "auth"
   | "card-common"
   | "tray-common"
   | `card:${ProviderKind}`
@@ -59,6 +76,9 @@ interface Props {
   appearance: CardAppearance;
   trayAppearance: TrayAppearance;
   quotaRefresh: QuotaRefreshPreferences;
+  autoRefreshAuth: AutoRefreshAuthConfig;
+  autoRefreshStatus: AutoRefreshStatus | null;
+  runningKeepAlive?: boolean;
   accounts: AccountRecord[];
   initialTab?: SettingsTab;
   onClose: () => void;
@@ -66,7 +86,9 @@ interface Props {
     cardAppearance: CardAppearance;
     trayAppearance: TrayAppearance;
     quotaRefresh: QuotaRefreshPreferences;
+    autoRefreshAuth: AutoRefreshAuthConfig;
   }) => void | Promise<void>;
+  onRunKeepAliveNow?: () => void | Promise<void>;
   onReauthorize?: (account: AccountRecord) => void;
   onToast?: (message: string) => void;
 }
@@ -90,6 +112,7 @@ function isAntigravityMissingWeekly(
 
 const SETTINGS_NAV_ITEMS: readonly SettingsNavId[] = [
   "general",
+  "auth",
   "card-common",
   ...PROVIDER_ORDER.map((provider) => `card:${provider}` as const),
   "tray-common",
@@ -99,6 +122,7 @@ const SETTINGS_NAV_ITEMS: readonly SettingsNavId[] = [
 function navFromTab(tab: SettingsTab): SettingsNavId {
   if (tab === "tray") return "tray-common";
   if (tab === "card") return "card-common";
+  if (tab === "auth") return "auth";
   return "general";
 }
 
@@ -152,10 +176,14 @@ export function SettingsPage({
   appearance,
   trayAppearance,
   quotaRefresh,
+  autoRefreshAuth,
+  autoRefreshStatus,
+  runningKeepAlive = false,
   accounts,
   initialTab = "general",
   onClose,
   onSave,
+  onRunKeepAliveNow,
   onReauthorize,
   onToast,
 }: Props) {
@@ -167,6 +195,8 @@ export function SettingsPage({
   const [draft, setDraft] = useState(appearance);
   const [trayDraft, setTrayDraft] = useState(trayAppearance);
   const [refreshDraft, setRefreshDraft] = useState(quotaRefresh);
+  const [authDraft, setAuthDraft] =
+    useState<AutoRefreshAuthConfig>(autoRefreshAuth);
   const [now] = useState(Date.now);
   const [saveFailed, setSaveFailed] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -187,6 +217,10 @@ export function SettingsPage({
   useEffect(() => {
     setRefreshDraft(quotaRefresh);
   }, [quotaRefresh]);
+
+  useEffect(() => {
+    setAuthDraft(autoRefreshAuth);
+  }, [autoRefreshAuth]);
 
   useEffect(() => {
     if (!historyEnabled || activeNav !== "general") return;
@@ -229,7 +263,10 @@ export function SettingsPage({
     });
   const trayDirty = !isTrayAppearanceEqual(trayAppearance, trayDraft);
   const refreshDirty = !isQuotaRefreshEqual(quotaRefresh, refreshDraft);
-  const dirty = cardDirty || trayDirty || refreshDirty;
+  const authDirty =
+    autoRefreshAuth.enabled !== authDraft.enabled ||
+    autoRefreshAuth.intervalMinutes !== authDraft.intervalMinutes;
+  const dirty = cardDirty || trayDirty || refreshDirty || authDirty;
 
   const collectQuotaKeys = (targetProvider: ProviderKind) =>
     Array.from(
@@ -281,6 +318,7 @@ export function SettingsPage({
 
   const mainTitle = (() => {
     if (activeNav === "general") return t("cardStyle.tabGeneral");
+    if (activeNav === "auth") return t("cardStyle.tabAuth");
     if (activeNav === "card-common") return t("cardStyle.navCardCommon");
     if (activeNav === "tray-common") return t("cardStyle.navTrayCommon");
     if (cardProvider) return t(`tab_${cardProvider}`);
@@ -290,6 +328,7 @@ export function SettingsPage({
 
   const footerResetLabel = (() => {
     if (activeNav === "general") return t("settingsOther.reset");
+    if (activeNav === "auth") return t("autoRefresh.reset");
     if (activeNav === "tray-common" || trayProvider)
       return t("trayStyle.reset");
     return t("cardStyle.reset");
@@ -379,6 +418,7 @@ export function SettingsPage({
         cardAppearance: draft,
         trayAppearance: trayDraft,
         quotaRefresh: refreshDraft,
+        autoRefreshAuth: authDraft,
       });
       setConfirmLeave(false);
       if (andClose) onClose();
@@ -461,6 +501,16 @@ export function SettingsPage({
               >
                 <Settings2 size={15} aria-hidden="true" />
                 {t("cardStyle.tabGeneral")}
+              </button>
+              <button
+                id={`${titleId}-nav-auth`}
+                type="button"
+                className={activeNav === "auth" ? "is-active" : undefined}
+                aria-current={activeNav === "auth" ? "page" : undefined}
+                onClick={() => setActiveNav("auth")}
+              >
+                <ShieldCheck size={15} aria-hidden="true" />
+                {t("cardStyle.tabAuth")}
               </button>
 
               <div className="settings-nav-group" role="presentation">
@@ -1224,6 +1274,152 @@ export function SettingsPage({
               </div>
             )}
 
+            {activeNav === "auth" && (
+              <div
+                className="card-settings-body"
+                id={`${titleId}-tabpanel-auth`}
+                role="tabpanel"
+                aria-labelledby={`${titleId}-nav-auth`}
+              >
+                <h2>{t("autoRefresh.title")}</h2>
+                <p className="card-style-hint">{t("autoRefresh.hint")}</p>
+
+                <div className="auth-keepalive-grid">
+                  <div className="auth-keepalive-controls">
+                    <label className="auth-toggle-card">
+                      <div className="auth-toggle-copy">
+                        <span className="auth-toggle-title">
+                          {t("autoRefresh.enableLabel")}
+                        </span>
+                        <span className="auth-toggle-desc">
+                          {t("autoRefresh.enableDesc")}
+                        </span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        className="auth-toggle-switch"
+                        checked={authDraft.enabled}
+                        onChange={(event) => {
+                          const enabled = event.currentTarget.checked;
+                          setAuthDraft((prev) => ({ ...prev, enabled }));
+                        }}
+                      />
+                    </label>
+
+                    <fieldset
+                      className="auth-interval-fieldset"
+                      disabled={!authDraft.enabled}
+                    >
+                      <legend>{t("autoRefresh.intervalTitle")}</legend>
+                      <div className="card-style-option-grid">
+                        {AUTO_REFRESH_INTERVALS.map((minutes) => (
+                          <label key={minutes} className="card-style-option">
+                            <input
+                              type="radio"
+                              name="auto-refresh-interval"
+                              value={minutes}
+                              checked={authDraft.intervalMinutes === minutes}
+                              onChange={() =>
+                                setAuthDraft((prev) => ({
+                                  ...prev,
+                                  intervalMinutes: minutes,
+                                }))
+                              }
+                            />
+                            <span>{t(`autoRefresh.interval_${minutes}`)}</span>
+                            <small>
+                              {t(`autoRefresh.interval_${minutes}Hint`)}
+                            </small>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  </div>
+
+                  <aside className="auth-status-panel">
+                    <div className="auth-status-head">
+                      <span
+                        className={`auth-status-pill${authDraft.enabled ? " is-active" : ""}`}
+                      >
+                        {authDraft.enabled ? (
+                          <ShieldCheck size={14} aria-hidden="true" />
+                        ) : (
+                          <ShieldOff size={14} aria-hidden="true" />
+                        )}
+                        {t(
+                          authDraft.enabled
+                            ? "autoRefresh.statusActive"
+                            : "autoRefresh.statusPaused",
+                        )}
+                      </span>
+                    </div>
+
+                    <div className="auth-status-metrics">
+                      <div className="auth-status-metric">
+                        <span className="auth-status-metric-label">
+                          {t("autoRefresh.protectedCount")}
+                        </span>
+                        <span className="auth-status-metric-value is-good">
+                          {accounts.filter((a) => !a.authExpired).length}
+                        </span>
+                      </div>
+                      <div className="auth-status-metric">
+                        <span className="auth-status-metric-label">
+                          {t("autoRefresh.expiredCount")}
+                        </span>
+                        <span
+                          className={`auth-status-metric-value${accounts.some((a) => a.authExpired) ? " is-warn" : ""}`}
+                        >
+                          {accounts.filter((a) => a.authExpired).length}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="auth-status-meta">
+                      <span>{t("autoRefresh.lastRun")}</span>
+                      <strong>
+                        {autoRefreshStatus?.lastRunAt
+                          ? new Date(
+                              autoRefreshStatus.lastRunAt,
+                            ).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              second: "2-digit",
+                            })
+                          : t("autoRefresh.neverRun")}
+                      </strong>
+                    </div>
+
+                    {onRunKeepAliveNow && (
+                      <button
+                        type="button"
+                        className="icon-btn auth-run-now-btn"
+                        disabled={runningKeepAlive}
+                        onClick={() => void onRunKeepAliveNow()}
+                      >
+                        <RefreshCw
+                          size={13}
+                          className={runningKeepAlive ? "spin" : ""}
+                          aria-hidden="true"
+                        />
+                        {t(
+                          runningKeepAlive
+                            ? "autoRefresh.runningNow"
+                            : "autoRefresh.runNow",
+                        )}
+                      </button>
+                    )}
+
+                    {accounts.some((a) => a.authExpired) && (
+                      <p className="auth-expired-note">
+                        {t("autoRefresh.expiredTip")}
+                      </p>
+                    )}
+                  </aside>
+                </div>
+              </div>
+            )}
+
             <div className="card-settings-footer">
               {saveFailed && <p role="alert">{t("cardStyle.saveFailed")}</p>}
               <button
@@ -1232,6 +1428,8 @@ export function SettingsPage({
                 onClick={() => {
                   if (activeNav === "general") {
                     setRefreshDraft({ ...DEFAULT_QUOTA_REFRESH });
+                  } else if (activeNav === "auth") {
+                    setAuthDraft({ ...DEFAULT_AUTO_REFRESH_AUTH });
                   } else if (
                     activeNav === "tray-common" ||
                     trayProvider != null

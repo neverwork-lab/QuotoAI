@@ -219,16 +219,16 @@ pub fn sync_accounts<R: Runtime>(app: &AppHandle<R>, accounts: &[AccountRecord])
 }
 
 /// Syncs updated preferences to the tray popover webview (and Linux tray menu fallback).
-pub fn sync_preferences<R: Runtime>(
-    app: &AppHandle<R>,
-    preferences: &Value,
-    accounts: &[AccountRecord],
-) {
+pub fn sync_preferences<R: Runtime>(app: &AppHandle<R>, preferences: &Value) {
     let _ = app.emit("preferences-updated", preferences);
     #[cfg(target_os = "linux")]
-    refresh_linux_tray(app, accounts, Some(preferences));
-    #[cfg(not(target_os = "linux"))]
-    let _ = accounts;
+    if let Some(state) = app.try_state::<AppState>() {
+        // A running refresh will update the tooltip when it completes.
+        if let Ok(vault) = state.vault.try_lock() {
+            let accounts = vault.load_accounts().unwrap_or_default();
+            refresh_linux_tray(app, &accounts, Some(preferences));
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -629,7 +629,7 @@ pub async fn get_tray_snapshot(app: AppHandle, state: State<'_, AppState>) -> Re
         Ok(accounts) => accounts,
         Err(_) => state.vault.lock().await.load_accounts().unwrap_or_default(),
     };
-    let preferences = state.vault.lock().await.load_preferences().ok().flatten();
+    let preferences = state.preferences.lock().await.load().ok().flatten();
     Ok(TraySnapshot {
         accounts,
         preferences,

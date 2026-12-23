@@ -98,6 +98,9 @@ export function TrayPopoverApp() {
         .catch(() => {});
     };
 
+    subscribe<void>("antigravity-login-changed", () => {
+      setSwitchNotice(t("antigravitySwitch.changed"));
+    });
     subscribe<AccountRecord[]>("accounts-updated", (next) => {
       setAccounts(next);
       setNow(Date.now());
@@ -114,7 +117,7 @@ export function TrayPopoverApp() {
       active = false;
       for (const cleanup of cleanups) cleanup();
     };
-  }, [inTauri, applyPreferences]);
+  }, [inTauri, applyPreferences, t]);
 
   useEffect(() => {
     if (!inTauri) return;
