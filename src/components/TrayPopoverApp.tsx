@@ -26,6 +26,7 @@ export function TrayPopoverApp() {
     inTauri ? [] : DEMO_ACCOUNTS,
   );
   const [appearance, setAppearance] = useState<TrayAppearance>({});
+  const [revealAccountNames, setRevealAccountNames] = useState(true);
   const [isDev, setIsDev] = useState(import.meta.env.DEV);
   const [refreshing, setRefreshing] = useState(false);
   const [switchingAccountId, setSwitchingAccountId] = useState<string | null>(
@@ -49,6 +50,7 @@ export function TrayPopoverApp() {
   const applyPreferences = useCallback(
     (preferences: api.AppPreferences | null | undefined) => {
       setAppearance(sanitizeTrayAppearance(preferences?.trayAppearance));
+      setRevealAccountNames(preferences?.revealAccountNames !== false);
       if (preferences?.language) {
         const effective = resolveEffectiveLanguage(preferences.language);
         if (i18n.language !== effective) {
@@ -279,6 +281,7 @@ export function TrayPopoverApp() {
       <TrayPopoverCard
         accounts={accounts}
         appearance={appearance}
+        revealAccountNames={revealAccountNames}
         now={now}
         isDev={isDev}
         refreshing={refreshing}

@@ -22,6 +22,7 @@ import {
   type TrayAppearance,
 } from "../dashboard/trayAppearance";
 import { getAccountAvailability } from "../dashboard/accountSummary";
+import { maskAccountLabel } from "../dashboard/accountIdentity";
 import { supportsDesktopLaunch } from "../services/tauriApi";
 import {
   PROVIDER_ORDER,
@@ -35,6 +36,7 @@ import "./trayPopover.scss";
 interface Props {
   accounts: AccountRecord[];
   appearance: TrayAppearance;
+  revealAccountNames?: boolean;
   now: number;
   isDev?: boolean;
   refreshing?: boolean;
@@ -75,6 +77,7 @@ function switchI18nKeyFor(provider: AccountRecord["provider"]): string | null {
 export function TrayPopoverCard({
   accounts,
   appearance,
+  revealAccountNames = true,
   now,
   isDev,
   refreshing,
@@ -132,7 +135,10 @@ export function TrayPopoverCard({
       !preview &&
       !account.isCurrent &&
       (account.provider === "codex" || !account.authExpired);
-    const address = account.email?.trim() || account.name;
+    const rawAddress = account.email?.trim() || account.name;
+    const address = revealAccountNames
+      ? rawAddress
+      : maskAccountLabel(rawAddress);
     const switching = switchingAccountId === account.id;
     const launching = launchingProvider === account.provider;
 
@@ -163,7 +169,10 @@ export function TrayPopoverCard({
         </div>
 
         {showAccountName && address && (
-          <div className="tray-popover-account-name" title={account.name}>
+          <div
+            className="tray-popover-account-name"
+            title={revealAccountNames ? account.name : address}
+          >
             {address}
           </div>
         )}
