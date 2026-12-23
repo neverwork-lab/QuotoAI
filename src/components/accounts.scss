@@ -1303,9 +1303,6 @@ $single-column-width: 580px;
   gap: 10px;
   overflow: visible;
 }
-.account-card .quota-pool + .quota-pool {
-  padding-top: 6px;
-}
 .account-card .quota-pool > .quota-model-header {
   padding-bottom: 6px;
 }
@@ -1488,11 +1485,43 @@ $single-column-width: 580px;
   padding: 0;
 }
 .account-card .quota-model-groups {
-  gap: 8px;
+  gap: 5px;
+}
+.account-card .quota-model-groups .quota-pool .quota-row {
+  min-height: 0;
+  padding-block: 4px;
+  gap: 3px;
+}
+.account-card .quota-pool .progress-track {
+  height: 3px;
+}
+.account-card .quota-pool + .quota-pool {
+  padding-top: 5px;
+}
+.account-card .quota-pool .quota-row-main {
+  min-height: 22px;
+  gap: 3px 10px;
+}
+.account-card .quota-pool .quota-pct {
+  font-size: 16px;
+}
+.account-card .quota-pool .quota-row .quota-reset {
+  height: 20px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: #9eb4c8;
+  font-weight: 500;
+}
+.account-card .quota-pool .quota-row.zero .quota-reset {
+  color: #ff9aaa;
+}
+.account-card .quota-pool .quota-row + .quota-row {
+  border-top-color: rgba(150, 186, 210, 0.06);
 }
 .account-card .quota-pool > .quota-model-header {
-  min-height: 21px;
-  padding: 3px 0;
+  min-height: 19px;
+  padding: 1px 0;
 }
 .account-card .card-bottom {
   margin-top: 12px;
@@ -1645,7 +1674,7 @@ $single-column-width: 580px;
 }
 /* Shared columns prevent countdown length and percentage digits shifting rows. */
 .account-card .quota-row-main {
-  grid-template-columns: minmax(0, 1fr) auto 42px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(46px, max-content);
   gap: 8px;
   align-items: center;
   min-height: 28px;

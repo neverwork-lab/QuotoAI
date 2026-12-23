@@ -22,7 +22,11 @@ import { version } from "../package.json";
 import { AccountGroups } from "./components/AccountGroups";
 import { AddAccountDialog } from "./components/AddAccountDialog";
 import { AppUpdateNotice } from "./components/AppUpdateNotice";
-import { DashboardOverview } from "./components/DashboardOverview";
+import {
+  AccountSearch,
+  DashboardFilterTools,
+  DashboardOverview,
+} from "./components/DashboardOverview";
 import { DeleteAccountDialog } from "./components/DeleteAccountDialog";
 import { EditAccountDialog } from "./components/EditAccountDialog";
 import { ErrorDialog } from "./components/ErrorDialog";
@@ -301,16 +305,16 @@ export default function App() {
   }
   for (const account of statusScopedAccounts)
     statusProviderCounts[account.provider] += 1;
-  const overviewProps = {
+  const filterToolsProps = {
     inUseCount: statusScopedAccounts.filter((account) => account.isCurrent)
       .length,
     providerCounts: statusProviderCounts,
     filter,
+  };
+  const overviewProps = {
     availability,
     availabilityCounts,
     onAvailabilityChange: setAvailability,
-    searchQuery,
-    onSearchChange: setSearchQuery,
   };
   const statusAccounts =
     availability === "all"
@@ -448,21 +452,17 @@ export default function App() {
             {isDev && <span className="brand-dev-badge">DEV</span>}
           </div>
 
-          <div className="header-actions">
-            <button
-              className="icon-btn header-ghost"
-              onClick={handleRefresh}
-              disabled={refreshing}
-              title={t("refreshAll")}
-              aria-label={t("refreshAll")}
+          <div className="header-center">
+            <DashboardFilterTools
+              {...filterToolsProps}
+              onFilterChange={handleFilterChange}
             >
-              <RefreshCw size={14} className={refreshing ? "spin" : ""} />
-              <span>{t("toolbarRefresh")}</span>
-            </button>
-            <button className="primary-cta" onClick={openAdd}>
-              <Plus size={14} />
-              {t("addAccount")}
-            </button>
+              <DashboardOverview {...overviewProps} />
+            </DashboardFilterTools>
+          </div>
+
+          <div className="header-actions">
+            <AccountSearch query={searchQuery} onChange={setSearchQuery} />
             <details
               className="header-tools"
               onBlur={(event) => {
@@ -499,16 +499,41 @@ export default function App() {
                 <button
                   type="button"
                   className="icon-btn header-ghost"
-                  aria-label={t("toolbarSettings")}
-                  title={t("cardStyle.personalizeHint")}
-                  onClick={() => {
-                    setSettingsTab("card");
-                    setSettingsOpen(true);
-                  }}
+                  onClick={handleRefresh}
+                  disabled={refreshing}
+                  title={t("refreshAll")}
+                  aria-label={t("refreshAll")}
                 >
-                  <SlidersHorizontal size={14} aria-hidden="true" />
-                  <span>{t("toolbarSettings")}</span>
+                  <RefreshCw size={14} className={refreshing ? "spin" : ""} />
+                  <span>{t("toolbarRefresh")}</span>
                 </button>
+                <button
+                  type="button"
+                  className="icon-btn header-ghost"
+                  onClick={openAdd}
+                  title={t("addAccount")}
+                  aria-label={t("addAccount")}
+                >
+                  <Plus size={14} />
+                  <span>{t("addAccount")}</span>
+                </button>
+                {inTauri && !demoMode && (
+                  <button
+                    className="icon-btn header-ghost"
+                    onClick={handleScanLocal}
+                    disabled={scanning}
+                    title={t("scanLocalBtn")}
+                    aria-label={t("scanLocalBtn")}
+                  >
+                    {scanning ? (
+                      <Loader2 size={14} className="spin" />
+                    ) : (
+                      <FolderInput size={14} />
+                    )}
+                    <span>{t("scanLocalBtn")}</span>
+                  </button>
+                )}
+                <hr />
                 <button
                   type="button"
                   className={`icon-btn header-ghost keepalive-pill${autoRefreshAuth.enabled ? " is-active" : ""}`}
@@ -562,22 +587,20 @@ export default function App() {
                       : t("revealAccountNames")}
                   </span>
                 </button>
-                {inTauri && !demoMode && (
-                  <button
-                    className="icon-btn header-ghost"
-                    onClick={handleScanLocal}
-                    disabled={scanning}
-                    title={t("scanLocalBtn")}
-                    aria-label={t("scanLocalBtn")}
-                  >
-                    {scanning ? (
-                      <Loader2 size={14} className="spin" />
-                    ) : (
-                      <FolderInput size={14} />
-                    )}
-                    <span>{t("scanLocalBtn")}</span>
-                  </button>
-                )}
+                <hr />
+                <button
+                  type="button"
+                  className="icon-btn header-ghost"
+                  aria-label={t("toolbarSettings")}
+                  title={t("cardStyle.personalizeHint")}
+                  onClick={() => {
+                    setSettingsTab("card");
+                    setSettingsOpen(true);
+                  }}
+                >
+                  <SlidersHorizontal size={14} aria-hidden="true" />
+                  <span>{t("toolbarSettings")}</span>
+                </button>
                 <button
                   className="icon-btn header-ghost"
                   onClick={toggleLanguage}
@@ -586,6 +609,7 @@ export default function App() {
                   <Globe size={13} />
                   <span>{i18n.language === "zh-CN" ? "EN" : "中文"}</span>
                 </button>
+                {isDev && <hr />}
                 {isDev && (
                   <button
                     className="icon-btn header-ghost"
@@ -613,10 +637,6 @@ export default function App() {
 
       <div className="main-container">
         {updatesEnabled && <AppUpdateNotice appUpdate={appUpdate} />}
-        <DashboardOverview
-          {...overviewProps}
-          onFilterChange={handleFilterChange}
-        />
 
         {visibleProviders.length === 0 || visibleAccountCount === 0 ? (
           <div className="empty-state-card">

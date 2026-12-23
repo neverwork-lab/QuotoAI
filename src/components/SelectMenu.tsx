@@ -5,7 +5,7 @@ import "./selectMenu.scss";
 interface Props {
   label: string;
   value: string;
-  options: { value: string; label: string }[];
+  options: { value: string; label: React.ReactNode }[];
   onChange: (value: string) => void;
 }
 
