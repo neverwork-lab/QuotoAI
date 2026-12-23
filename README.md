@@ -19,9 +19,13 @@
 
 ## Dashboard Preview
 
-See remaining quotas, reset times, and subscription costs across providers in one dashboard. Account names are partially redacted in this screenshot.
+See remaining quotas, reset times, and subscription costs across providers in one dashboard. Account names are partially redacted in these screenshots.
 
-![QuotoAI dashboard showing accounts, remaining quotas, reset times, and subscription costs](docs/images/quotoai-dashboard.png)
+![QuotoAI dashboard showing accounts, remaining quotas, and reset times](docs/images/quotoai-dashboard.jpg)
+
+| System Tray Popover | Mini HUD Row Mode (Always-on-Top) |
+| :---: | :---: |
+| <img src="docs/images/quotoai-tray.jpg" alt="QuotoAI system tray popover" width="380" /> | <img src="docs/images/quotoai-mini.png" alt="QuotoAI mini HUD row mode" width="360" /> |
 
 ---
 
@@ -37,12 +41,15 @@ The modern AI developer's biggest workflow killer isn't writing code—it's hitt
 
 ## Key Features
 
-- **Unified Quota Dashboard**: Inspect real-time remaining quota percentages (5-hour, weekly, monthly, and per-model windows) and reset times across all your accounts without switching first.
-- **Independent Authorization**: Save provider authorization in QuotoAI's encrypted vault and monitor quotas without writing credentials to desktop clients.
-- **System Tray First**: Minimizes cleanly to the Windows system tray, macOS menu bar, or Linux app indicator.
-- **Subscription Ledger**: Track plan tiers (preset enums + custom fallback), currency, billing cycle, renewal dates, and estimated monthly spend.
+- **Unified Quota Dashboard**: Inspect real-time remaining quota percentages (5-hour, weekly, monthly, and per-model windows) and reset times across all your accounts without switching first. Supports grouped or ungrouped symmetric grid layouts, privacy masking (synced with the tray popover), and an optional summary overview bar.
+- **Adaptive Compact & Mini HUD Mode**: Resizing the window smoothly transitions between the full workbench, a compact single-row header layout, and a multi-column mini HUD list with Always-on-Top pinning and expandable per-account drawers.
+- **Background Session Keep-Alive**: Proactively refreshes expiring OAuth tokens, persists rotated refresh tokens, and syncs quotas in the background (and on system wake from sleep) even while minimized to the system tray.
+- **Quota Trend Charts**: Records local SQLite quota snapshots on refresh and renders interactive time-range trend curves with suspected reset markers and toggleable legend series (persisted per provider).
+- **Customizable System Tray Popover**: Configure scope (`All accounts` / `In use only`), grouped or ungrouped layout, progress styles (ring / bar / percentage), visible providers and quota windows, and outside-click dismiss.
+- **Independent Authorization & One-Click Switching**: Save provider authorization in QuotoAI's encrypted vault and switch Codex / Antigravity desktop accounts when needed without losing track of other accounts.
+- **Subscription Ledger & Desktop Preferences**: Track plan tiers, currency, billing cycle, renewal dates, estimated monthly spend, OS-native launch at startup, close behavior (minimize to tray or quit), and in-app signed updates.
 - **Local-First Encrypted Vault (`~/.quotoai`)**: 100% local with zero telemetry. Metadata lives in `~/.quotoai/accounts.json`, while OAuth tokens are encrypted with **AES-256-GCM** in `~/.quotoai/vault.enc` using a master key stored in the OS credential store when available. See [Security Policy](SECURITY.md) for the local key file fallback.
-- **Bilingual UI**: Built-in English and Simplified Chinese (`i18next`), easy to extend to more languages.
+- **Bilingual UI**: Built-in English and Simplified Chinese (`i18next`) with system-language detection, easy to extend to more languages.
 
 ---
 
