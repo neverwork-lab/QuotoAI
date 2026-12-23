@@ -12,6 +12,7 @@ import {
 } from "../dashboard/trayAppearance";
 import * as api from "../services/tauriApi";
 import type { AccountRecord, ProviderKind } from "../types/account";
+import { resolveEffectiveLanguage } from "../i18n";
 import { TrayPopoverCard } from "./TrayPopoverCard";
 import "../App.scss";
 import "./trayPopover.scss";
@@ -48,9 +49,10 @@ export function TrayPopoverApp() {
   const applyPreferences = useCallback(
     (preferences: api.AppPreferences | null | undefined) => {
       setAppearance(sanitizeTrayAppearance(preferences?.trayAppearance));
-      if (preferences?.language === "zh-CN" || preferences?.language === "en") {
-        if (i18n.language !== preferences.language) {
-          void i18n.changeLanguage(preferences.language);
+      if (preferences?.language) {
+        const effective = resolveEffectiveLanguage(preferences.language);
+        if (i18n.language !== effective) {
+          void i18n.changeLanguage(effective);
         }
       }
     },

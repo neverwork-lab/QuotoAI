@@ -69,6 +69,7 @@ const resources = {
       monthlySpend: "月均订阅成本",
       monthlySpendCurrency: "选择展示币种",
       tabAll: "全部",
+      tabUngrouped: "不分组",
       tabInUse: "使用中",
       inUseBadge: "使用中",
       inUseHint: "当前本地客户端（如 Codex）正在使用此账号",
@@ -184,7 +185,15 @@ const resources = {
       moreActions: "更多操作",
       toolbarRefresh: "刷新",
       toolbarSettings: "设置",
+      pinWindow: "窗口置顶",
+      unpinWindow: "取消置顶",
+      miniSummary: "{{available}} 可用 / {{total}}",
+      miniFilterAll: "全部账号",
+      miniFilterAvailable: "仅看可用",
+      miniExpandDetails: "展开详情",
+      miniCollapseDetails: "收起详情",
       chooseAccountProvider: "选择要添加的应用",
+      orText: "或",
       chooseAuthMethod: "选择登录授权或导入本地账号",
       chooseAnotherProvider: "重新选择应用",
       editAccount: "编辑信息",
@@ -272,9 +281,28 @@ const resources = {
         save: "保存",
         saveFailed: "无法保存设置，请重试。",
       },
+      settingsGeneral: {
+        homeSection: "首页",
+        showOverviewBar: "首页显示汇总信息栏",
+        appSection: "应用",
+        language: "界面语言",
+        languageSystem: "跟随系统",
+        languageZh: "中文",
+        languageEn: "英语",
+        autostart: "开机启动",
+        autostartFailed: "设置开机自启失败：{{msg}}",
+        closeAction: "点击关闭时",
+        closeToTray: "缩小到系统托盘",
+        closeQuit: "退出应用",
+        statsSection: "额度数据统计",
+        upgradeSection: "升级",
+        versionLabel: "版本号",
+        checkUpdate: "检测更新",
+        reset: "恢复通用默认",
+      },
       settingsOther: {
-        title: "刷新与数据",
-        hint: "前台默认约 1 分钟刷新；后台可放慢或关闭。遇到 429/401 等压力时会自动拉长间隔。",
+        title: "前台刷新",
+        hint: "窗口可见时按设定间隔自动刷新额度；遇到 429/401 等压力时会自动拉长间隔。",
         foregroundInterval: "前台刷新间隔",
         backgroundEnabled: "窗口在后台时继续刷新",
         backgroundInterval: "后台刷新间隔",
@@ -307,6 +335,7 @@ const resources = {
         loading: "加载历史…",
         empty: "此时间范围内暂无快照。刷新额度后会自动开始记录。",
         suspectedReset: "疑似重置",
+        toggleSeriesHint: "点击图例可隐藏或显示对应曲线",
         clearAccount: "清除此账号历史",
         clearAccountConfirm: "确定清除该账号的全部额度历史快照？",
         clearedToast: "已清除「{{name}}」的额度历史",
@@ -331,6 +360,9 @@ const resources = {
         scope_activeHint: "只显示客户端正在用的账号",
         scope_all: "全部账号",
         scope_allHint: "网格展示全部，便于查看与切换",
+        layoutTitle: "列表展现形式",
+        layout_grouped: "分组",
+        layout_ungrouped: "不分组",
         sectionLook: "外观与信息",
         progressStyle: "进度",
         progress_ring: "圆环",
@@ -345,8 +377,8 @@ const resources = {
         showProvider: "在托盘中显示",
         quotaWindows: "{{provider}} 额度项",
         providerHidden: "已隐藏",
-        previewTitle: "实时预览",
-        previewHint: "与桌面托盘浮窗一致。",
+        previewTitle: "示例预览",
+        previewHint: "使用示例账号展示托盘样式，不包含真实账号信息。",
         reset: "恢复托盘默认",
       },
       autoRefresh: {
@@ -480,6 +512,7 @@ const resources = {
       monthlySpend: "Est. Monthly",
       monthlySpendCurrency: "Display currency",
       tabAll: "All",
+      tabUngrouped: "Ungrouped",
       tabInUse: "In use",
       inUseBadge: "In use",
       inUseHint: "This account matches the signed-in local client (e.g. Codex)",
@@ -599,7 +632,15 @@ const resources = {
       moreActions: "More actions",
       toolbarRefresh: "Refresh",
       toolbarSettings: "Settings",
+      pinWindow: "Always on top",
+      unpinWindow: "Unpin window",
+      miniSummary: "{{available}} ready / {{total}}",
+      miniFilterAll: "All accounts",
+      miniFilterAvailable: "Available only",
+      miniExpandDetails: "Expand details",
+      miniCollapseDetails: "Collapse details",
       chooseAccountProvider: "Choose an app to add",
+      orText: "or",
       chooseAuthMethod: "Sign in or import an existing local account",
       chooseAnotherProvider: "Choose another app",
       editAccount: "Edit",
@@ -690,9 +731,28 @@ const resources = {
         save: "Save",
         saveFailed: "Couldn't save settings. Try again.",
       },
+      settingsGeneral: {
+        homeSection: "Home",
+        showOverviewBar: "Show summary overview bar on home",
+        appSection: "Application",
+        language: "Interface language",
+        languageSystem: "Follow system",
+        languageZh: "中文",
+        languageEn: "English",
+        autostart: "Launch at startup",
+        autostartFailed: "Failed to update launch at startup: {{msg}}",
+        closeAction: "When clicking close",
+        closeToTray: "Minimize to system tray",
+        closeQuit: "Quit application",
+        statsSection: "Quota data statistics",
+        upgradeSection: "Updates",
+        versionLabel: "Version",
+        checkUpdate: "Check for updates",
+        reset: "Restore general defaults",
+      },
       settingsOther: {
-        title: "Refresh & data",
-        hint: "Foreground defaults to about 1 minute. Background can run slower or be turned off. 429/401 pressure automatically stretches the interval.",
+        title: "Foreground refresh",
+        hint: "Automatically refreshes quotas while the window is visible. 429/401 pressure automatically stretches the interval.",
         foregroundInterval: "Foreground refresh interval",
         backgroundEnabled: "Keep refreshing while in the background",
         backgroundInterval: "Background refresh interval",
@@ -728,6 +788,7 @@ const resources = {
         empty:
           "No snapshots in this range yet. Refreshing quotas starts recording automatically.",
         suspectedReset: "Suspected reset",
+        toggleSeriesHint: "Click legend items to hide or show series",
         clearAccount: "Clear this account history",
         clearAccountConfirm:
           "Clear every quota history snapshot for this account?",
@@ -753,6 +814,9 @@ const resources = {
         scope_activeHint: "Only accounts the client is using",
         scope_all: "All accounts",
         scope_allHint: "Grid of every account for review and switching",
+        layoutTitle: "List layout",
+        layout_grouped: "Grouped",
+        layout_ungrouped: "Ungrouped",
         sectionLook: "Look & details",
         progressStyle: "Progress",
         progress_ring: "Ring",
@@ -767,8 +831,8 @@ const resources = {
         showProvider: "Show in tray",
         quotaWindows: "{{provider}} quotas",
         providerHidden: "Hidden",
-        previewTitle: "Live preview",
-        previewHint: "Matches the desktop tray popover.",
+        previewTitle: "Example preview",
+        previewHint: "Uses sample accounts to preview tray styling.",
         reset: "Restore tray defaults",
       },
       autoRefresh: {
@@ -844,9 +908,26 @@ const resources = {
   },
 };
 
+export type LanguagePreference = "system" | "zh-CN" | "en";
+
+export function resolveSystemLanguage(): "zh-CN" | "en" {
+  if (typeof navigator !== "undefined") {
+    const lang = (navigator.language || "").toLowerCase();
+    if (lang.startsWith("zh")) return "zh-CN";
+  }
+  return "en";
+}
+
+export function resolveEffectiveLanguage(
+  pref: LanguagePreference | undefined,
+): "zh-CN" | "en" {
+  if (pref === "zh-CN" || pref === "en") return pref;
+  return resolveSystemLanguage();
+}
+
 i18n.use(initReactI18next).init({
   resources,
-  lng: "zh-CN",
+  lng: resolveSystemLanguage(),
   fallbackLng: "en",
   interpolation: {
     escapeValue: false,

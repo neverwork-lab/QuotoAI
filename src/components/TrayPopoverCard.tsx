@@ -14,6 +14,7 @@ import {
   isTrayQuotaVisible,
   isTrayResetTimeVisible,
   resolveTrayGridColumns,
+  resolveTrayLayout,
   resolveTrayPopoverWidth,
   resolveTrayProgressStyle,
   resolveTrayScope,
@@ -91,6 +92,7 @@ export function TrayPopoverCard({
 }: Props) {
   const { t } = useTranslation();
   const scope = resolveTrayScope(appearance);
+  const layout = resolveTrayLayout(appearance);
   const progressStyle = resolveTrayProgressStyle(appearance);
   const showAccountName = isTrayAccountNameVisible(appearance);
   const showResetTime = isTrayResetTimeVisible(appearance);
@@ -107,10 +109,186 @@ export function TrayPopoverCard({
       }))
       .filter(({ cards }) => cards.length > 0);
   });
+  const ungroupedCards = groups.flatMap(({ cards }) => cards);
   const columns = resolveTrayGridColumns(items.length);
   const shellWidth = preview
     ? Math.max(0, resolveTrayPopoverWidth(columns) - 16)
     : undefined;
+
+  const renderAccountCard = (account: AccountRecord) => {
+    const theme = PROVIDER_THEMES[account.provider];
+    const visibleBars = account.bars.filter((bar) =>
+      isTrayQuotaVisible(account.provider, bar.labelKey, appearance),
+    );
+    const singleReset =
+      account.bars.length === 1 ? account.resetTimeIso : undefined;
+    const switchKey = switchI18nKeyFor(account.provider);
+    const showLaunch =
+      Boolean(canLaunchDesktop && onLaunchDesktop) &&
+      !preview &&
+      supportsDesktopLaunch(account.provider);
+    const showSwitch =
+      Boolean(canSwitchDesktop && switchKey && onSwitchDesktop) &&
+      !preview &&
+      !account.isCurrent &&
+      (account.provider === "codex" || !account.authExpired);
+    const address = account.email?.trim() || account.name;
+    const switching = switchingAccountId === account.id;
+    const launching = launchingProvider === account.provider;
+
+    return (
+      <div
+        key={account.id}
+        className={`tray-popover-account${account.isCurrent ? " is-current" : ""}`}
+        style={
+          account.isCurrent
+            ? ({ "--tray-accent": theme.accent } as CSSProperties)
+            : undefined
+        }
+      >
+        <div className="tray-popover-account-head">
+          <div className="tray-popover-account-identity">
+            <ProviderIcon provider={account.provider} size={15} />
+            <span className="tray-popover-provider-name">
+              {t(`tab_${account.provider}`)}
+            </span>
+          </div>
+          {account.isCurrent && (
+            <span
+              className="tray-popover-active-dot"
+              title={t("inUseBadge")}
+              aria-label={t("inUseBadge")}
+            />
+          )}
+        </div>
+
+        {showAccountName && address && (
+          <div className="tray-popover-account-name" title={account.name}>
+            {address}
+          </div>
+        )}
+        {account.authExpired ? (
+          <div className="tray-popover-status">{t("loginExpired")}</div>
+        ) : visibleBars.length === 0 ? (
+          <div className="tray-popover-status">
+            {account.bars.length === 0
+              ? t("staleBadge")
+              : t("trayPopover.noVisibleQuotas")}
+          </div>
+        ) : (
+          <div className="tray-popover-quotas">
+            {visibleBars.map((bar) => {
+              const pct = Math.min(100, Math.max(0, bar.remainingPct));
+              const tone = pct <= 0 ? "zero" : pct <= 50 ? "mid" : "high";
+              const resetText = showResetTime
+                ? formatCompactReset(bar.resetTimeIso ?? singleReset, now)
+                : "";
+              return (
+                <div
+                  key={bar.labelKey}
+                  className={`tray-popover-quota-item ${tone}`}
+                >
+                  <div className="tray-popover-quota-row">
+                    <span className="tray-popover-quota-left">
+                      <span className="tray-popover-quota-label">
+                        {t(bar.labelKey)}
+                      </span>
+                      {resetText && (
+                        <span className="tray-popover-quota-reset">
+                          · {resetText}
+                        </span>
+                      )}
+                    </span>
+                    <span className="tray-popover-quota-right">
+                      <span className="tray-popover-quota-pct">
+                        {bar.remainingPct}%
+                      </span>
+                      {progressStyle === "ring" && (
+                        <span
+                          className="tray-popover-ring"
+                          aria-hidden="true"
+                          style={{
+                            background: `conic-gradient(var(--quota-color) ${pct}%, var(--quota-track) 0)`,
+                          }}
+                        />
+                      )}
+                    </span>
+                  </div>
+                  {progressStyle === "bar" && (
+                    <div className="tray-popover-bar-track" aria-hidden="true">
+                      <div
+                        className="tray-popover-bar-fill"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {(showLaunch || showSwitch) && (
+          <div className="tray-popover-account-actions">
+            {showLaunch && (
+              <button
+                type="button"
+                className="tray-popover-switch-btn"
+                aria-label={t("desktopClient.launch")}
+                aria-busy={launching}
+                title={t(
+                  launching
+                    ? "desktopClient.launching"
+                    : "desktopClient.launchHint",
+                )}
+                disabled={Boolean(launchingProvider)}
+                onClick={() => onLaunchDesktop?.(account)}
+              >
+                {launching ? (
+                  <Loader2 size={12} className="spin" aria-hidden="true" />
+                ) : (
+                  <Play size={12} aria-hidden="true" />
+                )}
+                <span>
+                  {t(
+                    launching
+                      ? "desktopClient.launching"
+                      : "desktopClient.launch",
+                  )}
+                </span>
+              </button>
+            )}
+            {showSwitch && switchKey && (
+              <button
+                type="button"
+                className="tray-popover-switch-btn"
+                aria-label={t(`${switchKey}.action`)}
+                aria-busy={switching}
+                title={t(
+                  switching ? `${switchKey}.switching` : `${switchKey}.hint`,
+                )}
+                disabled={Boolean(switchingAccountId)}
+                onClick={() => onSwitchDesktop?.(account)}
+              >
+                {switching ? (
+                  <Loader2 size={12} className="spin" aria-hidden="true" />
+                ) : (
+                  <ArrowLeftRight size={12} aria-hidden="true" />
+                )}
+                <span>
+                  {t(
+                    switching
+                      ? `${switchKey}.switching`
+                      : `${switchKey}.action`,
+                  )}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <section
@@ -167,6 +345,8 @@ export function TrayPopoverCard({
                 : "trayPopover.emptyActive",
             )}
           </div>
+        ) : layout === "ungrouped" ? (
+          ungroupedCards.map(renderAccountCard)
         ) : (
           groups.map(({ provider, status, cards }) => (
             <Fragment key={provider + status}>
@@ -176,209 +356,7 @@ export function TrayPopoverCard({
                   {t(`availability_${status}`)} {cards.length}
                 </span>
               </h3>
-              {cards.map((account) => {
-                const theme = PROVIDER_THEMES[account.provider];
-                const visibleBars = account.bars.filter((bar) =>
-                  isTrayQuotaVisible(
-                    account.provider,
-                    bar.labelKey,
-                    appearance,
-                  ),
-                );
-                const singleReset =
-                  account.bars.length === 1 ? account.resetTimeIso : undefined;
-                const switchKey = switchI18nKeyFor(account.provider);
-                const showLaunch =
-                  Boolean(canLaunchDesktop && onLaunchDesktop) &&
-                  !preview &&
-                  supportsDesktopLaunch(account.provider);
-                const showSwitch =
-                  Boolean(canSwitchDesktop && switchKey && onSwitchDesktop) &&
-                  !preview &&
-                  !account.isCurrent &&
-                  (account.provider === "codex" || !account.authExpired);
-                const address = account.email?.trim() || account.name;
-                const switching = switchingAccountId === account.id;
-                const launching = launchingProvider === account.provider;
-
-                return (
-                  <div
-                    key={account.id}
-                    className={`tray-popover-account${account.isCurrent ? " is-current" : ""}`}
-                    style={
-                      account.isCurrent
-                        ? ({ "--tray-accent": theme.accent } as CSSProperties)
-                        : undefined
-                    }
-                  >
-                    <div className="tray-popover-account-head">
-                      <div className="tray-popover-account-identity">
-                        <ProviderIcon provider={account.provider} size={15} />
-                        <span className="tray-popover-provider-name">
-                          {t(`tab_${account.provider}`)}
-                        </span>
-                      </div>
-                      {account.isCurrent && (
-                        <span
-                          className="tray-popover-active-dot"
-                          title={t("inUseBadge")}
-                          aria-label={t("inUseBadge")}
-                        />
-                      )}
-                    </div>
-
-                    {showAccountName && address && (
-                      <div
-                        className="tray-popover-account-name"
-                        title={account.name}
-                      >
-                        {address}
-                      </div>
-                    )}
-                    {account.authExpired ? (
-                      <div className="tray-popover-status">
-                        {t("loginExpired")}
-                      </div>
-                    ) : visibleBars.length === 0 ? (
-                      <div className="tray-popover-status">
-                        {account.bars.length === 0
-                          ? t("staleBadge")
-                          : t("trayPopover.noVisibleQuotas")}
-                      </div>
-                    ) : (
-                      <div className="tray-popover-quotas">
-                        {visibleBars.map((bar) => {
-                          const pct = Math.min(
-                            100,
-                            Math.max(0, bar.remainingPct),
-                          );
-                          const tone =
-                            pct <= 0 ? "zero" : pct <= 50 ? "mid" : "high";
-                          const resetText = showResetTime
-                            ? formatCompactReset(
-                                bar.resetTimeIso ?? singleReset,
-                                now,
-                              )
-                            : "";
-                          return (
-                            <div
-                              key={bar.labelKey}
-                              className={`tray-popover-quota-item ${tone}`}
-                            >
-                              <div className="tray-popover-quota-row">
-                                <span className="tray-popover-quota-left">
-                                  <span className="tray-popover-quota-label">
-                                    {t(bar.labelKey)}
-                                  </span>
-                                  {resetText && (
-                                    <span className="tray-popover-quota-reset">
-                                      · {resetText}
-                                    </span>
-                                  )}
-                                </span>
-                                <span className="tray-popover-quota-right">
-                                  <span className="tray-popover-quota-pct">
-                                    {bar.remainingPct}%
-                                  </span>
-                                  {progressStyle === "ring" && (
-                                    <span
-                                      className="tray-popover-ring"
-                                      aria-hidden="true"
-                                      style={{
-                                        background: `conic-gradient(var(--quota-color) ${pct}%, var(--quota-track) 0)`,
-                                      }}
-                                    />
-                                  )}
-                                </span>
-                              </div>
-                              {progressStyle === "bar" && (
-                                <div
-                                  className="tray-popover-bar-track"
-                                  aria-hidden="true"
-                                >
-                                  <div
-                                    className="tray-popover-bar-fill"
-                                    style={{ width: `${pct}%` }}
-                                  />
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {(showLaunch || showSwitch) && (
-                      <div className="tray-popover-account-actions">
-                        {showLaunch && (
-                          <button
-                            type="button"
-                            className="tray-popover-switch-btn"
-                            aria-label={t("desktopClient.launch")}
-                            aria-busy={launching}
-                            title={t(
-                              launching
-                                ? "desktopClient.launching"
-                                : "desktopClient.launchHint",
-                            )}
-                            disabled={Boolean(launchingProvider)}
-                            onClick={() => onLaunchDesktop?.(account)}
-                          >
-                            {launching ? (
-                              <Loader2
-                                size={12}
-                                className="spin"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <Play size={12} aria-hidden="true" />
-                            )}
-                            <span>
-                              {t(
-                                launching
-                                  ? "desktopClient.launching"
-                                  : "desktopClient.launch",
-                              )}
-                            </span>
-                          </button>
-                        )}
-                        {showSwitch && switchKey && (
-                          <button
-                            type="button"
-                            className="tray-popover-switch-btn"
-                            aria-label={t(`${switchKey}.action`)}
-                            aria-busy={switching}
-                            title={t(
-                              switching
-                                ? `${switchKey}.switching`
-                                : `${switchKey}.hint`,
-                            )}
-                            disabled={Boolean(switchingAccountId)}
-                            onClick={() => onSwitchDesktop?.(account)}
-                          >
-                            {switching ? (
-                              <Loader2
-                                size={12}
-                                className="spin"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <ArrowLeftRight size={12} aria-hidden="true" />
-                            )}
-                            <span>
-                              {t(
-                                switching
-                                  ? `${switchKey}.switching`
-                                  : `${switchKey}.action`,
-                              )}
-                            </span>
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+              {cards.map(renderAccountCard)}
             </Fragment>
           ))
         )}

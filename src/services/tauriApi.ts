@@ -1,5 +1,6 @@
 // Keep Rust command names and IPC argument shapes in one place.
 import { invoke } from "@tauri-apps/api/core";
+import type { LanguagePreference } from "../i18n";
 import type { FilterTab } from "../dashboard/accountSummary";
 import type { CardAppearance } from "../dashboard/cardAppearance";
 import type { SpendDisplayCurrency } from "../dashboard/accountSummary";
@@ -43,19 +44,27 @@ export function sanitizeAutoRefreshAuth(
   return { enabled, intervalMinutes };
 }
 
+export type CloseAction = "tray" | "quit";
+
 export interface AppPreferences {
   cardAppearance?: CardAppearance;
   trayAppearance?: TrayAppearance;
   autoRefreshAuth?: AutoRefreshAuthConfig;
   activeFilter?: FilterTab;
   dismissedUpdateVersion?: string | null;
-  language?: "zh-CN" | "en";
+  language?: LanguagePreference;
+  /** When true, homepage shows the 4-card summary overview bar. */
+  showOverviewBar?: boolean;
+  /** Action taken when closing the main window. */
+  closeAction?: CloseAction;
   /** When true, homepage cards show full account names. */
   revealAccountNames?: boolean;
   /** Currency used for the overview monthly-spend total. */
   spendDisplayCurrency?: SpendDisplayCurrency;
   /** Automatic quota refresh cadence (foreground / background). */
   quotaRefresh?: QuotaRefreshPreferences;
+  /** Hidden quota trend chart series per provider. */
+  quotaChartHiddenSeries?: Partial<Record<ProviderKind, string[]>>;
 }
 
 export interface TraySnapshot {
@@ -240,4 +249,20 @@ export async function getAutoRefreshStatus(): Promise<AutoRefreshStatus> {
 
 export async function runAutoRefreshNow(): Promise<AutoRefreshStatus> {
   return invoke<AutoRefreshStatus>("run_auto_refresh_now");
+}
+
+export async function getAutostartEnabled(): Promise<boolean> {
+  return invoke<boolean>("get_autostart_enabled");
+}
+
+export async function setAutostartEnabled(enabled: boolean): Promise<boolean> {
+  return invoke<boolean>("set_autostart_enabled", { enabled });
+}
+
+export async function getAlwaysOnTop(): Promise<boolean> {
+  return invoke<boolean>("get_main_always_on_top");
+}
+
+export async function setAlwaysOnTop(enabled: boolean): Promise<boolean> {
+  return invoke<boolean>("set_main_always_on_top", { enabled });
 }

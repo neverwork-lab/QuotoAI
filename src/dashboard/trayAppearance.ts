@@ -8,6 +8,9 @@ import { isConfigurableQuota, QUOTA_OPTIONS } from "./cardAppearance";
 export const TRAY_SCOPES = ["all", "active"] as const;
 export type TrayScope = (typeof TRAY_SCOPES)[number];
 
+export const TRAY_LAYOUTS = ["grouped", "ungrouped"] as const;
+export type TrayLayout = (typeof TRAY_LAYOUTS)[number];
+
 export const TRAY_PROGRESS_STYLES = ["ring", "bar", "none"] as const;
 export type TrayProgressStyle = (typeof TRAY_PROGRESS_STYLES)[number];
 
@@ -18,6 +21,7 @@ export const TRAY_POPOVER_MIN_WIDTH = 280;
 
 export interface TrayAppearance {
   scope?: TrayScope;
+  layout?: TrayLayout;
   progressStyle?: TrayProgressStyle;
   showAccountName?: boolean;
   showResetTime?: boolean;
@@ -29,6 +33,10 @@ const VALID_PROVIDERS = new Set<string>(PROVIDER_ORDER);
 
 export function resolveTrayScope(appearance: TrayAppearance): TrayScope {
   return appearance.scope === "active" ? "active" : "all";
+}
+
+export function resolveTrayLayout(appearance: TrayAppearance): TrayLayout {
+  return appearance.layout === "ungrouped" ? "ungrouped" : "grouped";
 }
 
 /** Prefer compact grids: 1 / 2×N / 3×N before scrolling. */
@@ -108,6 +116,9 @@ export function sanitizeTrayAppearance(saved: unknown): TrayAppearance {
   if (TRAY_SCOPES.includes(record.scope as TrayScope)) {
     appearance.scope = record.scope as TrayScope;
   }
+  if (TRAY_LAYOUTS.includes(record.layout as TrayLayout)) {
+    appearance.layout = record.layout as TrayLayout;
+  }
   if (
     TRAY_PROGRESS_STYLES.includes(record.progressStyle as TrayProgressStyle)
   ) {
@@ -159,6 +170,7 @@ export function isTrayAppearanceEqual(
   right: TrayAppearance,
 ): boolean {
   if (resolveTrayScope(left) !== resolveTrayScope(right)) return false;
+  if (resolveTrayLayout(left) !== resolveTrayLayout(right)) return false;
   if (resolveTrayProgressStyle(left) !== resolveTrayProgressStyle(right))
     return false;
   if (isTrayAccountNameVisible(left) !== isTrayAccountNameVisible(right))
