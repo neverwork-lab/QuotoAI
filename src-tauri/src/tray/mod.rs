@@ -34,6 +34,7 @@ pub(super) const MIN_POPOVER_WIDTH: f64 = 260.0;
 pub(super) const MAX_POPOVER_WIDTH: f64 = 720.0;
 pub(super) const MIN_POPOVER_HEIGHT: f64 = 120.0;
 pub(super) const MAX_POPOVER_HEIGHT: f64 = 640.0;
+const HOVER_SHOW_DELAY_MS: u64 = 400;
 const HOVER_HIDE_DELAY_MS: u64 = 280;
 const BLUR_GRACE_MS: u64 = 250;
 
@@ -72,6 +73,7 @@ impl Default for TrayPopoverInner {
 #[derive(Default)]
 pub struct TrayPopoverState {
     inner: Mutex<TrayPopoverInner>,
+    show_token: AtomicU64,
     hide_token: AtomicU64,
 }
 
@@ -80,6 +82,14 @@ impl TrayPopoverState {
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn cancel_pending_show(&self) -> u64 {
+        self.show_token.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub(super) fn current_show_token(&self) -> u64 {
+        self.show_token.load(Ordering::SeqCst)
     }
 
     pub(super) fn cancel_pending_hide(&self) -> u64 {
@@ -229,23 +239,31 @@ fn handle_tray_icon_event<R: Runtime>(app: &AppHandle<R>, event: TrayIconEvent) 
                 point_y: position.y,
                 rect: Some(rect),
             };
-            let should_show = {
+            let show_token = {
                 let state = app.state::<TrayPopoverState>();
                 state.cancel_pending_hide();
                 let mut inner = state.lock_inner();
+                let was_over = inner.over_tray;
                 inner.over_tray = true;
                 inner.last_anchor = Some(anchor);
-                app.get_webview_window(TRAY_POPOVER_LABEL)
+                let hidden = app
+                    .get_webview_window(TRAY_POPOVER_LABEL)
                     .map(|window| !window.is_visible().unwrap_or(false))
-                    .unwrap_or(true)
+                    .unwrap_or(true);
+                if !was_over && hidden {
+                    Some(state.cancel_pending_show())
+                } else {
+                    None
+                }
             };
-            if should_show {
-                show_popover_at_anchor(app, anchor, false);
+            if let Some(token) = show_token {
+                schedule_hover_show(app.clone(), token);
             }
         }
         TrayIconEvent::Leave { .. } => {
             let token = {
                 let state = app.state::<TrayPopoverState>();
+                state.cancel_pending_show();
                 let mut inner = state.lock_inner();
                 inner.over_tray = false;
                 state.cancel_pending_hide()
@@ -266,6 +284,7 @@ fn handle_tray_icon_event<R: Runtime>(app: &AppHandle<R>, event: TrayIconEvent) 
             };
             let should_close = {
                 let state = app.state::<TrayPopoverState>();
+                state.cancel_pending_show();
                 let inner = state.lock_inner();
                 let visible = app
                     .get_webview_window(TRAY_POPOVER_LABEL)
@@ -296,6 +315,33 @@ fn handle_tray_icon_event<R: Runtime>(app: &AppHandle<R>, event: TrayIconEvent) 
         }
         _ => {}
     }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn schedule_hover_show<R: Runtime>(app: AppHandle<R>, token: u64) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(HOVER_SHOW_DELAY_MS)).await;
+        let anchor = {
+            let state = app.state::<TrayPopoverState>();
+            if state.current_show_token() != token {
+                None
+            } else {
+                let inner = state.lock_inner();
+                let hidden = app
+                    .get_webview_window(TRAY_POPOVER_LABEL)
+                    .map(|window| !window.is_visible().unwrap_or(false))
+                    .unwrap_or(true);
+                if inner.over_tray && hidden {
+                    inner.last_anchor
+                } else {
+                    None
+                }
+            }
+        };
+        if let Some(anchor) = anchor {
+            show_popover_at_anchor(&app, anchor, false);
+        }
+    });
 }
 
 pub(super) fn schedule_hover_hide<R: Runtime>(app: AppHandle<R>, token: u64) {
@@ -339,6 +385,7 @@ pub(super) fn show_popover_at_anchor<R: Runtime>(
 pub(super) fn hide_popover_window<R: Runtime>(app: &AppHandle<R>) {
     {
         let state = app.state::<TrayPopoverState>();
+        state.cancel_pending_show();
         state.cancel_pending_hide();
         let mut inner = state.lock_inner();
         inner.pinned = false;
@@ -443,5 +490,21 @@ fn toggle_main_window<R: Runtime>(app: &AppHandle<R>) {
         } else {
             reveal_main_window(app);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hover_show_token_cancels_on_leave_or_hide() {
+        let state = TrayPopoverState::default();
+        let token = state.cancel_pending_show();
+        assert_eq!(state.current_show_token(), token);
+
+        let next = state.cancel_pending_show();
+        assert_ne!(next, token);
+        assert_eq!(state.current_show_token(), next);
     }
 }
