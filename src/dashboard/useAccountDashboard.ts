@@ -3,74 +3,31 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useTranslation } from "react-i18next";
 import { useQuotaRefresh } from "./useQuotaRefresh";
-import { DEFAULT_BILLING } from "../types/account";
-import type { AccountRecord, ProviderKind, QuotaBar } from "../types/account";
+import type { AccountRecord, ProviderKind } from "../types/account";
 import { DEMO_ACCOUNTS } from "../data/demoAccounts";
 import * as api from "../services/tauriApi";
-import { hasOAuth, isFilterTab, summarizeAccounts } from "./accountSummary";
+import { summarizeAccounts } from "./accountSummary";
 import type { FilterTab } from "./accountSummary";
-
-const FILTER_STORAGE_KEY = "quotoai.activeFilter.v1";
-
-function readStoredFilter(): FilterTab {
-  try {
-    const saved = window.localStorage.getItem(FILTER_STORAGE_KEY);
-    if (isFilterTab(saved)) return saved;
-  } catch {
-    // Ignore storage read errors in restricted webviews.
-  }
-  return "all";
-}
+import {
+  buildSimulatedAccount,
+  readStoredFilter,
+  resolveReauthorizeMode,
+  resolveSwitchI18nKey,
+  writeStoredFilter,
+  type ErrorNotice,
+  type PendingUiAuth,
+} from "./accountDashboardHelpers";
 import { formatErrorMessage } from "./errorFormatting";
 import {
   DEFAULT_QUOTA_REFRESH,
   type QuotaRefreshPreferences,
 } from "./quotaRefreshPrefs";
+import { useOAuthPolling } from "./useOAuthPolling";
+
+export type { ErrorNotice, PendingUiAuth };
 
 interface DashboardOptions {
   quotaRefresh?: QuotaRefreshPreferences;
-}
-
-export interface ErrorNotice {
-  title: string;
-  message: string;
-}
-
-export interface PendingUiAuth {
-  provider: ProviderKind;
-  mode: "oauth" | "device-code" | "local";
-  sessionId?: string;
-  userCode?: string;
-}
-
-function getDefaultBars(provider: ProviderKind): QuotaBar[] {
-  switch (provider) {
-    case "antigravity":
-      return [
-        { labelKey: "agGemini5h", remainingPct: 100 },
-        { labelKey: "agGeminiWeekly", remainingPct: 100 },
-      ];
-    case "cursor":
-      return [
-        { labelKey: "fastRequests", remainingPct: 100 },
-        { labelKey: "monthlyQuota", remainingPct: 100 },
-      ];
-    case "copilot":
-      return [
-        { labelKey: "premiumRequests", remainingPct: 100 },
-        { labelKey: "chatCompletions", remainingPct: 100 },
-      ];
-    case "muse":
-      return [
-        { labelKey: "window5h", remainingPct: 100 },
-        { labelKey: "weeklyTokens", remainingPct: 100 },
-      ];
-    default:
-      return [
-        { labelKey: "window5h", remainingPct: 100 },
-        { labelKey: "windowWeekly", remainingPct: 100 },
-      ];
-  }
 }
 
 export function useAccountDashboard(options: DashboardOptions = {}) {
@@ -88,11 +45,7 @@ export function useAccountDashboard(options: DashboardOptions = {}) {
   const [filter, setFilterState] = useState<FilterTab>(readStoredFilter);
   const setFilter = useCallback((next: FilterTab) => {
     setFilterState(next);
-    try {
-      window.localStorage.setItem(FILTER_STORAGE_KEY, next);
-    } catch {
-      // Ignore storage write errors in restricted webviews.
-    }
+    writeStoredFilter(next);
   }, []);
   const [demoRefreshing, setDemoRefreshing] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -224,83 +177,19 @@ export function useAccountDashboard(options: DashboardOptions = {}) {
     quotaRefresh,
   });
 
-  // Wait for each request before scheduling the next poll. Cleanup also
-  // invalidates a response that arrives after the session changes.
-  useEffect(() => {
-    const sessionId = pendingAuth?.sessionId;
-    if (!sessionId) return;
-
-    let active = true;
-    let timer: number;
-    const poll = async () => {
-      try {
-        const session = await api.pollOAuthLogin(sessionId);
-        if (!active) return;
-        if (session.status === "pending") {
-          timer = window.setTimeout(poll, 1500);
-          return;
-        }
-        if (session.status === "completed" && session.account) {
-          const account = session.account;
-          if (reauthorizingAccount) {
-            await enqueueAccountRequest(async () => {
-              if (!active) return;
-              setRealAccounts((previous) =>
-                previous.map((saved) =>
-                  saved.id === account.id ? account : saved,
-                ),
-              );
-            });
-          } else {
-            await reloadAccounts();
-          }
-          if (!active) return;
-          setPendingAuth(null);
-          setShowAddModal(false);
-          setReauthorizingAccount(null);
-          reauthorizingRef.current = false;
-          if (account.provider === "antigravity" && account.stale) {
-            showError(
-              t("antigravityQuotaNotLoaded", {
-                name: account.name,
-                error: account.lastError,
-              }),
-            );
-          } else {
-            showToast(
-              t(reauthorizingAccount ? "signedInAgainToast" : "addedToast", {
-                name: account.name,
-              }),
-            );
-          }
-        } else {
-          setPendingAuth(null);
-          setReauthorizingAccount(null);
-          reauthorizingRef.current = false;
-          if (session.error) showError(formatErrorMessage(session.error));
-        }
-      } catch (err) {
-        if (!active) return;
-        setPendingAuth(null);
-        setReauthorizingAccount(null);
-        reauthorizingRef.current = false;
-        showError(formatErrorMessage(err));
-      }
-    };
-    timer = window.setTimeout(poll, 1500);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [
-    pendingAuth?.sessionId,
+  useOAuthPolling({
+    pendingAuth,
     reauthorizingAccount,
+    reauthorizingRef,
     enqueueAccountRequest,
     reloadAccounts,
+    setRealAccounts,
+    setPendingAuth,
+    setShowAddModal,
+    setReauthorizingAccount,
     showToast,
     showError,
-    t,
-  ]);
+  });
 
   const { stats, providerCounts, visibleProviders } = useMemo(
     () => summarizeAccounts(accounts, filter),
@@ -480,22 +369,16 @@ export function useAccountDashboard(options: DashboardOptions = {}) {
 
     reauthorizingRef.current = true;
     setReauthorizingAccount(account);
-    const mode = hasOAuth(account.provider)
-      ? account.provider === "copilot"
-        ? "device-code"
-        : "oauth"
-      : "local";
-    void handleStartOAuth(account.provider, mode, account.id);
+    void handleStartOAuth(
+      account.provider,
+      resolveReauthorizeMode(account.provider),
+      account.id,
+    );
   };
 
   const handleSwitchDesktop = async (account: AccountRecord) => {
     if (!canSwitchDesktop || switchingAccount.current) return;
-    const switchKey =
-      account.provider === "codex"
-        ? "codexSwitch"
-        : account.provider === "antigravity"
-          ? "antigravitySwitch"
-          : null;
+    const switchKey = resolveSwitchI18nKey(account.provider);
     if (!switchKey) return;
     // Revoked credentials cannot be activated; open reauthorization instead.
     if (account.authExpired) {
@@ -576,27 +459,11 @@ export function useAccountDashboard(options: DashboardOptions = {}) {
   };
 
   const completeSimulatedAuth = (provider: ProviderKind) => {
-    const nextIndex = providerCounts[provider] + 1;
-    const padded = String(nextIndex).padStart(2, "0");
-    const defaults = DEFAULT_BILLING[provider];
-    const labelPrefix = t(`tab_${provider}`);
-    const created: AccountRecord = {
-      id: `${provider}-${Date.now()}`,
+    const created = buildSimulatedAccount(
       provider,
-      name: `${labelPrefix} 账号 ${padded}`,
-      email: `${provider}.${padded}@example.com`,
-      plan: defaults.plan,
-      billing: {
-        currency: "USD",
-        amount: defaults.amount,
-        cycle: "monthly",
-      },
-      renewalDate: "2027-01-30",
-      isCurrent: providerCounts[provider] === 0,
-      bars: getDefaultBars(provider),
-      resetTimeLabel: "",
-      stale: false,
-    };
+      providerCounts[provider],
+      t(`tab_${provider}`),
+    );
     setDemoAccounts((prev) => [...prev, created]);
     setPendingAuth(null);
     setShowAddModal(false);
