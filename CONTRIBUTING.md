@@ -39,6 +39,9 @@ Follow [Conventional Commits](https://www.conventionalcommits.org/):
    - Never overwrite or break existing homepage account card themes (`modern`, `classic`, etc.) in place.
    - Any new card visual style or redesign MUST be added as a new isolated theme in `CARD_THEMES` (`src/dashboard/cardAppearance.ts`), scoped under its own CSS selector (`.account-card--<theme>`), and selectable under **Settings → Cards → Theme**.
    - Before changing card styles, always confirm whether the goal is to **add a new theme** or **maintain a specific existing theme**. See [AGENTS.md](AGENTS.md).
+7. **Modularity & ~500-Line Soft Limit**:
+   - Keep source files (`.ts`, `.tsx`, `.scss`, `.rs`) around **500 lines or fewer**, with clear module boundaries, high cohesion, and low coupling.
+   - Extract pure logic into unit-testable modules (`*.test.ts` / Rust `#[cfg(test)]`) rather than embedding everything in monolithic views or command handlers. See [AGENTS.md](AGENTS.md).
 
 ## Code boundaries
 

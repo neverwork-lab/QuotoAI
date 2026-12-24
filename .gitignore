@@ -31,6 +31,11 @@ src-tauri/gen/
 # Local packaged installers / release binaries
 artifacts/
 
+# Test coverage reports (generated locally)
+coverage/
+*.profraw
+lcov.info
+
 # Secrets / environment files
 .env
 .env.*

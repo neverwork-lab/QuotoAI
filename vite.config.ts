@@ -10,6 +10,23 @@ export default defineConfig(() => ({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
+    coverage: {
+      provider: "v8",
+      all: false,
+      reportsDirectory: "coverage",
+      reporter: ["text", "html", "json-summary"],
+      include: ["src/**/*.ts"],
+      exclude: [
+        "src/**/*.test.ts",
+        "src/**/*.d.ts",
+        "src/i18n/zh-CN.ts",
+        "src/i18n/en.ts",
+        "src/data/demoAccounts.ts",
+        "src/types/account.ts",
+        "src/dashboard/use*.ts",
+        "src/services/use*.ts",
+      ],
+    },
   },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
