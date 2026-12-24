@@ -35,6 +35,10 @@ Follow [Conventional Commits](https://www.conventionalcommits.org/):
    - QuotoAI must not write, replace, or restart provider desktop-client credentials. Local credential import is read-only; browser authorization is stored in QuotoAI's own vault.
 5. **License Hygiene**:
    - This project is MIT-licensed. Only incorporate third-party code or snippets from compatible permissive licenses (MIT / Apache-2.0 / BSD), with proper attribution. Do not copy code from non-permissive or custom-licensed repositories.
+6. **Card Theme Isolation (Mandatory Iron Rule)**:
+   - Never overwrite or break existing homepage account card themes (`modern`, `classic`, etc.) in place.
+   - Any new card visual style or redesign MUST be added as a new isolated theme in `CARD_THEMES` (`src/dashboard/cardAppearance.ts`), scoped under its own CSS selector (`.account-card--<theme>`), and selectable under **Settings → Cards → Theme**.
+   - Before changing card styles, always confirm whether the goal is to **add a new theme** or **maintain a specific existing theme**. See [AGENTS.md](AGENTS.md).
 
 ## Code boundaries
 
