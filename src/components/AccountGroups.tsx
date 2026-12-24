@@ -14,7 +14,11 @@ import {
   getEffectiveRemainingPct,
   type FilterTab,
 } from "../dashboard/accountSummary";
-import type { CardAppearance } from "../dashboard/cardAppearance";
+import {
+  resolveCardTheme,
+  type CardAppearance,
+  type CardTheme,
+} from "../dashboard/cardAppearance";
 import type { ProviderTokenUsage, TokenTotals } from "../services/tauriApi";
 import { AccountCard } from "./AccountCard";
 
@@ -150,9 +154,14 @@ interface Props {
 function resolveSymmetricColumns(
   count: number,
   containerWidth: number,
+  cardTheme: CardTheme,
 ): number {
   const minCardWidth =
-    containerWidth < 680 ? 226 : containerWidth >= 1900 ? 310 : 268;
+    containerWidth < 680
+      ? 226
+      : cardTheme === "modern" || containerWidth >= 1900
+        ? 310
+        : 268;
   const gap = containerWidth < 680 ? 10 : 16;
   const colCap = containerWidth >= 2200 ? 6 : containerWidth >= 1800 ? 5 : 4;
   const maxCols = Math.max(
@@ -192,6 +201,7 @@ export function AccountGroups({
   launchingProvider = null,
 }: Props) {
   const { t } = useTranslation();
+  const cardTheme = resolveCardTheme(appearance);
   // One 1-second clock keeps all live HH:MM:SS countdowns in sync.
   const [now, setNow] = useState(Date.now);
   const ungroupedGridRef = useRef<HTMLDivElement>(null);
@@ -261,6 +271,7 @@ export function AccountGroups({
     const cols = resolveSymmetricColumns(
       providerOrderedAccounts.length,
       gridWidth,
+      cardTheme,
     );
     return (
       <div
@@ -290,7 +301,9 @@ export function AccountGroups({
   }
 
   return (
-    <div className="account-provider-sections">
+    <div
+      className={`account-provider-sections account-provider-sections--${cardTheme}`}
+    >
       {PROVIDER_ORDER.map((provider) => {
         const group = orderedAccounts.filter(
           (account) => account.provider === provider,

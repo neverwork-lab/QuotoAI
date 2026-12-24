@@ -540,7 +540,7 @@ export function AccountCard({
   return (
     <article
       data-availability={availabilityStatus}
-      className={`account-card${acc.isCurrent ? " is-current" : ""}${isExpired ? " is-expired" : isExhausted ? " is-exhausted" : isLowQuota ? " is-low-quota" : ""}`}
+      className={`account-card account-card--modern${acc.isCurrent ? " is-current" : ""}${isExpired ? " is-expired" : isExhausted ? " is-exhausted" : isLowQuota ? " is-low-quota" : ""}`}
       style={
         {
           "--provider-accent": theme.accent,

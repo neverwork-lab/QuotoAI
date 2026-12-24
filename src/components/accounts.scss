@@ -2548,3 +2548,27 @@ $single-column-width: 580px;
     }
   }
 }
+
+/* ============================================================================
+ * Modern ("Aurora Glass") Theme Scoped Layout Overrides
+ * Keep 310px minimum card width so email, renewal label, and full reset labels
+ * stay visible without leaking into the Classic Compact theme.
+ * ============================================================================ */
+.account-provider-sections--modern .account-status-section .accounts-flow-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+}
+
+@media (min-width: 1920px) {
+  .account-provider-sections--modern
+    .account-status-section
+    .accounts-flow-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  }
+}
+
+@container quota-card (max-width: 300px) {
+  .account-card.account-card--modern .card-account-address,
+  .account-card.account-card--modern .account-email {
+    display: block;
+  }
+}
