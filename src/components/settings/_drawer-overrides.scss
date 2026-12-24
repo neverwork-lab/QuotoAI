@@ -1,0 +1,367 @@
+/* Drawer layout: quiet surfaces, aligned rows, one consistent spacing scale. */
+.settings-shell {
+  background: #101720;
+  --bg-card-elevated: #101720;
+}
+.settings-page-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 14px 18px 0;
+  background: #101720;
+  backdrop-filter: none;
+}
+.settings-header-left {
+  min-width: 0;
+  gap: 12px;
+}
+.settings-header-left h1 {
+  font-size: 18px;
+  flex: 1;
+}
+.settings-header-right {
+  display: contents;
+}
+.settings-close-btn {
+  order: 2;
+}
+.settings-page-tabs {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  gap: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  button {
+    padding: 0 0 13px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    font-size: 13px;
+    box-shadow: none;
+  }
+  button[aria-selected="true"] {
+    color: #e8f2f6;
+    background: none;
+    box-shadow: inset 0 -2px #5acdb2;
+  }
+}
+.settings-save-btn {
+  grid-column: 2;
+  grid-row: 1;
+  min-height: 32px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  animation: none;
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+.card-settings {
+  border-radius: 0;
+  box-shadow: none;
+}
+.card-settings-body {
+  padding: 16px 18px;
+}
+.card-settings-body h2 {
+  font-size: 13px;
+  margin: 0 0 12px;
+}
+.settings-help {
+  margin: -4px 0 10px;
+  color: var(--text-muted);
+  font-size: 11px;
+  summary {
+    cursor: pointer;
+    width: fit-content;
+  }
+  p {
+    margin: 8px 0 0;
+    font-size: 11px;
+  }
+}
+.card-style-fields {
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.card-style-fields fieldset,
+.card-style-quota {
+  padding: 0;
+  border: 0;
+  legend {
+    padding: 0;
+    margin-bottom: 8px;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 500;
+  }
+}
+.card-style-choices {
+  display: grid;
+  gap: 6px;
+}
+.card-style-choice {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  padding: 6px 12px;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+
+  &:first-child,
+  &:last-child {
+    border-radius: 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.055);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: var(--text-primary);
+  }
+
+  &:has(input:checked) {
+    background: rgba(255, 255, 255, 0.065);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: var(--text-primary);
+  }
+
+  input[type="checkbox"] {
+    appearance: none;
+    flex: 0 0 28px;
+    width: 28px;
+    height: 16px;
+    margin: 0;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.1);
+    position: relative;
+    cursor: pointer;
+    transition:
+      background-color 150ms ease,
+      border-color 150ms ease;
+
+    &::after {
+      content: "";
+      position: absolute;
+      width: 12px;
+      height: 12px;
+      left: 1px;
+      top: 1px;
+      border-radius: 50%;
+      background: #cbd5e1;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+      transition:
+        transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+        background-color 150ms ease;
+    }
+
+    &:checked {
+      background: rgba(56, 189, 248, 0.28);
+      border-color: rgba(56, 189, 248, 0.55);
+    }
+
+    &:checked::after {
+      transform: translateX(12px);
+      background: #e0f2fe;
+    }
+
+    &:focus-visible {
+      outline: 2px solid rgba(56, 189, 248, 0.7);
+      outline-offset: 2px;
+    }
+  }
+}
+
+.settings-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  .card-style-choice,
+  .card-style-choice:first-child,
+  .card-style-choice:last-child {
+    min-height: 32px;
+    padding: 5px 10px 5px 12px;
+    gap: 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.025);
+    font-size: 12.5px;
+    color: var(--text-secondary);
+  }
+
+  .card-style-choice:hover {
+    background: rgba(255, 255, 255, 0.055);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: var(--text-primary);
+  }
+
+  .card-style-choice:has(input:checked) {
+    background: rgba(255, 255, 255, 0.065);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: var(--text-primary);
+  }
+
+  .card-style-choice input[type="checkbox"] {
+    width: 28px;
+    height: 16px;
+  }
+}
+.card-style-choice-note {
+  font-size: 10px;
+}
+.settings-provider-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  select {
+    min-width: 0;
+    max-width: 70%;
+    padding: 8px 30px 8px 10px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 7px;
+    background: #19232f;
+    color: var(--text-primary);
+    font: inherit;
+  }
+}
+.settings-provider-panel {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+.card-style-quota > .card-style-hint {
+  font-size: 11px;
+  line-height: 1.6;
+  margin: 8px 0 16px;
+  color: var(--text-muted);
+}
+.card-style-quota-options {
+  gap: 16px;
+}
+.card-style-option-grid {
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 6px;
+}
+.card-style-option {
+  position: relative;
+  padding: 9px 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  border-radius: 7px;
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  box-shadow: none;
+  input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+  }
+  small {
+    grid-column: 1;
+    font-size: 10px;
+  }
+  &:has(input:checked) {
+    background: rgba(73, 177, 153, 0.08);
+    border-color: rgba(73, 177, 153, 0.5);
+    box-shadow: none;
+  }
+}
+.settings-reset-provider {
+  margin-top: 14px;
+  font-size: 11px;
+  padding: 5px 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+.card-style-preview {
+  padding-top: 20px;
+  border-top: 1px solid var(--border-subtle);
+}
+.card-style-preview h3 {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.card-settings-footer {
+  padding: 10px 18px;
+  background: #101720;
+}
+@media (max-width: 480px) {
+  .settings-page-header {
+    padding: 16px 16px 0;
+    gap: 16px 8px;
+  }
+  .card-settings-body {
+    padding: 20px 16px;
+  }
+  .card-settings-footer {
+    padding: 12px 16px;
+  }
+  .settings-page-tabs {
+    gap: 18px;
+  }
+  .card-style-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.settings-shell .card-style-quota > .card-style-choices {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  .card-style-choice {
+    border: 0;
+    border-radius: 6px;
+    min-height: 32px;
+    gap: 6px;
+  }
+  .card-style-choice-note {
+    font-size: 9px;
+  }
+}
+.settings-shell .card-style-quota-controls {
+  gap: 10px;
+  margin-top: 10px;
+}
+.settings-shell .settings-provider-picker {
+  margin-bottom: 10px;
+}
+.settings-shell .settings-provider-panel {
+  gap: 16px;
+}
+.settings-shell .card-style-quota > .card-style-hint {
+  margin-bottom: 10px;
+  font-size: 10px;
+}
+.settings-shell .card-style-option {
+  padding: 7px 10px;
+}
+@media (max-width: 480px) {
+  .settings-shell .card-style-quota > .card-style-choices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

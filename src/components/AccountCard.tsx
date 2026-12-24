@@ -305,7 +305,7 @@ export function AccountCard({
                 )}
               </div>
               <div className="card-identity-account" title={identityHint}>
-                <span className="card-account-prefix">{displayPrefix}</span>
+                <span className="card-account-prefix">{displayAddress}</span>
                 {mailboxBrand && (
                   <span className="account-identity-badge">{mailboxBrand}</span>
                 )}
