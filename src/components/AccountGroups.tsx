@@ -151,11 +151,13 @@ function resolveSymmetricColumns(
   count: number,
   containerWidth: number,
 ): number {
-  const minCardWidth = containerWidth < 680 ? 226 : 268;
+  const minCardWidth =
+    containerWidth < 680 ? 226 : containerWidth >= 1900 ? 310 : 268;
   const gap = containerWidth < 680 ? 10 : 16;
+  const colCap = containerWidth >= 2200 ? 6 : containerWidth >= 1800 ? 5 : 4;
   const maxCols = Math.max(
     1,
-    Math.min(4, Math.floor((containerWidth + gap) / (minCardWidth + gap))),
+    Math.min(colCap, Math.floor((containerWidth + gap) / (minCardWidth + gap))),
   );
   if (count <= maxCols) return Math.max(1, count);
   for (let cols = maxCols; cols >= 2; cols -= 1) {

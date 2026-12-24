@@ -133,7 +133,7 @@ body,
 
 .header-inner {
   width: 100%;
-  max-width: var(--shell-max-width);
+  max-width: var(--header-max-width, 100%);
   margin-inline: auto;
   padding: var(--toolbar-padding) var(--shell-gutter);
   display: flex;
@@ -875,9 +875,10 @@ body,
 
 .app-shell {
   --shell-max-width: 1620px;
-  --shell-gutter: clamp(20px, 3vw, 52px);
-  --panel-gap: clamp(19px, 2vw, 30px);
-  --dashboard-top: 16px;
+  --header-max-width: 100%;
+  --shell-gutter: clamp(20px, 2.2vw, 40px);
+  --panel-gap: clamp(16px, 1.5vw, 24px);
+  --dashboard-top: 18px;
   background:
     radial-gradient(
       900px 480px at 58% -10%,
@@ -2028,5 +2029,25 @@ body,
         color: #7dd3fc;
       }
     }
+  }
+}
+
+/* ============================================================================
+ * Ultrawide & 4K Desktop Adaptation (Apple HIG: desktop toolbars span window
+ * width; content expands proportionally instead of floating in a narrow island)
+ * ============================================================================ */
+@media (min-width: 1920px) {
+  .app-shell {
+    --shell-max-width: min(92vw, 2160px);
+    --shell-gutter: 32px;
+    --panel-gap: 20px;
+    --dashboard-top: 22px;
+  }
+}
+
+@media (min-width: 2600px) {
+  .app-shell {
+    --shell-max-width: min(90vw, 2560px);
+    --shell-gutter: 40px;
   }
 }

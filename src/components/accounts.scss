@@ -1818,6 +1818,17 @@ $single-column-width: 580px;
   }
 }
 
+@media (min-width: 1920px) {
+  .account-status-section .accounts-flow-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+    gap: 16px;
+  }
+
+  .accounts-flow-grid--ungrouped {
+    gap: 16px;
+  }
+}
+
 /* Compact 2-column card styling when card width is 220px–285px */
 @container quota-card (max-width: 285px) {
   .account-card {
