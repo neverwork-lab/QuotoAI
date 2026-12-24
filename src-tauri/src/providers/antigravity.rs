@@ -240,6 +240,34 @@ fn account_id(email: &str, bundle: &Value) -> String {
     format!("antigravity-v2-{}", URL_SAFE_NO_PAD.encode(hash.finalize()))
 }
 
+fn is_default_name(name: &str, email: &str) -> bool {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("antigravity") {
+        return true;
+    }
+    let prefix = email.split('@').next().unwrap_or("");
+    (!prefix.is_empty() && trimmed.eq_ignore_ascii_case(prefix))
+        || trimmed.eq_ignore_ascii_case(email)
+}
+
+fn extract_display_name(claims: &Value, email: &str) -> Option<String> {
+    let direct = claims["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    let candidate = direct.or_else(|| {
+        let given = claims["given_name"].as_str().map(str::trim).unwrap_or("");
+        let family = claims["family_name"].as_str().map(str::trim).unwrap_or("");
+        let combined = format!("{given} {family}").trim().to_owned();
+        (!combined.is_empty()).then_some(combined)
+    })?;
+    if candidate.eq_ignore_ascii_case(email) {
+        return None;
+    }
+    Some(candidate)
+}
+
 pub fn account_from_bundle(bundle: &Value, is_current: bool) -> Result<(AccountRecord, Value)> {
     // Discovery can return a provisional identity. The account workflow can
     // resolve it once it has an HTTP client.
@@ -248,20 +276,31 @@ pub fn account_from_bundle(bundle: &Value, is_current: bool) -> Result<(AccountR
         .filter(|e| e.contains('@'))
         .unwrap_or("antigravity@gmail.com")
         .to_owned();
+    let mut display_name = bundle["id_token_name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
     if let Some(id_token) = bundle["id_token"].as_str() {
         if let Ok(claims) = decode_jwt_claims(id_token) {
             if let Some(e) = claims["email"].as_str() {
                 email = e.to_owned();
             }
+            if display_name.is_none() {
+                display_name = extract_display_name(&claims, &email);
+            }
         }
     }
 
     let id = account_id(&email, bundle);
+    let name = display_name
+        .filter(|n| !n.eq_ignore_ascii_case(&email))
+        .unwrap_or_else(|| email.split('@').next().unwrap_or("Antigravity").to_owned());
 
     let account = AccountRecord {
         id,
         provider: ProviderKind::Antigravity,
-        name: email.split('@').next().unwrap_or("Antigravity").to_owned(),
+        name,
         email,
         plan: String::new(),
         billing: BillingInfo {
@@ -284,13 +323,38 @@ pub fn account_from_bundle(bundle: &Value, is_current: bool) -> Result<(AccountR
     Ok((account, bundle.clone()))
 }
 
-/// Resolves the real Google account email & display name via `/oauth2/v3/userinfo` when the
-/// keyring bundle omits `id_token` and `id_token_email` (e.g. newer Antigravity builds).
+/// Resolves the real Google account email & display name via `/oauth2/v3/userinfo` when
+/// email is a placeholder or when the display name has not been backfilled yet.
 pub async fn resolve_userinfo(http: &reqwest::Client, acc: &mut AccountRecord, secret: &mut Value) {
-    if acc.email != "antigravity@gmail.com" && acc.name != "antigravity" {
+    let needs_email = acc.email == "antigravity@gmail.com";
+    let needs_name =
+        is_default_name(&acc.name, &acc.email) && secret.get("id_token_name").is_none();
+    if !needs_email && !needs_name {
         return;
     }
-    let Some(access_token) = secret["token"]["access_token"].as_str() else {
+
+    // Fast path: check if id_token already carries a display name locally.
+    if !needs_email
+        && let Some(id_token) = secret["id_token"].as_str()
+        && let Ok(claims) = decode_jwt_claims(id_token)
+        && let Some(display_name) = extract_display_name(&claims, &acc.email)
+    {
+        acc.name = display_name.clone();
+        if let Some(obj) = secret.as_object_mut() {
+            obj.insert("id_token_name".into(), Value::String(display_name));
+        }
+        return;
+    }
+
+    let Some(access_token) = secret["token"]["access_token"]
+        .as_str()
+        .filter(|t| !t.is_empty())
+        .or_else(|| {
+            secret[QUOTA_GRANT_KEY]["access_token"]
+                .as_str()
+                .filter(|t| !t.is_empty())
+        })
+    else {
         return;
     };
     let Ok(resp) = http
@@ -307,12 +371,30 @@ pub async fn resolve_userinfo(http: &reqwest::Client, acc: &mut AccountRecord, s
     let Ok(info) = resp.json::<Value>().await else {
         return;
     };
-    if let Some(email) = info["email"].as_str().filter(|e| e.contains('@')) {
+    if needs_email && let Some(email) = info["email"].as_str().filter(|e| e.contains('@')) {
         acc.email = email.to_owned();
-        acc.name = email.split('@').next().unwrap_or("Antigravity").to_owned();
         acc.id = account_id(email, secret);
         if let Some(obj) = secret.as_object_mut() {
             obj.insert("id_token_email".into(), Value::String(email.to_owned()));
+        }
+    }
+    let display_name = extract_display_name(&info, &acc.email);
+    if let Some(obj) = secret.as_object_mut() {
+        obj.insert(
+            "id_token_name".into(),
+            Value::String(display_name.clone().unwrap_or_default()),
+        );
+    }
+    if is_default_name(&acc.name, &acc.email) {
+        if let Some(display_name) = display_name {
+            acc.name = display_name;
+        } else if needs_email {
+            acc.name = acc
+                .email
+                .split('@')
+                .next()
+                .unwrap_or("Antigravity")
+                .to_owned();
         }
     }
 }

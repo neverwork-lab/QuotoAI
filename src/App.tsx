@@ -99,6 +99,9 @@ export default function App() {
     useState<api.AutoRefreshAuthConfig>(api.DEFAULT_AUTO_REFRESH_AUTH);
   const [autoRefreshStatus, setAutoRefreshStatus] =
     useState<api.AutoRefreshStatus | null>(null);
+  const [tokenUsageByProvider, setTokenUsageByProvider] = useState<
+    Partial<Record<api.ProviderTokenUsage["provider"], api.ProviderTokenUsage>>
+  >({});
   const [runningKeepAlive, setRunningKeepAlive] = useState(false);
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<
     string | null
@@ -321,6 +324,42 @@ export default function App() {
       unlisten?.();
     };
   }, [inTauri]);
+
+  useEffect(() => {
+    if (!inTauri || demoMode) {
+      setTokenUsageByProvider({});
+      return;
+    }
+    let disposed = false;
+    const loadUsage = () => {
+      void api
+        .getLocalTokenUsage()
+        .then((items) => {
+          if (disposed) return;
+          const next: Partial<
+            Record<api.ProviderTokenUsage["provider"], api.ProviderTokenUsage>
+          > = {};
+          for (const item of items) {
+            next[item.provider] = item;
+          }
+          setTokenUsageByProvider(next);
+        })
+        .catch(() => {});
+    };
+    loadUsage();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) loadUsage();
+    }, 60_000);
+    const onFocus = () => {
+      if (!document.hidden) loadUsage();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [inTauri, demoMode]);
 
   useEffect(() => {
     if (!inTauri) return;
@@ -1002,6 +1041,7 @@ export default function App() {
               revealAccountNames={revealAccountNames}
               visibleProviders={visibleProviders}
               filter={filter}
+              tokenUsageByProvider={tokenUsageByProvider}
               onEdit={setEditingAccount}
               onDelete={setDeletingAccount}
               onReauthorize={handleReauthorize}

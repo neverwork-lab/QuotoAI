@@ -632,6 +632,11 @@ pub async fn refresh_all_quotas(
             }
         }
         refresh_account_quota(&state.http, account, &mut secret).await;
+        if account.provider == ProviderKind::Antigravity && !account.auth_expired {
+            providers::antigravity::resolve_userinfo(&state.http, account, &mut secret).await;
+        } else if account.provider == ProviderKind::Codex {
+            providers::codex::backfill_display_name(account, &secret);
+        }
         if account.id != previous_id {
             previous_ids.push(previous_id);
         }
@@ -718,6 +723,11 @@ pub async fn run_background_keep_alive(
             }
         }
         refresh_account_quota(&state.http, account, &mut secret).await;
+        if account.provider == ProviderKind::Antigravity && !account.auth_expired {
+            providers::antigravity::resolve_userinfo(&state.http, account, &mut secret).await;
+        } else if account.provider == ProviderKind::Codex {
+            providers::codex::backfill_display_name(account, &secret);
+        }
         if account.id != previous_id {
             previous_ids.push(previous_id);
         }

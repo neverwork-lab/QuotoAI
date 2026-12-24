@@ -27,6 +27,24 @@ export interface AutoRefreshStatus {
   expiredCount: number;
 }
 
+export interface TokenTotals {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  reasoningTokens: number;
+  totalTokens: number;
+}
+
+export interface ProviderTokenUsage {
+  provider: ProviderKind;
+  lastHalfHour: TokenTotals;
+  lastHour: TokenTotals;
+  today: TokenTotals;
+  total: TokenTotals;
+  sessionCount: number;
+}
+
 export const DEFAULT_AUTO_REFRESH_AUTH: AutoRefreshAuthConfig = {
   enabled: true,
   intervalMinutes: 30,
@@ -265,4 +283,8 @@ export async function getAlwaysOnTop(): Promise<boolean> {
 
 export async function setAlwaysOnTop(enabled: boolean): Promise<boolean> {
   return invoke<boolean>("set_main_always_on_top", { enabled });
+}
+
+export async function getLocalTokenUsage(): Promise<ProviderTokenUsage[]> {
+  return invoke<ProviderTokenUsage[]>("get_local_token_usage");
 }

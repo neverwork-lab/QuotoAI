@@ -15,7 +15,120 @@ import {
   type FilterTab,
 } from "../dashboard/accountSummary";
 import type { CardAppearance } from "../dashboard/cardAppearance";
+import type { ProviderTokenUsage, TokenTotals } from "../services/tauriApi";
 import { AccountCard } from "./AccountCard";
+
+function formatCompactTokens(value: number, isZh: boolean): string {
+  if (isZh) {
+    if (value >= 100_000_000) {
+      const n = value / 100_000_000;
+      return `${n.toFixed(n >= 10 ? 1 : 2).replace(/\.0+$/, "")}亿`;
+    }
+    if (value >= 10_000) {
+      const n = value / 10_000;
+      return `${n.toFixed(n >= 100 ? 0 : 1).replace(/\.0$/, "")}万`;
+    }
+    if (value >= 1_000) {
+      return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}千`;
+    }
+    return String(value);
+  }
+  if (value >= 1_000_000_000) {
+    return `${(value / 1_000_000_000).toFixed(2).replace(/\.00$/, "")}B`;
+  }
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(value >= 10_000_000 ? 1 : 2).replace(/\.0+$/, "")}M`;
+  }
+  if (value >= 1_000) {
+    return `${(value / 1_000).toFixed(value >= 10_000 ? 0 : 1).replace(/\.0$/, "")}K`;
+  }
+  return String(value);
+}
+
+type TokenScope = "lastHalfHour" | "lastHour" | "today" | "total";
+
+function ProviderTokenSummary({ usage }: { usage: ProviderTokenUsage }) {
+  const { t, i18n } = useTranslation();
+  const isZh = i18n.language.startsWith("zh");
+  const fmt = (value: number) => formatCompactTokens(value, isZh);
+  const [scope, setScope] = useState<TokenScope>(() =>
+    usage.lastHalfHour.totalTokens > 0
+      ? "lastHalfHour"
+      : usage.lastHour.totalTokens > 0
+        ? "lastHour"
+        : usage.today.totalTokens > 0
+          ? "today"
+          : "total",
+  );
+  const current: TokenTotals = usage[scope];
+  const uncachedInput = Math.max(
+    0,
+    current.inputTokens - current.cacheReadTokens - current.cacheWriteTokens,
+  );
+  const cacheHitPct =
+    current.inputTokens > 0
+      ? Math.round((current.cacheReadTokens / current.inputTokens) * 100)
+      : 0;
+  const detailTitle = [
+    `${t("tokenUsage.lastHalfHour")}: ${fmt(usage.lastHalfHour.totalTokens)}`,
+    `${t("tokenUsage.lastHour")}: ${fmt(usage.lastHour.totalTokens)}`,
+    `${t("tokenUsage.today")}: ${fmt(usage.today.totalTokens)}`,
+    `${t("tokenUsage.total")}: ${fmt(usage.total.totalTokens)}`,
+    `${t("tokenUsage.input")}: ${fmt(uncachedInput)}`,
+    `${t("tokenUsage.output")}: ${fmt(current.outputTokens)}`,
+    `${t("tokenUsage.cacheRead")}: ${fmt(current.cacheReadTokens)} (${cacheHitPct}%)`,
+    current.cacheWriteTokens > 0
+      ? `${t("tokenUsage.cacheWrite")}: ${fmt(current.cacheWriteTokens)}`
+      : "",
+    t("tokenUsage.sessions", { count: usage.sessionCount }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <div className="provider-token-bar" title={detailTitle}>
+      <div className="provider-token-scopes" role="group">
+        {(["lastHalfHour", "lastHour", "today", "total"] as const).map(
+          (key) => (
+            <button
+              key={key}
+              type="button"
+              className={`provider-token-scope${scope === key ? " active" : ""}`}
+              aria-pressed={scope === key}
+              onClick={() => setScope(key)}
+            >
+              <span>{t(`tokenUsage.${key}`)}</span>
+              <strong>{fmt(usage[key].totalTokens)}</strong>
+            </button>
+          ),
+        )}
+      </div>
+      <div className="provider-token-breakdown">
+        <span className="token-metric">
+          <span>{t("tokenUsage.input")}</span>
+          <strong>{fmt(uncachedInput)}</strong>
+        </span>
+        <span className="token-metric">
+          <span>{t("tokenUsage.output")}</span>
+          <strong>{fmt(current.outputTokens)}</strong>
+        </span>
+        <span className="token-metric is-cache">
+          <span>{t("tokenUsage.cacheHit")}</span>
+          <strong>
+            {fmt(current.cacheReadTokens)}
+            {current.inputTokens > 0 ? ` (${cacheHitPct}%)` : ""}
+          </strong>
+        </span>
+        {current.cacheWriteTokens > 0 && (
+          <span className="token-metric">
+            <span>{t("tokenUsage.cacheWrite")}</span>
+            <strong>{fmt(current.cacheWriteTokens)}</strong>
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
 
 interface Props {
   accounts: AccountRecord[];
@@ -23,6 +136,7 @@ interface Props {
   filter: FilterTab;
   appearance: CardAppearance;
   revealAccountNames?: boolean;
+  tokenUsageByProvider?: Partial<Record<ProviderKind, ProviderTokenUsage>>;
   onEdit: (account: AccountRecord) => void;
   onDelete: (account: AccountRecord) => void;
   onReauthorize: (account: AccountRecord) => void;
@@ -65,6 +179,7 @@ export function AccountGroups({
   filter,
   appearance,
   revealAccountNames = true,
+  tokenUsageByProvider,
   onEdit,
   onDelete,
   onReauthorize,
@@ -179,16 +294,20 @@ export function AccountGroups({
           (account) => account.provider === provider,
         );
         if (group.length === 0) return null;
+        const tokenUsage = tokenUsageByProvider?.[provider];
         return (
           <section
             className="account-provider-section"
             key={provider}
             aria-label={t(`tab_${provider}`)}
           >
-            <h2 className="account-provider-heading">
-              {t(`tab_${provider}`)}
-              <span>{group.length}</span>
-            </h2>
+            <div className="account-provider-head">
+              <h2 className="account-provider-heading">
+                {t(`tab_${provider}`)}
+                <span>{group.length}</span>
+              </h2>
+              {tokenUsage && <ProviderTokenSummary usage={tokenUsage} />}
+            </div>
             <div className="account-status-sections">
               {(["available", "exhausted", "expired", "unknown"] as const).map(
                 (status) => {

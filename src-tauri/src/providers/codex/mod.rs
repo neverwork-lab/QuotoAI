@@ -206,6 +206,50 @@ pub fn import_local() -> Result<(AccountRecord, Value)> {
     account_from_credential(&credential, true)
 }
 
+fn extract_display_name(claims: &Value, email: &str) -> Option<String> {
+    for key in ["name", "nickname"] {
+        if let Some(val) = claims[key]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if !val.eq_ignore_ascii_case(email) {
+                return Some(val.to_owned());
+            }
+        }
+    }
+    let given = claims["given_name"].as_str().map(str::trim).unwrap_or("");
+    let family = claims["family_name"].as_str().map(str::trim).unwrap_or("");
+    let combined = format!("{given} {family}").trim().to_owned();
+    if !combined.is_empty() && !combined.eq_ignore_ascii_case(email) {
+        return Some(combined);
+    }
+    None
+}
+
+/// Backfills a Codex account's display name from its stored `id_token` when the
+/// current name is still the auto-generated email prefix.
+pub fn backfill_display_name(account: &mut AccountRecord, secret: &Value) {
+    let trimmed = account.name.trim();
+    let prefix = account.email.split('@').next().unwrap_or("");
+    let is_default = trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("codex")
+        || (!prefix.is_empty() && trimmed.eq_ignore_ascii_case(prefix))
+        || trimmed.eq_ignore_ascii_case(&account.email);
+    if !is_default {
+        return;
+    }
+    let Some(id_token) = secret["tokens"]["id_token"].as_str() else {
+        return;
+    };
+    let Ok(claims) = decode_jwt_claims(id_token) else {
+        return;
+    };
+    if let Some(display_name) = extract_display_name(&claims, &account.email) {
+        account.name = display_name;
+    }
+}
+
 pub fn account_from_credential(
     credential: &Value,
     is_current: bool,
@@ -239,10 +283,12 @@ pub fn account_from_credential(
 
     let is_free = plan.eq_ignore_ascii_case("free");
     let id = format!("codex-{}-{}", sanitize_id(subject), sanitize_id(org_id));
+    let name = extract_display_name(&claims, &email)
+        .unwrap_or_else(|| email.split('@').next().unwrap_or("Codex").to_owned());
     let account = AccountRecord {
         id,
         provider: ProviderKind::Codex,
-        name: email.split('@').next().unwrap_or("Codex").to_owned(),
+        name,
         email,
         plan,
         billing: BillingInfo {
