@@ -8,9 +8,17 @@ interface Props {
   now: number;
   appearance?: QuotaAppearance;
   labelOverride?: string;
+  variant?: "modern" | "classic";
 }
 
-export function QuotaRow({ bar, iso, now, appearance, labelOverride }: Props) {
+export function QuotaRow({
+  bar,
+  iso,
+  now,
+  appearance,
+  labelOverride,
+  variant = "modern",
+}: Props) {
   const { t, i18n } = useTranslation();
   const label = labelOverride ?? t(bar.labelKey);
   const remaining = t("remainingPct", { pct: bar.remainingPct });
@@ -62,6 +70,68 @@ export function QuotaRow({ bar, iso, now, appearance, labelOverride }: Props) {
   const hoverText = [label, remaining, detail, exact]
     .filter(Boolean)
     .join(" · ");
+
+  if (variant === "classic") {
+    let classicTerse = terse;
+    if (iso && Number.isFinite(timestamp) && !/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+      const totalMinutes = Math.max(0, Math.ceil((timestamp - now) / 60_000));
+      const totalHours = Math.floor(totalMinutes / 60);
+      const days = Math.floor(totalHours / 24);
+      const hours = totalHours % 24;
+      const minutes = totalMinutes % 60;
+      if (days > 0) {
+        classicTerse = `${days}d${hours}h${minutes > 0 ? `${minutes}m` : ""}`;
+      } else if (hours > 0) {
+        classicTerse = minutes > 0 ? `${hours}h${minutes}m` : `${hours}h`;
+      } else {
+        classicTerse = `${minutes}m`;
+      }
+    }
+    return (
+      <div className={`quota-row quota-row--classic ${tone}`} title={hoverText}>
+        <div className="quota-label-line">
+          <span className="quota-window">
+            <span className="quota-name">{label}</span>
+            {classicTerse && (
+              <time
+                className={`quota-reset${preferCompact ? " prefer-compact" : ""}`}
+                dateTime={iso}
+              >
+                <span aria-hidden="true">· </span>
+                {classicTerse}
+              </time>
+            )}
+          </span>
+          <span className="quota-pct">
+            <span>
+              {bar.remainingPct}%
+              <span className="quota-remaining-label">
+                {t("quotaRemaining")}
+              </span>
+            </span>
+            {progress === "ring" && (
+              <span
+                className="progress-ring"
+                aria-hidden="true"
+                style={{
+                  background: `conic-gradient(var(--quota-color) ${percentage}%, var(--quota-track) 0)`,
+                }}
+              />
+            )}
+          </span>
+        </div>
+        {progress === "bar" && (
+          <div className="progress-track" aria-hidden="true">
+            <div
+              className="progress-fill"
+              style={{ width: `${percentage}%` }}
+            />
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className={`quota-row ${tone}`} title={hoverText}>
       <div className="quota-row-main">

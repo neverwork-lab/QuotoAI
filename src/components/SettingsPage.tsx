@@ -1,6 +1,8 @@
 import {
+  Check,
   LayoutTemplate,
   Loader2,
+  Palette,
   PanelTop,
   RefreshCw,
   Settings2,
@@ -8,7 +10,7 @@ import {
   ShieldOff,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   DEFAULT_AUTO_REFRESH_AUTH,
@@ -20,10 +22,12 @@ import type { LanguagePreference } from "../i18n";
 import {
   CARD_ACTIONS,
   CARD_MEMBERSHIP,
+  CARD_THEMES,
   QUOTA_OPTIONS,
   isConfigurableQuota,
   PROGRESS_STYLES,
   RESET_FORMATS,
+  resolveCardTheme,
   type CardAppearance,
   type CardSection,
   type QuotaAppearance,
@@ -69,6 +73,7 @@ const AUTO_REFRESH_INTERVALS = [15, 30, 60, 120] as const;
 type SettingsNavId =
   | "general"
   | "auth"
+  | "card-theme"
   | "card-common"
   | "tray-common"
   | `card:${ProviderKind}`
@@ -125,6 +130,7 @@ function isAntigravityMissingWeekly(
 const SETTINGS_NAV_ITEMS: readonly SettingsNavId[] = [
   "general",
   "auth",
+  "card-theme",
   "card-common",
   ...PROVIDER_ORDER.map((provider) => `card:${provider}` as const),
   "tray-common",
@@ -287,8 +293,9 @@ export function SettingsPage({
   const [autostartLoaded, setAutostartLoaded] = useState(!historyEnabled);
   const [now] = useState(Date.now);
   const [saveFailed, setSaveFailed] = useState(false);
-  const [confirmLeave, setConfirmLeave] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savedVisible, setSavedVisible] = useState(false);
+  const savedTimerRef = useRef<number | null>(null);
   const [historyCount, setHistoryCount] = useState<number | null>(null);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
@@ -365,6 +372,7 @@ export function SettingsPage({
 
   const sections: CardSection[] = ["actions", "membership", ...PROVIDER_ORDER];
   const cardDirty =
+    resolveCardTheme(appearance) !== resolveCardTheme(draft) ||
     sections.some((section) => {
       const before = appearance[section] ?? [];
       const after = draft[section] ?? [];
@@ -445,6 +453,7 @@ export function SettingsPage({
   const mainTitle = (() => {
     if (activeNav === "general") return t("cardStyle.tabGeneral");
     if (activeNav === "auth") return t("cardStyle.tabAuth");
+    if (activeNav === "card-theme") return t("cardStyle.navCardTheme");
     if (activeNav === "card-common") return t("cardStyle.navCardCommon");
     if (activeNav === "tray-common") return t("cardStyle.navTrayCommon");
     if (cardProvider) return t(`tab_${cardProvider}`);
@@ -534,7 +543,26 @@ export function SettingsPage({
 
   const trayPreviewAccounts = buildTrayPreviewAccounts(trayProvider, now);
 
-  const handleSave = async (andClose = false): Promise<boolean> => {
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showSavedFeedback = useCallback(() => {
+    setSavedVisible(true);
+    if (savedTimerRef.current !== null) {
+      window.clearTimeout(savedTimerRef.current);
+    }
+    savedTimerRef.current = window.setTimeout(() => {
+      setSavedVisible(false);
+      savedTimerRef.current = null;
+    }, 2500);
+  }, []);
+
+  const handleSave = useCallback(async (): Promise<boolean> => {
     if (!dirty || saving) return true;
     setSaveFailed(false);
     setSaving(true);
@@ -557,8 +585,7 @@ export function SettingsPage({
         language: languageDraft,
         closeAction: closeActionDraft,
       });
-      setConfirmLeave(false);
-      if (andClose) onClose();
+      showSavedFeedback();
       return true;
     } catch (err) {
       if (
@@ -577,7 +604,31 @@ export function SettingsPage({
     } finally {
       setSaving(false);
     }
-  };
+  }, [
+    dirty,
+    saving,
+    historyEnabled,
+    autostartLoaded,
+    autostartDraft,
+    autostartSaved,
+    onSave,
+    draft,
+    trayDraft,
+    refreshDraft,
+    authDraft,
+    showOverviewDraft,
+    languageDraft,
+    closeActionDraft,
+    showSavedFeedback,
+    onToast,
+    t,
+  ]);
+
+  useEffect(() => {
+    if (dirty && !saving) {
+      void handleSave();
+    }
+  }, [dirty, saving, handleSave]);
 
   const handleClearAllHistory = async () => {
     if (!historyEnabled || historyBusy) return;
@@ -597,7 +648,7 @@ export function SettingsPage({
 
   const handleReauthorizeFromSettings = async (target: AccountRecord) => {
     if (!onReauthorize || saving) return;
-    if (dirty && !(await handleSave(false))) {
+    if (dirty && !(await handleSave())) {
       return;
     }
     onReauthorize(target);
@@ -605,15 +656,14 @@ export function SettingsPage({
 
   const requestClose = () => {
     if (saving) return;
-    if (dirty) setConfirmLeave(true);
-    else onClose();
+    onClose();
   };
 
   return (
     <Dialog
       className="settings-dialog"
       onClose={requestClose}
-      dismissible={!saving && !confirmLeave && !confirmClearAll}
+      dismissible={!saving && !confirmClearAll}
     >
       {(titleId) => (
         <div className="settings-modal">
@@ -665,6 +715,18 @@ export function SettingsPage({
                 <div className="settings-nav-group-label">
                   {t("cardStyle.navCardGroup")}
                 </div>
+                <button
+                  id={`${titleId}-nav-card-theme`}
+                  type="button"
+                  className={
+                    activeNav === "card-theme" ? "is-active" : undefined
+                  }
+                  aria-current={activeNav === "card-theme" ? "page" : undefined}
+                  onClick={() => setActiveNav("card-theme")}
+                >
+                  <Palette size={15} aria-hidden="true" />
+                  {t("cardStyle.navCardTheme")}
+                </button>
                 <button
                   id={`${titleId}-nav-card-common`}
                   type="button"
@@ -743,20 +805,13 @@ export function SettingsPage({
             <header className="settings-main-header">
               <h3 className="settings-main-title">{mainTitle}</h3>
               <div className="settings-main-actions">
-                <button
-                  type="button"
-                  className={`primary-cta settings-save-btn${dirty ? " is-dirty" : " is-hidden"}`}
-                  title={dirty ? t("cardStyle.unsaved") : undefined}
-                  tabIndex={dirty ? 0 : -1}
-                  aria-hidden={!dirty}
-                  disabled={!dirty || saving}
-                  onClick={() => void handleSave()}
+                <span
+                  className={`settings-autosave-indicator${savedVisible ? " is-visible" : ""}`}
+                  role="status"
+                  aria-live="polite"
                 >
-                  {saving ? (
-                    <Loader2 size={14} className="spin" aria-hidden="true" />
-                  ) : null}
-                  {t("cardStyle.save")}
-                </button>
+                  {savedVisible ? t("cardStyle.saved") : ""}
+                </span>
                 <button
                   type="button"
                   className="settings-close-btn"
@@ -767,6 +822,120 @@ export function SettingsPage({
                 </button>
               </div>
             </header>
+
+            {activeNav === "card-theme" && (
+              <div className="card-settings-body card-theme-body">
+                <section className="settings-section">
+                  <header className="settings-section-header">
+                    <h4>{t("cardStyle.themeTitle")}</h4>
+                    <p>{t("cardStyle.themeHint")}</p>
+                  </header>
+                  <div
+                    className="card-theme-grid"
+                    role="radiogroup"
+                    aria-label={t("cardStyle.themeTitle")}
+                  >
+                    {CARD_THEMES.map((themeId) => {
+                      const selected = resolveCardTheme(draft) === themeId;
+                      return (
+                        <div
+                          key={themeId}
+                          role="radio"
+                          tabIndex={0}
+                          aria-checked={selected}
+                          className={`card-theme-option${selected ? " is-active" : ""}`}
+                          onClick={() =>
+                            setDraft((prev) => ({ ...prev, theme: themeId }))
+                          }
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              setDraft((prev) => ({ ...prev, theme: themeId }));
+                            }
+                          }}
+                        >
+                          <div className="card-theme-option-head">
+                            <div className="card-theme-option-copy">
+                              <strong>{t(`cardStyle.theme_${themeId}`)}</strong>
+                              <span>{t(`cardStyle.theme_${themeId}Desc`)}</span>
+                            </div>
+                            <span
+                              className={`card-theme-check${selected ? " is-active" : ""}`}
+                              aria-hidden="true"
+                            >
+                              {selected && (
+                                <Check size={13} strokeWidth={2.75} />
+                              )}
+                            </span>
+                          </div>
+                          <div
+                            className="card-theme-preview-grid"
+                            aria-hidden="true"
+                          >
+                            {[
+                              exampleAccount(
+                                "codex",
+                                ["window5h", "windowWeekly"],
+                                now,
+                                "c***0",
+                                {
+                                  isCurrent: true,
+                                  email: "demo@gmail.com",
+                                },
+                              ),
+                              exampleAccount(
+                                "codex",
+                                ["window5h", "windowWeekly"],
+                                now,
+                                "g***n",
+                                {
+                                  isCurrent: false,
+                                  exhausted: true,
+                                  email: "backup@privaterelay.appleid.com",
+                                },
+                              ),
+                              exampleAccount(
+                                "antigravity",
+                                [
+                                  "agGemini5h",
+                                  "agGeminiWeekly",
+                                  "agClaude5h",
+                                  "agClaudeWeekly",
+                                ],
+                                now,
+                                "b***8",
+                                {
+                                  isCurrent: true,
+                                  email: "pro@gmail.com",
+                                },
+                              ),
+                              exampleAccount(
+                                "cursor",
+                                ["autoUsage", "totalUsage"],
+                                now,
+                                "a***1",
+                                {
+                                  isCurrent: false,
+                                  email: "dev@outlook.com",
+                                },
+                              ),
+                            ].map((sampleAcc) => (
+                              <AccountCard
+                                key={`${themeId}-${sampleAcc.id}`}
+                                acc={sampleAcc}
+                                now={now}
+                                appearance={{ ...draft, theme: themeId }}
+                                preview
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
+            )}
 
             {activeNav === "card-common" && (
               <div className="card-settings-body settings-split-body">
@@ -1766,6 +1935,11 @@ export function SettingsPage({
                     trayProvider != null
                   ) {
                     setTrayDraft({});
+                  } else if (activeNav === "card-theme") {
+                    setDraft((previous) => ({
+                      ...previous,
+                      theme: "modern",
+                    }));
                   } else if (activeNav === "card-common") {
                     setDraft((previous) => ({
                       ...previous,
@@ -1786,76 +1960,8 @@ export function SettingsPage({
               >
                 {footerResetLabel}
               </button>
-              <span className="settings-save-status" role="status">
-                {dirty ? t("cardStyle.unsaved") : null}
-              </span>
             </div>
           </div>
-
-          {confirmLeave && (
-            <Dialog
-              onClose={() => {
-                if (!saving) setConfirmLeave(false);
-              }}
-              dismissible={!saving}
-              width={400}
-            >
-              {(leaveTitleId) => (
-                <>
-                  <h2 id={leaveTitleId} className="modal-title">
-                    {t("cardStyle.unsaved")}
-                  </h2>
-                  <div className="settings-leave-desc">
-                    {t("cardStyle.leavePrompt")}
-                  </div>
-                  {saveFailed && (
-                    <p className="settings-leave-error" role="alert">
-                      {t("cardStyle.saveFailed")}
-                    </p>
-                  )}
-                  <div className="modal-actions">
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      disabled={saving}
-                      onClick={() => setConfirmLeave(false)}
-                    >
-                      {t("cardStyle.keepEditing")}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      disabled={saving}
-                      onClick={onClose}
-                    >
-                      {t("cardStyle.discard")}
-                    </button>
-                    <button
-                      type="button"
-                      className="primary-cta"
-                      disabled={saving}
-                      aria-busy={saving}
-                      autoFocus
-                      onClick={() => void handleSave(true)}
-                    >
-                      {saving ? (
-                        <>
-                          <Loader2
-                            size={14}
-                            className="spin"
-                            aria-hidden="true"
-                          />
-                          {t("cardStyle.save")}
-                        </>
-                      ) : (
-                        t("cardStyle.save")
-                      )}
-                    </button>
-                  </div>
-                </>
-              )}
-            </Dialog>
-          )}
         </div>
       )}
     </Dialog>

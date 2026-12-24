@@ -2124,3 +2124,416 @@ $single-column-width: 580px;
     color: #6ee7b7;
   }
 }
+
+/* ============================================================================
+ * Classic Compact Card Theme (exact v1.0.1 / 0c87a5e style — no glass/orbit)
+ * ============================================================================ */
+.account-card.account-card--classic,
+.account-card.account-card--classic:not(.is-current) {
+  background: #131720;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 14px;
+  gap: 8px;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+
+  &::before,
+  &::after {
+    content: none;
+    display: none;
+    animation: none;
+  }
+
+  &:hover {
+    background: #171c27;
+    border-color: #343c4c;
+    box-shadow: none;
+    transform: translateY(-1px);
+
+    &::before,
+    &::after {
+      content: none;
+      display: none;
+      animation: none;
+    }
+  }
+}
+.account-card.account-card--classic.is-current,
+.account-card.account-card--classic.is-current:not(.is-expired) {
+  border: 1px solid var(--current-border, #34d399);
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--current-accent, #34d399) 14%, transparent),
+      transparent 42%
+    ),
+    var(--current-soft, rgba(52, 211, 153, 0.1));
+  box-shadow:
+    inset 3px 0 0 var(--current-accent, #34d399),
+    0 0 0 1px
+      color-mix(in srgb, var(--current-accent, #34d399) 35%, transparent);
+
+  &::before,
+  &::after {
+    content: none;
+    display: none;
+    animation: none;
+  }
+
+  &:hover {
+    border-color: var(--current-accent, #34d399);
+    background:
+      linear-gradient(
+        135deg,
+        color-mix(in srgb, var(--current-accent, #34d399) 18%, transparent),
+        transparent 48%
+      ),
+      #171c27;
+    box-shadow:
+      inset 3px 0 0 var(--current-accent, #34d399),
+      0 0 0 1px
+        color-mix(in srgb, var(--current-accent, #34d399) 42%, transparent);
+
+    &::before,
+    &::after {
+      content: none;
+      display: none;
+      animation: none;
+    }
+  }
+}
+
+.account-card.account-card--classic {
+  font-family: var(--font-sans);
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --green: #10b981;
+  --amber: #f59e0b;
+  --red: #ef4444;
+
+  .card-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 0;
+  }
+
+  .card-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 8px 10px;
+    padding: 0 0 11px;
+    margin: 0 0 12px;
+    border-bottom: 1px solid #232a36;
+  }
+
+  .provider-badge {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    display: grid;
+    place-items: center;
+    align-self: center;
+  }
+
+  .card-identity {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .card-identity-provider {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-family: var(--font-sans);
+    font-size: 14.5px;
+    font-weight: 650;
+    letter-spacing: 0;
+    color: #f1f5f9;
+    line-height: 1.25;
+  }
+
+  .account-current-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    height: auto;
+    background: transparent;
+    border: 0;
+    color: var(--current-accent, #34d399);
+    line-height: 0;
+  }
+
+  .card-identity-account {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    font-family: var(--font-sans);
+    color: #64748b;
+    font-size: 12.5px;
+    font-weight: 400;
+    line-height: 1.3;
+  }
+
+  .card-account-prefix {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .account-identity-badge {
+    flex-shrink: 0;
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-family: var(--font-sans);
+    font-size: 11px;
+    line-height: 1.2;
+    font-weight: 600;
+    white-space: nowrap;
+    border: 1px solid #232a36;
+    color: #94a3b8;
+    background: rgba(255, 255, 255, 0.03);
+
+    &::before {
+      content: none;
+      display: none;
+    }
+  }
+
+  .card-membership {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .account-plan-badge {
+    padding: 3px 9px;
+    border-radius: 6px;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    line-height: 1.2;
+    font-weight: 700;
+    letter-spacing: 0;
+    white-space: nowrap;
+    border: 1px solid
+      color-mix(in srgb, var(--provider-accent, #60a5fa) 42%, transparent);
+    background: color-mix(
+      in srgb,
+      var(--provider-accent, #60a5fa) 18%,
+      transparent
+    );
+    color: color-mix(in srgb, var(--provider-accent, #60a5fa) 85%, white);
+  }
+
+  .card-price {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 400;
+    color: #64748b;
+    white-space: nowrap;
+  }
+
+  .classic-quotas {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .quota-row.quota-row--classic {
+    --quota-color: #10b981;
+    --quota-track: #252c38;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+
+    &.mid {
+      --quota-color: #f59e0b;
+    }
+
+    &.zero {
+      --quota-color: #ef4444;
+    }
+  }
+
+  .quota-row.quota-row--classic .quota-label-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+
+  .quota-row.quota-row--classic .quota-window {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    min-inline-size: 0;
+  }
+
+  .quota-row.quota-row--classic .quota-name {
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: #94a3b8;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .quota-row.quota-row--classic .quota-reset,
+  .quota-row.quota-row--classic.mid .quota-reset,
+  .quota-row.quota-row--classic.zero .quota-reset {
+    display: inline;
+    flex-shrink: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 400;
+    letter-spacing: 0;
+    opacity: 1;
+    color: #94a3b8;
+    white-space: nowrap;
+  }
+
+  .quota-row.quota-row--classic .quota-pct {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--quota-color);
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .quota-row.quota-row--classic .quota-remaining-label {
+    margin-inline-start: 0.25em;
+    font-weight: 400;
+    opacity: 1;
+  }
+
+  .quota-row.quota-row--classic .progress-ring {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    mask-image: radial-gradient(transparent 4.5px, #000 5px);
+    -webkit-mask-image: radial-gradient(transparent 4.5px, #000 5px);
+  }
+
+  .quota-row.quota-row--classic .progress-track {
+    height: 5px;
+    width: 100%;
+    background: var(--quota-track);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+
+  .quota-row.quota-row--classic .progress-fill {
+    background: var(--quota-color);
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.35s ease;
+  }
+
+  .card-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 8px;
+    border-top: 1px solid #232a36;
+    min-height: 28px;
+  }
+
+  .account-renewal {
+    gap: 5px;
+    padding: 3px 7px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.04);
+    font-family: var(--font-sans);
+    color: #94a3b8;
+    font-size: 11.5px;
+    font-weight: 400;
+  }
+
+  .account-renewal-label {
+    display: inline;
+    color: #64748b;
+  }
+
+  .account-renewal[data-compact="1"] .account-renewal-label {
+    display: none;
+  }
+
+  .account-renewal-date {
+    font-weight: 500;
+    color: #cbd5e1;
+  }
+
+  .card-footer-actions {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  .card-footer-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    min-height: 26px;
+    padding: 0;
+    border-radius: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--text-secondary);
+    cursor: pointer;
+
+    &:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: var(--text-primary);
+    }
+
+    &.danger:hover:not(:disabled) {
+      color: #fca5a5;
+      border-color: rgba(248, 113, 113, 0.4);
+      background: rgba(248, 113, 113, 0.12);
+    }
+  }
+}

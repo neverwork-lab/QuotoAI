@@ -1,3 +1,9 @@
+/**
+ * IRON RULE (see AGENTS.md):
+ * Never overwrite or break existing homepage card themes (`modern`, `classic`, etc.).
+ * Before changing card visuals/layout, confirm whether to add a new theme or
+ * maintain one specific theme, and keep all changes strictly isolated to that theme.
+ */
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -30,6 +36,7 @@ import {
 } from "../dashboard/accountSummary";
 import {
   isQuotaVisible,
+  resolveCardTheme,
   type CardAppearance,
 } from "../dashboard/cardAppearance";
 import { ProviderIcon } from "./ProviderIcon";
@@ -256,6 +263,279 @@ export function AccountCard({
       (bar) =>
         bar.labelKey === "agGeminiWeekly" || bar.labelKey === "agClaudeWeekly",
     );
+
+  const cardTheme = resolveCardTheme(appearance);
+
+  if (cardTheme === "classic") {
+    return (
+      <article
+        className={`account-card account-card--classic${acc.isCurrent ? " is-current" : ""}`}
+        style={
+          {
+            "--provider-accent": theme.accent,
+            "--provider-soft": theme.softBg,
+            ...(acc.isCurrent
+              ? {
+                  "--current-accent": theme.accent,
+                  "--current-soft": theme.softBg,
+                  "--current-border": theme.border,
+                }
+              : null),
+          } as CSSProperties
+        }
+        aria-current={acc.isCurrent ? "true" : undefined}
+      >
+        <div className="card-body">
+          <div className="card-header">
+            <div className="provider-badge">
+              <ProviderIcon provider={acc.provider} size={22} />
+            </div>
+
+            <div className="card-identity">
+              <div className="card-identity-provider">
+                {t(`tab_${acc.provider}`)}
+                {acc.isCurrent && (
+                  <span
+                    className="account-current-badge"
+                    title={t("inUseHint")}
+                    aria-label={t("inUseHint")}
+                  >
+                    <Check size={15} strokeWidth={2.75} aria-hidden="true" />
+                  </span>
+                )}
+              </div>
+              <div className="card-identity-account" title={identityHint}>
+                <span className="card-account-prefix">{displayPrefix}</span>
+                {mailboxBrand && (
+                  <span className="account-identity-badge">{mailboxBrand}</span>
+                )}
+              </div>
+            </div>
+
+            {(showPlan || showPrice) && (
+              <div className="card-membership">
+                {showPlan && (
+                  <span className="account-plan-badge" title={acc.plan}>
+                    {acc.plan}
+                  </span>
+                )}
+                {priceLabel && (
+                  <span className="card-price" title={priceLabel}>
+                    {priceLabel}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {acc.authExpired ? (
+            <button
+              type="button"
+              className="stale-badge auth-expired-badge"
+              title={t("signInAgainHint")}
+              disabled={preview}
+              onClick={() => onReauthorize?.(acc)}
+            >
+              {t("loginExpired")}
+            </button>
+          ) : acc.stale ? (
+            <span className="stale-badge" title={acc.lastError}>
+              {acc.provider === "antigravity" &&
+              acc.lastError === "Provider returned no quota windows"
+                ? t("missingQuotaWindows")
+                : t("staleBadge")}
+            </span>
+          ) : null}
+
+          <div className="classic-quotas">
+            {visibleBars.map((bar) => (
+              <QuotaRow
+                key={bar.labelKey}
+                bar={bar}
+                iso={bar.resetTimeIso ?? singleWindowReset}
+                now={now}
+                appearance={appearance.quotaStyle?.[acc.provider]}
+                variant="classic"
+              />
+            ))}
+          </div>
+        </div>
+
+        {(showRenewal || hasFooterActions) && (
+          <div className="card-bottom">
+            {showRenewal ? (
+              <AccountRenewal
+                date={acc.renewalDate}
+                label={t("expiresOnLabel")}
+                title={t("expiresOn", { date: acc.renewalDate })}
+              />
+            ) : (
+              <span className="account-renewal-spacer" aria-hidden="true" />
+            )}
+            {hasFooterActions && (
+              <div className="card-footer-actions">
+                {showLaunch && (
+                  <Tooltip
+                    content={t(
+                      launching
+                        ? "desktopClient.launching"
+                        : "desktopClient.launchHint",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      className="card-footer-btn account-launch-button"
+                      aria-label={t("desktopClient.launch")}
+                      aria-busy={launching}
+                      disabled={preview || Boolean(launchingProvider)}
+                      onClick={() => onLaunchDesktop?.(acc)}
+                    >
+                      {launching ? (
+                        <Loader2
+                          size={13}
+                          className="spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Play size={13} aria-hidden="true" />
+                      )}
+                    </button>
+                  </Tooltip>
+                )}
+                {showSwitch && switchI18nKey && (
+                  <Tooltip
+                    content={t(
+                      switching
+                        ? `${switchI18nKey}.switching`
+                        : `${switchI18nKey}.action`,
+                    )}
+                  >
+                    <button
+                      type="button"
+                      className="card-footer-btn account-switch-button"
+                      aria-label={t(`${switchI18nKey}.action`)}
+                      aria-busy={switching}
+                      disabled={preview || Boolean(switchingAccountId)}
+                      onClick={() => onSwitchDesktop?.(acc)}
+                    >
+                      {switching ? (
+                        <Loader2
+                          size={13}
+                          className="spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <ArrowLeftRight size={13} aria-hidden="true" />
+                      )}
+                    </button>
+                  </Tooltip>
+                )}
+                {showStats && (
+                  <Tooltip content={t("quotaStats.open")}>
+                    <button
+                      className="card-footer-btn"
+                      type="button"
+                      aria-label={t("quotaStats.open")}
+                      disabled={preview}
+                      onClick={() => onStats?.(acc)}
+                    >
+                      <ChartLine size={13} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
+                )}
+                {(showOpen || showEdit || showDelete) && (
+                  <details
+                    className="card-more-actions"
+                    onBlur={(event) => {
+                      if (
+                        !event.currentTarget.contains(
+                          event.relatedTarget as Node | null,
+                        )
+                      )
+                        event.currentTarget.open = false;
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        event.currentTarget.open = false;
+                        event.currentTarget.querySelector("summary")?.focus();
+                      }
+                    }}
+                  >
+                    <summary
+                      className="card-footer-btn"
+                      aria-label={t("moreActions")}
+                      title={t("moreActions")}
+                    >
+                      <MoreHorizontal size={16} aria-hidden="true" />
+                    </summary>
+                    <div className="card-more-menu">
+                      {showOpen && (
+                        <button
+                          type="button"
+                          disabled={preview}
+                          onClick={(event) => {
+                            event.currentTarget
+                              .closest("details")
+                              ?.removeAttribute("open");
+                            setConfirmUsage(true);
+                          }}
+                        >
+                          <ExternalLink size={14} aria-hidden="true" />
+                          {t("openUsageDashboard")}
+                        </button>
+                      )}
+                      {showEdit && (
+                        <button
+                          type="button"
+                          disabled={preview}
+                          onClick={(event) => {
+                            event.currentTarget
+                              .closest("details")
+                              ?.removeAttribute("open");
+                            onEdit?.(acc);
+                          }}
+                        >
+                          <Pencil size={14} aria-hidden="true" />
+                          {t("editAccount")}
+                        </button>
+                      )}
+                      {showDelete && (
+                        <button
+                          type="button"
+                          className="danger"
+                          disabled={preview}
+                          onClick={(event) => {
+                            event.currentTarget
+                              .closest("details")
+                              ?.removeAttribute("open");
+                            onDelete?.(acc);
+                          }}
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                          {t("deleteAccount")}
+                        </button>
+                      )}
+                    </div>
+                  </details>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {confirmUsage && usageUrl && (
+          <OpenUsageDialog
+            account={acc}
+            onClose={() => setConfirmUsage(false)}
+            onConfirm={() => {
+              setConfirmUsage(false);
+              void openUsageDashboard(usageUrl);
+            }}
+          />
+        )}
+      </article>
+    );
+  }
 
   return (
     <article

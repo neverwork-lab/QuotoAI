@@ -240,8 +240,18 @@ const resources = {
         tabAuth: "登录保活",
         navCardGroup: "卡片",
         navTrayGroup: "托盘",
+        navCardTheme: "主题",
         navCardCommon: "公共显示",
         navTrayCommon: "整体",
+        themeTitle: "卡片主题风格",
+        themeHint:
+          "选择首页账号卡片的整体视觉与信息排布风格，保存后立即生效并持久记忆。",
+        theme_modern: "极光玻璃",
+        theme_modernDesc:
+          "状态微光边框、模型池分组展示、胶囊倒计时与精简折叠操作栏",
+        theme_classic: "经典紧凑",
+        theme_classicDesc:
+          "纯暗极简背景、厂商主题色高亮使用中账号、平铺紧凑额度条与折叠操作栏",
         back: "返回首页",
         allCards: "公共显示项",
         allCardsHint:
@@ -291,6 +301,7 @@ const resources = {
         antigravityReauthorizeWeekly: "通过浏览器授权获取周额度",
         reset: "恢复当前页默认",
         save: "保存",
+        saved: "已保存",
         saveFailed: "无法保存设置，请重试。",
       },
       settingsGeneral: {
@@ -700,8 +711,18 @@ const resources = {
         tabAuth: "Keep-alive",
         navCardGroup: "Cards",
         navTrayGroup: "Tray",
+        navCardTheme: "Theme",
         navCardCommon: "Shared items",
         navTrayCommon: "Overview",
+        themeTitle: "Card theme style",
+        themeHint:
+          "Choose the visual and layout style for homepage account cards. Saved and remembered across launches.",
+        theme_modern: "Aurora Glass",
+        theme_modernDesc:
+          "Status-tinted glow borders, model pool sections, pill countdowns, and compact more menu",
+        theme_classic: "Classic Compact",
+        theme_classicDesc:
+          "Clean dark surface, provider-tinted active highlight, flat quota rows, and compact more menu",
         back: "Back to dashboard",
         allCards: "Shared visibility",
         allCardsHint:
@@ -753,6 +774,7 @@ const resources = {
         antigravityReauthorizeWeekly: "Authorize in browser for weekly quotas",
         reset: "Restore tab defaults",
         save: "Save",
+        saved: "Saved",
         saveFailed: "Couldn't save settings. Try again.",
       },
       settingsGeneral: {

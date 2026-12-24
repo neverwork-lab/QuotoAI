@@ -1,3 +1,9 @@
+/**
+ * IRON RULE (see AGENTS.md):
+ * Never overwrite existing homepage card themes in place.
+ * Any new card visual design MUST be added as a new entry in `CARD_THEMES`
+ * with isolated rendering/CSS, or explicitly scoped to a single named theme.
+ */
 import type { ProviderKind } from "../types/account";
 
 export const CARD_ACTIONS = [
@@ -35,6 +41,8 @@ export function isQuotaVisible(
 }
 
 export type CardSection = "actions" | "membership" | ProviderKind;
+export const CARD_THEMES = ["modern", "classic"] as const;
+export type CardTheme = (typeof CARD_THEMES)[number];
 export const RESET_FORMATS = ["full", "compact"] as const;
 export const PROGRESS_STYLES = ["bar", "ring", "none"] as const;
 export interface QuotaAppearance {
@@ -42,8 +50,13 @@ export interface QuotaAppearance {
   progress?: (typeof PROGRESS_STYLES)[number];
 }
 export type CardAppearance = Partial<Record<CardSection, string[]>> & {
+  theme?: CardTheme;
   quotaStyle?: Partial<Record<ProviderKind, QuotaAppearance>>;
 };
+
+export function resolveCardTheme(appearance: CardAppearance): CardTheme {
+  return appearance.theme === "classic" ? "classic" : "modern";
+}
 
 const LEGACY_STORAGE_KEY = "quotoai.cardAppearance.v1";
 
@@ -63,6 +76,10 @@ export function sanitizeCardAppearance(saved: unknown): CardAppearance {
           (section !== "antigravity" || isConfigurableQuota(section, item)),
       );
     }
+  }
+  const savedTheme = (saved as Record<string, unknown>).theme;
+  if (CARD_THEMES.includes(savedTheme as CardTheme)) {
+    appearance.theme = savedTheme as CardTheme;
   }
   const styles: unknown = (saved as Record<string, unknown>).quotaStyle;
   if (styles && typeof styles === "object") {
