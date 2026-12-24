@@ -1,6 +1,6 @@
 [package]
 name = "quotoai"
-version = "1.0.3"
+version = "1.0.4"
 description = "QuotoAI — Cross-platform Multi-AI Quota Monitor"
 authors = ["QuotoAI Contributors"]
 license = "MIT"
