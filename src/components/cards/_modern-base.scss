@@ -1,0 +1,378 @@
+$three-column-width: 1240px;
+$two-column-width: 900px;
+$single-column-width: 580px;
+
+/* Flat account cards: provider order, then add order — no group containers. */
+.accounts-flow-grid {
+  --card-min-width: clamp(275px, 25vw, 325px);
+  --card-gap: clamp(13px, 1.35vw, 16px);
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, var(--card-min-width)), 1fr)
+  );
+  gap: var(--card-gap);
+  align-items: stretch;
+}
+
+.accounts-flow-grid.is-measuring .account-card {
+  min-height: 0 !important;
+  height: auto !important;
+}
+
+.account-card {
+  container: quota-card / inline-size;
+  background: var(--bg-card-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 15px;
+  padding: 15px 17px;
+  min-inline-size: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 11px;
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
+  box-shadow: var(--highlight-top), var(--shadow-card);
+  transition:
+    opacity 0.2s ease,
+    border-color 0.2s ease,
+    background 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(
+      240px circle at 0% 0%,
+      color-mix(in srgb, var(--provider-accent, #38bdf8) 7%, transparent),
+      transparent 66%
+    );
+    opacity: 0.55;
+    transition: opacity 0.22s ease;
+  }
+}
+
+.account-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.account-card:hover {
+  opacity: 1;
+  background: var(--bg-card-hover-elevated);
+  border-color: color-mix(
+    in srgb,
+    var(--provider-accent, #94a3b8) 32%,
+    rgba(255, 255, 255, 0.14)
+  );
+  box-shadow: var(--highlight-top), var(--shadow-card-hover);
+  transform: translateY(-2px);
+
+  &::before {
+    opacity: 1;
+  }
+}
+
+/* Low-quota warning (1%-30% remaining): warm amber border & aura. */
+.account-card.is-low-quota {
+  border-color: rgba(245, 158, 11, 0.5);
+  background:
+    radial-gradient(
+      260px circle at 100% 0%,
+      rgba(245, 158, 11, 0.16),
+      transparent 68%
+    ),
+    var(--bg-card-elevated);
+  box-shadow:
+    inset 3px 0 0 #f59e0b,
+    inset 0 1px 0 rgba(254, 243, 199, 0.12),
+    0 0 24px -12px rgba(245, 158, 11, 0.45),
+    var(--shadow-card);
+
+  &:hover {
+    border-color: rgba(251, 191, 36, 0.72);
+    background:
+      radial-gradient(
+        260px circle at 100% 0%,
+        rgba(245, 158, 11, 0.2),
+        transparent 70%
+      ),
+      var(--bg-card-hover-elevated);
+  }
+}
+
+/* Exhausted (0% remaining): muted crimson warning tint so it's unmistakable. */
+.account-card.is-exhausted {
+  opacity: 0.68;
+  border-color: rgba(244, 63, 94, 0.4);
+  background:
+    radial-gradient(
+      240px circle at 100% 0%,
+      rgba(244, 63, 94, 0.14),
+      transparent 68%
+    ),
+    var(--bg-card-elevated);
+  box-shadow:
+    inset 3px 0 0 #f43f5e,
+    inset 0 1px 0 rgba(255, 228, 230, 0.08),
+    var(--shadow-card);
+
+  &:hover {
+    opacity: 1;
+    border-color: rgba(251, 113, 133, 0.62);
+  }
+}
+
+.account-card.is-expired {
+  opacity: 0.56;
+}
+
+@property --border-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes current-border-orbit {
+  to {
+    --border-angle: 360deg;
+  }
+}
+
+/* In-use: dual-beam luxury rotating luminous border + ambient glow. */
+.account-card.is-current:not(.is-expired) {
+  border-color: color-mix(
+    in srgb,
+    var(--current-accent, #34d399) 34%,
+    rgba(255, 255, 255, 0.1)
+  );
+  background:
+    linear-gradient(
+      140deg,
+      color-mix(in srgb, var(--current-accent, #34d399) 16%, transparent) 0%,
+      transparent 52%
+    ),
+    var(--bg-card-elevated);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 0 22px -6px
+      color-mix(in srgb, var(--current-accent, #34d399) 55%, transparent),
+    0 0 48px -14px
+      color-mix(in srgb, var(--current-accent, #34d399) 45%, transparent),
+    var(--shadow-card);
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: -1.5px;
+    border-radius: inherit;
+    padding: 2.5px;
+    pointer-events: none;
+    z-index: 2;
+    background: conic-gradient(
+      from var(--border-angle),
+      transparent 0deg,
+      color-mix(in srgb, var(--current-accent, #34d399) 35%, transparent) 30deg,
+      var(--current-accent, #34d399) 75deg,
+      color-mix(in srgb, var(--current-accent, #34d399) 25%, #ffffff) 96deg,
+      color-mix(in srgb, var(--current-accent, #34d399) 70%, transparent) 115deg,
+      transparent 165deg,
+      transparent 195deg,
+      color-mix(in srgb, var(--current-accent, #34d399) 30%, transparent) 225deg,
+      var(--current-accent, #34d399) 265deg,
+      color-mix(in srgb, var(--current-accent, #34d399) 35%, #ffffff) 285deg,
+      color-mix(in srgb, var(--current-accent, #34d399) 65%, transparent) 305deg,
+      transparent 350deg,
+      transparent 360deg
+    );
+    filter: drop-shadow(
+      0 0 6px color-mix(in srgb, var(--current-accent, #34d399) 85%, white)
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    animation: current-border-orbit 3.2s linear infinite;
+  }
+}
+
+.account-card.is-current:not(.is-expired):hover {
+  border-color: color-mix(
+    in srgb,
+    var(--current-accent, #34d399) 50%,
+    rgba(255, 255, 255, 0.16)
+  );
+  background:
+    linear-gradient(
+      140deg,
+      color-mix(in srgb, var(--current-accent, #34d399) 20%, transparent) 0%,
+      transparent 56%
+    ),
+    var(--bg-card-hover-elevated);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 0 28px -4px
+      color-mix(in srgb, var(--current-accent, #34d399) 68%, transparent),
+    0 0 56px -12px
+      color-mix(in srgb, var(--current-accent, #34d399) 55%, transparent),
+    var(--shadow-card-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-card.is-current::after {
+    animation: none;
+    --border-angle: 45deg;
+  }
+}
+
+.card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.card-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 11px;
+  padding-bottom: 11px;
+  margin-bottom: 11px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.provider-badge {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  align-self: center;
+  background: color-mix(
+    in srgb,
+    var(--provider-accent, #38bdf8) 12%,
+    rgba(255, 255, 255, 0.03)
+  );
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--provider-accent, #38bdf8) 24%,
+      rgba(255, 255, 255, 0.06)
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 4px 10px -4px rgba(0, 0, 0, 0.45);
+}
+
+.card-identity {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.card-identity-provider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: clamp(13.5px, 1.4vw, 14.5px);
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.card-provider-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-hero-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+.card-hero-pct {
+  display: inline-flex;
+  align-items: baseline;
+  font-size: 21px;
+  font-weight: 750;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: #34d399;
+
+  &.mid {
+    color: #fbbf24;
+  }
+
+  &.zero {
+    color: #fb7185;
+  }
+
+  &.muted {
+    color: var(--text-muted);
+  }
+}
+
+.card-hero-pct-unit {
+  font-size: 12px;
+  font-weight: 600;
+  margin-left: 1px;
+  opacity: 0.78;
+}
+
+.quota-model-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.quota-model-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px 9px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.022);
+  border: 1px solid rgba(255, 255, 255, 0.055);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.quota-model-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 2px;
+}
+
+.quota-model-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--model-accent, var(--accent));
+  box-shadow: 0 0 8px var(--model-accent, var(--accent));
+  flex-shrink: 0;
+}
+
+.quota-model-title {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--model-accent, #cbd5e1) 55%, #f1f5f9);
+}

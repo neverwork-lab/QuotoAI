@@ -1,0 +1,437 @@
+/* Active accounts illuminate the whole surface, not just the outline. */
+.account-card:not(.is-current) {
+  background: linear-gradient(150deg, #101925, #0b131e);
+  box-shadow:
+    inset 0 1px 0 rgba(199, 222, 240, 0.035),
+    0 8px 20px rgba(0, 0, 0, 0.18);
+}
+.account-card:not(.is-current)::before {
+  opacity: 0.12;
+}
+.account-card.is-current:not(.is-expired),
+.account-card.is-current:not(.is-expired):hover {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--current-accent, #31d6ad) 7%, #1b2a3b),
+    #152334 58%,
+    #132030
+  );
+  border-color: color-mix(in srgb, var(--current-accent, #31d6ad) 70%, #b4ddd9);
+  box-shadow:
+    inset 0 1px 0 rgba(220, 255, 250, 0.16),
+    0 0 0 1px
+      color-mix(in srgb, var(--current-accent, #31d6ad) 25%, transparent),
+    0 8px 18px rgba(0, 0, 0, 0.24);
+}
+.account-card.is-current:not(.is-expired)::before {
+  opacity: 0.18;
+}
+.account-card.is-current:not(.is-expired)::after {
+  filter: none;
+  padding: 1.5px;
+}
+.account-card.is-current:not(.is-expired) .quota-row {
+  background: #0d1a29;
+  border-color: color-mix(
+    in srgb,
+    var(--current-accent, #31d6ad) 22%,
+    transparent
+  );
+}
+.account-card.is-current:not(.is-expired) .card-identity-account,
+.account-card.is-current:not(.is-expired) .quota-name {
+  color: #c7e5e5;
+}
+.account-card.is-current:not(.is-expired) .card-footer-btn {
+  color: #a1c8cf;
+}
+
+/* Equal row heights come from content, with no fixed height or inner scrolling. */
+.accounts-flow-grid {
+  align-items: stretch;
+}
+.accounts-flow-grid .account-card {
+  height: 100%;
+}
+.account-card .card-body {
+  flex: 1 1 auto;
+}
+.account-card .card-body > .card-quotas {
+  margin-block: 0;
+  padding-block: 0;
+}
+.account-card .card-body > .card-quotas .quota-row {
+  padding-block: 8px;
+}
+.account-card .quota-model-groups.is-single-pool .card-quotas {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.account-card .quota-model-groups.is-single-pool .quota-row {
+  padding: 8px 0;
+}
+.account-card .card-bottom {
+  margin-top: 10px;
+}
+
+/* Comparable accounts share a section and one consistent quota reading order. */
+.account-provider-sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+.account-provider-section {
+  min-width: 0;
+  max-width: 100%;
+}
+.account-provider-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 10px;
+  color: #c4d4e3;
+  font-size: 13px;
+  font-weight: 600;
+}
+.account-provider-heading span {
+  color: #758ba0;
+  font-size: 11px;
+  font-weight: 500;
+}
+.account-provider-section .accounts-flow-grid {
+  --card-min-width: 310px;
+}
+.account-card .card-quotas,
+.account-card .quota-model-groups.is-single-pool .card-quotas {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.account-card .quota-row,
+.account-card.is-current:not(.is-expired) .quota-row {
+  padding: 8px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.account-card .quota-row + .quota-row {
+  border-top: 1px solid rgba(150, 186, 210, 0.08);
+}
+.account-card .quota-row-main {
+  grid-template-columns: minmax(52px, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+}
+.account-card .quota-reset {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: 10px;
+}
+.account-card .quota-tile-value {
+  grid-column: 3;
+  grid-row: 1;
+  min-width: 63px;
+}
+.account-card .quota-pct {
+  font-size: 18px;
+}
+.account-card .quota-pool > .card-quotas {
+  padding: 0;
+}
+.account-card .quota-model-groups {
+  gap: 5px;
+}
+.account-card .quota-model-groups .quota-pool .quota-row {
+  min-height: 0;
+  padding-block: 4px;
+  gap: 3px;
+}
+.account-card .quota-pool .progress-track {
+  height: 3px;
+}
+.account-card .quota-pool + .quota-pool {
+  padding-top: 5px;
+}
+.account-card .quota-pool .quota-row-main {
+  min-height: 22px;
+  gap: 3px 10px;
+}
+.account-card .quota-pool .quota-pct {
+  font-size: 16px;
+}
+.account-card .quota-pool .quota-row .quota-reset {
+  height: 20px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: #9eb4c8;
+  font-weight: 500;
+}
+.account-card .quota-pool .quota-row.zero .quota-reset {
+  color: #ff9aaa;
+}
+.account-card .quota-pool .quota-row + .quota-row {
+  border-top-color: rgba(150, 186, 210, 0.06);
+}
+.account-card .quota-pool > .quota-model-header {
+  min-height: 19px;
+  padding: 1px 0;
+}
+.account-card .card-bottom {
+  margin-top: 12px;
+}
+@container quota-card (max-width: 270px) {
+  .account-card .quota-row-main {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .account-card .quota-reset {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .account-card .quota-tile-value {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quota-pool summary > svg {
+    transition: none;
+  }
+}
+
+/* Account identity leads; secondary controls stay quiet until requested. */
+.account-card .card-provider-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.2px;
+}
+.account-card .card-identity-provider {
+  min-width: 0;
+}
+.account-card .card-identity-account {
+  font-size: 11px;
+}
+.account-card .quota-reset,
+.account-card .quota-row.mid .quota-reset,
+.account-card .quota-row.zero .quota-reset {
+  color: #8fa3b7;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  text-shadow: none;
+}
+/* Exhausted windows keep their reset deadline legible, including expired accounts. */
+.account-card .quota-row.zero {
+  --quota-color: #ff7188;
+}
+.account-card .quota-row.zero .quota-reset {
+  color: #ff8a9b;
+  opacity: 1;
+  font-size: 11px;
+  font-weight: 650;
+}
+.account-card .quota-row.zero .quota-name {
+  color: #f0b8c1;
+}
+.account-card .quota-row.zero .quota-pct,
+.account-card .quota-row.zero .quota-unit {
+  color: #ff7188;
+  opacity: 1;
+}
+.account-card .quota-row.zero .progress-track {
+  background: rgba(255, 113, 136, 0.18);
+}
+.card-more-actions {
+  position: relative;
+}
+.card-more-actions > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.card-more-actions > summary::-webkit-details-marker {
+  display: none;
+}
+.card-more-actions > summary:focus-visible {
+  outline: 2px solid #75b7f7;
+  outline-offset: 2px;
+}
+.card-more-menu {
+  position: absolute;
+  z-index: 10;
+  right: 0;
+  bottom: calc(100% + 6px);
+  width: max-content;
+  min-width: 130px;
+  padding: 5px;
+  border: 1px solid #35485c;
+  border-radius: 10px;
+  background: #172433;
+  box-shadow: 0 8px 24px #0006;
+}
+.card-more-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #d4e1ec;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.card-more-menu button:hover,
+.card-more-menu button:focus-visible {
+  background: #253a50;
+}
+.card-more-menu button.danger {
+  color: #ff8f9b;
+}
+.card-more-menu button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Reset deadlines read as a time chip, with a distinct exhausted state. */
+.account-card .quota-row .quota-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border: 1px solid #41546a;
+  border-radius: 6px;
+  background: #1a2939;
+  color: #d0ddea;
+  opacity: 1;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0;
+  box-shadow: none;
+  white-space: nowrap;
+}
+.account-card .quota-row.zero .quota-reset {
+  color: #ff9aaa;
+  border-color: #874354;
+  background: #35232e;
+}
+.account-card .quota-reset > svg {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+/* Shared columns prevent countdown length and percentage digits shifting rows. */
+.account-card .quota-row-main {
+  grid-template-columns: minmax(0, 1fr) auto minmax(46px, max-content);
+  gap: 8px;
+  align-items: center;
+  min-height: 28px;
+}
+.account-card .quota-row .quota-reset,
+.account-card .quota-row.zero .quota-reset {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: stretch;
+  justify-content: center;
+  box-sizing: border-box;
+  width: auto;
+  height: 23px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.account-card .quota-tile-value {
+  grid-column: 3;
+  grid-row: 1;
+  min-width: 0;
+  width: 100%;
+  justify-content: flex-end;
+  align-items: center;
+}
+.account-card .quota-pct {
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+@container quota-card (max-width: 260px) {
+  .account-card .quota-name {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .account-card .quota-row .quota-reset {
+    grid-row: 2;
+  }
+  .account-card .quota-tile-value {
+    grid-row: 2;
+  }
+}
+
+/* Subtle state tint across the full card; current-account lighting remains stronger. */
+.account-card[data-availability="available"] {
+  --status-tint: 40, 190, 162;
+}
+.account-card[data-availability="exhausted"] {
+  --status-tint: 238, 99, 126;
+}
+.account-card[data-availability="expired"] {
+  --status-tint: 225, 169, 66;
+}
+.account-card[data-availability="unknown"] {
+  --status-tint: 133, 156, 187;
+}
+.account-card[data-availability],
+.account-card[data-availability]:hover {
+  background:
+    linear-gradient(
+      135deg,
+      rgba(var(--status-tint), 0.07),
+      rgba(var(--status-tint), 0.025)
+    ),
+    linear-gradient(#101925, #0b131e);
+}
+.account-card.is-current[data-availability]:not(.is-expired),
+.account-card.is-current[data-availability]:not(.is-expired):hover {
+  background:
+    linear-gradient(
+      135deg,
+      rgba(var(--status-tint), 0.1),
+      rgba(var(--status-tint), 0.04)
+    ),
+    linear-gradient(#1b2a3b, #132030);
+}
+
+/* Compact card rhythm keeps metadata close to the quotas it describes. */
+.accounts-flow-grid .account-card {
+  height: auto;
+  padding: 13px 15px 10px;
+  gap: 6px;
+}
+.account-card .card-header {
+  padding-bottom: 9px;
+  margin-bottom: 5px;
+}
+.account-card .card-body {
+  flex: 0 1 auto;
+}
+.account-card .card-bottom {
+  margin-top: auto;
+  padding-top: 7px;
+  min-height: 25px;
+}
+.account-card .card-body > .card-quotas .quota-row {
+  padding-block: 6px;
+}
+.account-card .quota-row-main {
+  min-height: 24px;
+  gap: 8px;
+}
+.account-card .quota-row .quota-reset {
+  padding: 3px 6px;
+  font-size: 10.5px;
+}

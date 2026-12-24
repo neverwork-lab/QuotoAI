@@ -1,0 +1,285 @@
+@use "./vars" as *;
+
+/* ============================================================================
+ * Three-tier adaptive viewport modes (Full / Compact / Mini HUD)
+ * ============================================================================ */
+
+/* Keep header strictly single-row at every width; never wrap onto 2 rows. */
+.app-shell .header .header-inner {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.app-shell .header .header-center {
+  grid-column: auto;
+  grid-row: auto;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.app-shell .header .brand,
+.app-shell .header .header-actions {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+
+@media (max-width: 1020px) {
+  .app-shell.viewport-full .header .brand-version,
+  .app-shell.viewport-full .header .brand-dev-badge {
+    display: none;
+  }
+
+  .app-shell.viewport-full .header .provider-filter > span {
+    display: none;
+  }
+}
+
+.app-shell.viewport-compact {
+  .header .header-inner {
+    gap: 8px;
+    padding: 8px 12px;
+    min-height: 48px;
+  }
+
+  .header .brand {
+    gap: 0;
+  }
+
+  .header .provider-filter > span {
+    display: none;
+  }
+
+  .header .account-filters {
+    max-width: 100%;
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding: 2px 4px;
+  }
+
+  .header .select-menu-trigger,
+  .header .availability-filter {
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+
+  .header .header-actions {
+    gap: 5px;
+  }
+
+  .main-container {
+    padding: 12px 12px 24px;
+  }
+}
+
+/* Short window (310px–460px): tighten header & vertical padding so full cards fit cleanly. */
+@media (max-height: 460px) {
+  .app-shell:not(.viewport-mini) .header .header-inner {
+    min-height: 44px;
+    padding-block: 6px;
+  }
+
+  .app-shell:not(.viewport-mini) .main-container {
+    padding-top: 10px;
+    padding-bottom: 16px;
+    gap: 10px;
+  }
+}
+
+.app-shell.viewport-mini {
+  .header {
+    min-height: 44px;
+  }
+
+  .header .header-inner {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    min-height: 44px;
+  }
+
+  .header .brand {
+    flex: 0 0 auto;
+    gap: 0;
+  }
+
+  .header .header-center {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+    order: 0;
+    display: flex;
+    justify-content: flex-start;
+  }
+
+  .header .header-actions {
+    flex: 0 0 auto;
+    gap: 4px;
+  }
+
+  .header .header-tools > summary,
+  .header .header-mini-btn {
+    width: 28px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0;
+    border-radius: 8px;
+    display: inline-grid;
+    place-items: center;
+  }
+
+  .header .header-mini-btn.is-pinned {
+    color: #38bdf8;
+    border-color: rgba(56, 189, 248, 0.45);
+    background: rgba(56, 189, 248, 0.12);
+  }
+
+  .main-container {
+    padding: 8px 10px 16px;
+    gap: 8px;
+  }
+
+  .empty-state-card {
+    padding: 20px 14px;
+  }
+}
+
+.mini-summary-menu {
+  position: relative;
+  min-width: 0;
+}
+
+.mini-summary-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  list-style: none;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+}
+
+.mini-summary-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+
+  &.is-ok {
+    background: #34d399;
+    box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
+  }
+
+  &.is-empty {
+    background: #fb7185;
+  }
+}
+
+.mini-summary-dropdown {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 60;
+  min-width: 176px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 64px);
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #142131;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  hr {
+    border: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    margin: 4px 6px;
+  }
+
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    padding: 6px 9px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+
+    strong {
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+    }
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text-primary);
+    }
+
+    &.is-active {
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--text-primary);
+
+      strong {
+        color: #7dd3fc;
+      }
+    }
+  }
+}
+
+/* ============================================================================
+ * Ultrawide & 4K Desktop Adaptation (Apple HIG: desktop toolbars span window
+ * width; content expands proportionally instead of floating in a narrow island)
+ * ============================================================================ */
+@media (min-width: 1920px) {
+  .app-shell {
+    --shell-max-width: min(92vw, 2160px);
+    --shell-gutter: 32px;
+    --panel-gap: 20px;
+    --dashboard-top: 22px;
+  }
+}
+
+@media (min-width: 2600px) {
+  .app-shell {
+    --shell-max-width: min(90vw, 2560px);
+    --shell-gutter: 40px;
+  }
+}

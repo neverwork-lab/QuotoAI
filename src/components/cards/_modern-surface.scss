@@ -1,0 +1,445 @@
+/* Workspace cards use surface and typography for status before glow. */
+.accounts-flow-grid {
+  --card-min-width: 290px;
+  --card-gap: clamp(12px, 1.3vw, 18px);
+  align-items: start;
+}
+
+.account-card {
+  min-height: 0;
+  height: auto;
+  border-radius: 16px;
+  padding: 15px 16px 13px;
+  gap: 10px;
+  border-color: rgba(163, 202, 232, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(239, 251, 255, 0.055),
+    0 14px 34px rgba(0, 4, 12, 0.22);
+}
+.account-card::before {
+  background:
+    linear-gradient(90deg, var(--provider-accent, #67d9e9), transparent 58%) top
+      left / 100% 2px no-repeat,
+    radial-gradient(
+      270px circle at 0% 0%,
+      color-mix(in srgb, var(--provider-accent, #67d9e9) 10%, transparent),
+      transparent 75%
+    );
+  opacity: 0.7;
+}
+.account-card:hover {
+  transform: translateY(-3px);
+}
+.account-card.is-current:not(.is-expired) {
+  border-color: color-mix(
+    in srgb,
+    var(--current-accent, #31d6ad) 42%,
+    rgba(180, 219, 234, 0.13)
+  );
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--current-accent, #31d6ad) 10%, #162337),
+    #101b29 55%,
+    #0d1725
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(235, 255, 251, 0.1),
+    0 0 0 1px
+      color-mix(in srgb, var(--current-accent, #31d6ad) 13%, transparent),
+    0 18px 44px rgba(0, 5, 15, 0.28);
+}
+.account-card.is-current:not(.is-expired):hover {
+  box-shadow:
+    inset 0 1px 0 rgba(235, 255, 251, 0.13),
+    0 0 0 1px
+      color-mix(in srgb, var(--current-accent, #31d6ad) 20%, transparent),
+    var(--shadow-card-hover);
+}
+.account-card.is-current:not(.is-expired)::after {
+  display: block;
+  inset: 0;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--border-angle),
+    transparent 0deg 45deg,
+    var(--current-accent, #31d6ad) 85deg,
+    #e7fffb 100deg,
+    transparent 125deg 225deg,
+    var(--current-accent, #31d6ad) 265deg,
+    #e7fffb 280deg,
+    transparent 305deg 360deg
+  );
+  filter: drop-shadow(
+    0 0 5px color-mix(in srgb, var(--current-accent, #31d6ad) 45%, transparent)
+  );
+  animation: current-border-orbit 4s linear infinite;
+}
+.account-card.is-low-quota,
+.account-card.is-exhausted {
+  box-shadow:
+    inset 3px 0 0 #e6a563,
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    var(--shadow-card);
+}
+.account-card.is-exhausted {
+  border-color: rgba(239, 130, 141, 0.25);
+  box-shadow:
+    inset 3px 0 0 #e17c86,
+    var(--shadow-card);
+}
+.account-card.is-expired,
+.account-card.is-exhausted {
+  opacity: 1;
+}
+.account-card.is-expired {
+  border-color: rgba(205, 166, 99, 0.22);
+}
+.account-card.is-expired .card-quotas {
+  opacity: 1;
+}
+.account-card.is-expired .card-identity-account,
+.account-card.is-expired .card-footer-meta {
+  color: #8ea1b4;
+}
+
+.card-header {
+  gap: 11px;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom-color: rgba(164, 205, 232, 0.1);
+}
+.provider-badge {
+  border-radius: 11px;
+}
+.card-provider-title {
+  font-size: 16px;
+  letter-spacing: -0.035em;
+}
+.card-identity-account {
+  margin-top: 3px;
+  color: #9aadc2;
+}
+.card-hero-pct {
+  font-size: 27px;
+  font-weight: 730;
+}
+.card-hero-pct-unit {
+  font-size: 13px;
+}
+.card-quotas {
+  gap: 9px;
+}
+.quota-row {
+  border-color: rgba(160, 202, 230, 0.11);
+}
+.quota-model-group {
+  background: rgba(4, 13, 25, 0.25);
+  border-color: rgba(160, 202, 230, 0.1);
+}
+.card-bottom {
+  padding-top: 9px;
+  border-top-color: rgba(164, 205, 232, 0.09);
+}
+.card-footer-btn {
+  color: #9cb3c8;
+}
+.card-footer-btn:hover:not(:disabled) {
+  color: #e7f9ff;
+}
+
+@media (max-width: 600px) {
+  .accounts-flow-grid {
+    --card-min-width: 100%;
+  }
+  .account-card {
+    min-height: 0;
+    padding: 17px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-card.is-current:not(.is-expired)::after {
+    animation: none;
+    --border-angle: 45deg;
+  }
+}
+
+.card-hero-status {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+.card-status-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: #61ddba;
+}
+.card-status-label::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.card-status-label.status-exhausted {
+  color: #f28c94;
+}
+.card-status-label.status-unknown {
+  color: #aab8c9;
+}
+
+/* A shared graphite surface lets quota and account status carry the color. */
+.account-card,
+.account-card.is-low-quota,
+.account-card.is-exhausted,
+.account-card.is-expired {
+  background: linear-gradient(160deg, #152132 0%, #101a28 60%, #0d1724 100%);
+  border-color: rgba(154, 195, 222, 0.15);
+  box-shadow:
+    inset 0 1px 0 rgba(232, 250, 255, 0.055),
+    0 13px 30px rgba(0, 5, 15, 0.22);
+}
+.account-card.is-current:not(.is-expired) {
+  background: linear-gradient(160deg, #172536 0%, #111d2b 60%, #0d1724 100%);
+  border-color: color-mix(
+    in srgb,
+    var(--current-accent, #31d6ad) 42%,
+    rgba(154, 195, 222, 0.15)
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(232, 250, 255, 0.07),
+    0 0 0 1px
+      color-mix(in srgb, var(--current-accent, #31d6ad) 35%, transparent),
+    0 0 24px -5px
+      color-mix(in srgb, var(--current-accent, #31d6ad) 40%, transparent),
+    0 14px 32px rgba(0, 5, 15, 0.26);
+}
+.account-card.is-current:not(.is-expired):hover {
+  background: linear-gradient(160deg, #1a2a3d, #142132 60%, #101b2a);
+}
+.account-card::before {
+  opacity: 0.38;
+}
+.account-card:hover::before {
+  opacity: 0.65;
+}
+.account-card.is-exhausted {
+  border-left: 2px solid rgba(225, 124, 134, 0.58);
+}
+.account-card.is-expired {
+  border-left: 2px solid rgba(230, 181, 99, 0.45);
+}
+.account-card.is-low-quota {
+  border-left: 2px solid rgba(230, 165, 99, 0.5);
+}
+.account-card.is-current:not(.is-expired) {
+  border-left-width: 1px;
+}
+
+.quota-model-groups {
+  gap: 7px;
+}
+.quota-pool {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: hidden;
+}
+.quota-pool > .quota-model-header {
+  min-height: 23px;
+  padding: 3px 2px;
+}
+.quota-pool > .card-quotas {
+  overflow: visible;
+  max-height: none;
+}
+.card-header {
+  flex-shrink: 0;
+}
+.card-body > .quota-model-groups {
+  flex: 1;
+}
+.quota-pool {
+  flex-shrink: 0;
+}
+.quota-pool + .quota-pool {
+  border-top: 1px solid rgba(155, 199, 225, 0.12);
+}
+.quota-pool summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 25px;
+  padding: 3px 2px;
+  cursor: pointer;
+}
+.quota-pool summary::-webkit-details-marker {
+  display: none;
+}
+.quota-pool summary:hover {
+  background: rgba(124, 189, 214, 0.055);
+}
+.quota-pool summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.quota-pool .quota-model-title {
+  color: #bdd0e0;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.quota-pool-value {
+  margin-left: auto;
+  color: #4dd8b3;
+  font-size: 13px;
+  font-weight: 740;
+}
+.quota-pool-value.is-zero {
+  color: #f28c94;
+}
+
+/* Quota windows form a compact matrix, with all details visible. */
+.accounts-flow-grid {
+  --card-min-width: 340px;
+  align-items: start;
+  grid-auto-rows: auto;
+}
+.accounts-flow-grid .account-card {
+  height: auto;
+  min-height: 0;
+}
+.account-card .card-body {
+  overflow: visible;
+  min-height: 0;
+}
+.account-card .card-quotas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  overflow: visible;
+  max-height: none;
+}
+.account-card .card-quotas > :only-child {
+  grid-column: 1 / -1;
+}
+.account-card .quota-row {
+  padding: 9px 10px;
+  background: rgba(3, 11, 21, 0.32);
+  box-shadow: none;
+}
+.account-card .quota-row-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+}
+.account-card .quota-name {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 11px;
+}
+.account-card .quota-pct {
+  align-items: baseline;
+  font-size: 19px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+.quota-unit {
+  font-size: 0.6em;
+  font-weight: 500;
+  margin-left: 2px;
+  opacity: 0.7;
+  letter-spacing: 0;
+}
+.account-card .quota-tile-value {
+  gap: 7px;
+}
+.account-card .progress-ring {
+  width: 12px;
+  height: 12px;
+  mask-image: radial-gradient(transparent 3.8px, #000 4.2px);
+  opacity: 0.8;
+}
+.account-card .quota-reset {
+  opacity: 0.74;
+  font-weight: 500;
+}
+.account-card.is-current .quota-pct {
+  text-shadow: none;
+}
+.account-card .quota-tile-value {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+.account-card .quota-reset {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 10px;
+}
+.account-card .progress-track {
+  height: 3px;
+  box-shadow: none;
+}
+.account-card .progress-fill {
+  box-shadow: none;
+}
+.account-card .quota-pool {
+  overflow: visible;
+}
+.account-card .quota-model-groups {
+  gap: 10px;
+  overflow: visible;
+}
+.account-card .quota-pool > .quota-model-header {
+  padding-bottom: 6px;
+}
+.account-card .card-bottom {
+  margin-top: 3px;
+}
+@container quota-card (max-width: 260px) {
+  .account-card .card-quotas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.quota-pool summary > svg {
+  color: #7892a9;
+  transition: transform 0.18s;
+}
+.quota-pool[open] summary > svg {
+  transform: rotate(180deg);
+}
+.quota-pool > .card-quotas {
+  padding: 2px 0 5px;
+}
+.quota-pool .quota-row {
+  min-height: 35px;
+  padding: 5px 8px;
+  border-radius: 7px;
+}
+.quota-pool .progress-track {
+  height: 4px;
+}
+.quota-pool .card-quotas {
+  gap: 5px;
+}
+.quota-model-groups {
+  gap: 3px;
+}
+.quota-model-dot {
+  width: 5px;
+  height: 5px;
+  box-shadow: none;
+}

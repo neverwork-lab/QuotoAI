@@ -1,0 +1,353 @@
+/* Provider headings contain separate rows for each availability category. */
+.account-status-sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+.account-status-section {
+  min-width: 0;
+}
+.account-status-section .accounts-flow-grid {
+  align-items: stretch;
+  grid-auto-rows: 1fr;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
+}
+.accounts-flow-grid--ungrouped {
+  align-items: stretch;
+  grid-auto-rows: 1fr;
+  grid-template-columns: repeat(var(--ungrouped-cols, 3), minmax(0, 1fr));
+  gap: 14px;
+
+  &.is-single {
+    grid-template-columns: minmax(0, 440px);
+  }
+}
+
+@media (max-width: 680px) {
+  .account-status-section .accounts-flow-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 224px), 1fr));
+    gap: 10px;
+  }
+
+  .accounts-flow-grid--ungrouped {
+    gap: 10px;
+  }
+}
+
+@media (min-width: 1920px) {
+  .account-status-section .accounts-flow-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+    gap: 16px;
+  }
+
+  .accounts-flow-grid--ungrouped {
+    gap: 16px;
+  }
+}
+
+/* Compact 2-column card styling when card width is 220px–285px */
+@container quota-card (max-width: 285px) {
+  .account-card {
+    padding: 11px 12px 9px;
+    gap: 5px;
+  }
+
+  .account-card .card-header {
+    padding-bottom: 7px;
+    margin-bottom: 3px;
+    gap: 6px;
+  }
+
+  .account-card .account-email,
+  .account-card .account-renewal-label,
+  .account-card .card-meta-sep {
+    display: none;
+  }
+
+  .account-card .quota-row-main {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+    min-height: 22px;
+  }
+
+  .account-card .quota-name {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 11px;
+  }
+
+  .account-card .quota-row .quota-reset,
+  .account-card .quota-row.zero .quota-reset {
+    grid-column: 2;
+    grid-row: 1;
+    padding: 2px 5px;
+    font-size: 10px;
+  }
+
+  .account-card .quota-reset .quota-reset-full {
+    display: none;
+  }
+
+  .account-card .quota-reset .quota-reset-compact {
+    display: inline;
+  }
+
+  .account-card .quota-tile-value {
+    grid-column: 3;
+    grid-row: 1;
+    min-width: 38px;
+  }
+
+  .account-card .quota-pct {
+    font-size: 15px;
+  }
+
+  .account-card .card-bottom {
+    padding-top: 6px;
+    gap: 6px;
+  }
+
+  .account-card .card-bottom .icon-btn {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    padding: 0;
+  }
+}
+.account-status-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+.account-status-count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.account-status-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #92a3b8;
+}
+.account-status-section.status-available .account-status-dot {
+  background: #31d6ad;
+}
+.account-status-section.status-exhausted .account-status-dot {
+  background: #ff7188;
+}
+.account-status-section.status-expired .account-status-dot {
+  background: #e5b455;
+}
+
+.account-card .account-renewal {
+  gap: 6px;
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: rgba(174, 199, 224, 0.07);
+  color: #c7d6e5;
+  opacity: 1;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.account-card .account-renewal-date {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.account-card .account-renewal-label {
+  color: #a7bbcd;
+}
+@container quota-card (max-width: 300px) {
+  .account-card {
+    padding: 11px 12px 9px;
+    gap: 5px;
+  }
+  .account-card .card-header {
+    padding-bottom: 7px;
+    margin-bottom: 3px;
+    gap: 6px;
+  }
+  .account-card .card-account-address,
+  .account-card .account-email,
+  .account-card .account-renewal-label,
+  .account-card .card-meta-sep {
+    display: none;
+  }
+  .account-card .quota-row-main {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+    min-height: 22px;
+  }
+  .account-card .quota-name {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 11px;
+  }
+  .account-card .quota-row .quota-reset,
+  .account-card .quota-row.zero .quota-reset {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    padding: 2px 5px;
+    font-size: 10px;
+  }
+  .account-card .quota-reset .quota-reset-full {
+    display: none;
+  }
+  .account-card .quota-reset .quota-reset-compact {
+    display: inline;
+  }
+  .account-card .quota-tile-value {
+    grid-column: 3;
+    grid-row: 1;
+    min-width: 38px;
+  }
+  .account-card .quota-pct {
+    font-size: 15px;
+  }
+  .account-card .card-bottom {
+    padding-top: 6px;
+    gap: 6px;
+  }
+  .account-card .card-bottom .icon-btn {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    padding: 0;
+  }
+}
+
+.account-card .card-account-address {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+/* Short window height (before switching to mini rows): compact vertical card rhythm */
+@media (max-height: 460px) {
+  .accounts-flow-grid .account-card {
+    padding: 9px 12px 8px;
+    gap: 4px;
+  }
+
+  .account-card .card-header {
+    padding-bottom: 6px;
+    margin-bottom: 2px;
+  }
+
+  .account-card .card-body > .card-quotas .quota-row {
+    padding-block: 3px;
+  }
+
+  .account-card .quota-row-main {
+    min-height: 20px;
+  }
+
+  .account-card .quota-pct {
+    font-size: 15px;
+  }
+
+  .account-card .card-bottom {
+    padding-top: 5px;
+    min-height: 22px;
+  }
+
+  .account-card .card-bottom .icon-btn {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    padding: 0;
+  }
+}
+
+.account-provider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+.provider-token-bar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 4px 10px 4px 5px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  background: rgba(11, 18, 30, 0.72);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.provider-token-scopes {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.provider-token-scope {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease;
+
+  strong {
+    color: var(--text-secondary);
+    font-weight: 600;
+  }
+
+  &:hover {
+    color: var(--text-primary);
+  }
+
+  &.active {
+    background: rgba(56, 189, 248, 0.14);
+    color: #bae6fd;
+
+    strong {
+      color: #f0f9ff;
+    }
+  }
+}
+
+.provider-token-breakdown {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.token-metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--text-muted);
+
+  strong {
+    color: #d8e5f3;
+    font-weight: 600;
+  }
+
+  &.is-cache strong {
+    color: #6ee7b7;
+  }
+}
