@@ -261,9 +261,13 @@ function matchMetricBar(
           bar.labelKey === "agGeminiWeekly" ||
           bar.labelKey === "agClaudeWeekly",
       );
+    case "monthlyQuota":
+      return bars.find(
+        (bar) =>
+          bar.labelKey === "monthlyQuota" || bar.labelKey === "totalUsage",
+      );
     case "weeklyTokens":
     case "fastRequests":
-    case "monthlyQuota":
     case "premiumRequests":
     case "chatCompletions":
       return bars.find((bar) => bar.labelKey === sortBy);
@@ -336,10 +340,6 @@ export function filterAndSortAvailableAccounts(
       ? accounts
       : accounts.filter((acc) => normalizePlanLabel(acc.plan) === activePlan);
 
-  const isDefaultView =
-    pref.pool === "all" &&
-    pref.sortBy === "effective" &&
-    pref.sortOrder === "desc";
   const dir = pref.sortOrder === "asc" ? -1 : 1;
 
   const compareNumeric = (leftVal: number, rightVal: number): number => {
@@ -354,12 +354,6 @@ export function filterAndSortAvailableAccounts(
   return filtered
     .map((acc, index) => ({ acc, index }))
     .sort((left, right) => {
-      if (isDefaultView) {
-        const currentDiff =
-          Number(right.acc.isCurrent) - Number(left.acc.isCurrent);
-        if (currentDiff !== 0) return currentDiff;
-      }
-
       const comparePoolSort = (pool: PoolFilterKey): number => {
         if (pref.sortBy === "fastestReset") {
           const leftMs = getEarliestResetMs(left.acc, pool);
@@ -420,6 +414,10 @@ export function filterAndSortAvailableAccounts(
         );
         if (effectiveDiff !== 0) return effectiveDiff;
       }
+
+      const currentDiff =
+        Number(right.acc.isCurrent) - Number(left.acc.isCurrent);
+      if (currentDiff !== 0) return currentDiff;
 
       return left.index - right.index;
     })
