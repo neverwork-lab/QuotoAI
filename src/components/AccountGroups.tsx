@@ -17,8 +17,8 @@ import {
 import {
   resolveCardTheme,
   type CardAppearance,
-  type CardTheme,
 } from "../dashboard/cardAppearance";
+import { resolveSymmetricColumns } from "../dashboard/gridColumns";
 import type { ProviderTokenUsage, TokenTotals } from "../services/tauriApi";
 import { AccountCard } from "./AccountCard";
 
@@ -151,39 +151,6 @@ interface Props {
   onStats?: (account: AccountRecord) => void;
   switchingAccountId: string | null;
   launchingProvider?: ProviderKind | null;
-}
-
-function resolveSymmetricColumns(
-  count: number,
-  containerWidth: number,
-  cardTheme: CardTheme,
-): number {
-  const minCardWidth =
-    containerWidth < 680
-      ? 226
-      : cardTheme === "modern" || containerWidth >= 1900
-        ? 310
-        : 268;
-  const gap = containerWidth < 680 ? 10 : 16;
-  const colCap = containerWidth >= 2200 ? 6 : containerWidth >= 1800 ? 5 : 4;
-  const maxCols = Math.max(
-    1,
-    Math.min(colCap, Math.floor((containerWidth + gap) / (minCardWidth + gap))),
-  );
-  if (count <= maxCols) return Math.max(1, count);
-  for (let cols = maxCols; cols >= 2; cols -= 1) {
-    if (count % cols === 0) return cols;
-  }
-  let bestCols = maxCols;
-  let bestRemainder = count % maxCols;
-  for (let cols = maxCols - 1; cols >= 2; cols -= 1) {
-    const rem = count % cols;
-    if (rem > bestRemainder) {
-      bestRemainder = rem;
-      bestCols = cols;
-    }
-  }
-  return bestCols;
 }
 
 export function AccountGroups({
