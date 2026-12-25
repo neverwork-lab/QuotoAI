@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { QuotaBar } from "../types/account";
 import type { QuotaAppearance } from "../dashboard/cardAppearance";
+import { shouldShowQuotaCountdown } from "./cards/cardHelpers";
 
 interface Props {
   bar: QuotaBar;
@@ -27,7 +28,8 @@ export function QuotaRow({
   const progress = appearance?.progress ?? "bar";
   const percentage = Math.min(100, Math.max(0, bar.remainingPct));
 
-  const timestamp = iso ? Date.parse(iso) : NaN;
+  const showCountdown = shouldShowQuotaCountdown(bar, variant);
+  const timestamp = showCountdown && iso ? Date.parse(iso) : NaN;
   let detail = "";
   let terse = "";
   let exact = "";

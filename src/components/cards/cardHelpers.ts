@@ -1,6 +1,26 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isFreePlan } from "../../dashboard/accountSummary";
-import { CURRENCY_SYMBOLS, type AccountRecord } from "../../types/account";
+import {
+  CURRENCY_SYMBOLS,
+  type AccountRecord,
+  type QuotaBar,
+} from "../../types/account";
+
+const SHORT_5H_QUOTA_KEYS = new Set(["window5h", "agGemini5h", "agClaude5h"]);
+
+export function shouldShowQuotaCountdown(
+  bar: Pick<QuotaBar, "labelKey" | "remainingPct">,
+  variant: "modern" | "classic",
+): boolean {
+  if (
+    variant === "modern" &&
+    bar.remainingPct >= 100 &&
+    SHORT_5H_QUOTA_KEYS.has(bar.labelKey)
+  ) {
+    return false;
+  }
+  return true;
+}
 
 export type PlanTier = "supreme" | "ultra" | "pro" | "plus" | "free";
 

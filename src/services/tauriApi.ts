@@ -156,6 +156,14 @@ export async function refreshAllQuotas(): Promise<AccountRecord[]> {
   return invoke<AccountRecord[]>("refresh_all_quotas");
 }
 
+export async function refreshSingleAccountQuota(
+  accountId: string,
+): Promise<AccountRecord[]> {
+  return invoke<AccountRecord[]>("refresh_single_account_quota", {
+    accountId,
+  });
+}
+
 export async function listQuotaSnapshots(
   accountId: string,
   sinceMs: number,

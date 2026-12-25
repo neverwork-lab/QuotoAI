@@ -25,12 +25,7 @@ pub fn parse_cloudcode_quota(body: &Value) -> (Vec<QuotaBar>, Option<String>, St
             let Some((key, is_short)) = resolve_windowed_bucket(group_family, bucket) else {
                 continue;
             };
-            if group_entries
-                .iter()
-                .all(|(existing, _, _)| *existing != key)
-            {
-                group_entries.push((key, is_short, bucket));
-            }
+            group_entries.push((key, is_short, bucket));
         }
         group_entries.sort_by_key(|(key, _, _)| match *key {
             "agGemini5h" => 0,
@@ -41,24 +36,34 @@ pub fn parse_cloudcode_quota(body: &Value) -> (Vec<QuotaBar>, Option<String>, St
         });
 
         for (key, is_short, bucket) in group_entries {
-            if bars.iter().any(|existing| existing.label_key == key) {
-                continue;
-            }
             // proto3 JSON omits zero values, so a missing fraction means exhausted.
             let frac = bucket["remainingFraction"]
                 .as_f64()
                 .unwrap_or(0.0)
                 .clamp(0.0, 1.0);
+            let remaining_pct = (frac * 100.0).round() as u8;
             let reset_time = bucket["resetTime"].as_str().and_then(|iso| {
                 chrono::DateTime::parse_from_rfc3339(iso)
                     .ok()
                     .map(|time| (iso, time))
             });
-            bars.push(QuotaBar {
-                label_key: key.to_owned(),
-                remaining_pct: (frac * 100.0).round() as u8,
-                reset_time_iso: reset_time.as_ref().map(|(iso, _)| (*iso).to_owned()),
-            });
+            let reset_iso = reset_time.as_ref().map(|(iso, _)| (*iso).to_owned());
+            if let Some(existing) = bars.iter_mut().find(|existing| existing.label_key == key) {
+                if remaining_pct < existing.remaining_pct {
+                    existing.remaining_pct = remaining_pct;
+                    if reset_iso.is_some() {
+                        existing.reset_time_iso = reset_iso;
+                    }
+                } else if existing.reset_time_iso.is_none() && reset_iso.is_some() {
+                    existing.reset_time_iso = reset_iso;
+                }
+            } else {
+                bars.push(QuotaBar {
+                    label_key: key.to_owned(),
+                    remaining_pct,
+                    reset_time_iso: reset_iso,
+                });
+            }
             let reset = if is_short {
                 &mut short_reset
             } else {
@@ -498,5 +503,24 @@ mod tests {
         assert_eq!(bars[3].label_key, "agClaudeWeekly");
         assert_eq!(bars[3].remaining_pct, 77);
         assert_eq!(iso.as_deref(), Some("2026-12-16T18:00:00Z"));
+    }
+
+    #[test]
+    fn duplicate_window_buckets_keep_lowest_remaining_percentage() {
+        let body = serde_json::json!({
+            "groups": [
+                {
+                    "displayName": "Gemini Models",
+                    "buckets": [
+                        { "bucketId": "gemini-flash-weekly", "window": "weekly", "remainingFraction": 1.0, "resetTime": "2026-12-28T12:16:44Z" },
+                        { "bucketId": "gemini-pro-weekly", "window": "weekly", "remainingFraction": 0.03, "resetTime": "2026-12-28T12:16:44Z" }
+                    ]
+                }
+            ]
+        });
+        let (bars, _, _) = parse_cloudcode_quota(&body);
+        assert_eq!(bars.len(), 1);
+        assert_eq!(bars[0].label_key, "agGeminiWeekly");
+        assert_eq!(bars[0].remaining_pct, 3);
     }
 }

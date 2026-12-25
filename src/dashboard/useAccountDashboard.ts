@@ -48,6 +48,11 @@ export function useAccountDashboard(options: DashboardOptions = {}) {
     writeStoredFilter(next);
   }, []);
   const [demoRefreshing, setDemoRefreshing] = useState(false);
+  const [refreshingAccountIds, setRefreshingAccountIds] = useState<string[]>(
+    [],
+  );
+  const singleRefreshAtRef = useRef<Map<string, number>>(new Map());
+  const singleRefreshInFlightRef = useRef<Set<string>>(new Set());
   const [scanning, setScanning] = useState(false);
   const [toast, setToast] = useState<{ msg: string } | null>(null);
   const [errorNotice, setErrorNotice] = useState<ErrorNotice | null>(null);
@@ -243,6 +248,45 @@ export function useAccountDashboard(options: DashboardOptions = {}) {
 
     await runQuotaRefresh({ silent: false, force: true });
   };
+
+  const handleRefreshAccount = useCallback(
+    async (account: AccountRecord) => {
+      const id = account.id;
+      const now = Date.now();
+      const last = singleRefreshAtRef.current.get(id) ?? 0;
+      if (singleRefreshInFlightRef.current.has(id) || now - last < 3_000) {
+        return;
+      }
+      singleRefreshAtRef.current.set(id, now);
+      singleRefreshInFlightRef.current.add(id);
+      setRefreshingAccountIds((prev) =>
+        prev.includes(id) ? prev : [...prev, id],
+      );
+
+      if (simulation) {
+        window.setTimeout(() => {
+          singleRefreshInFlightRef.current.delete(id);
+          setRefreshingAccountIds((prev) => prev.filter((item) => item !== id));
+          showToast(t("refreshedToast"));
+        }, 350);
+        return;
+      }
+
+      try {
+        await enqueueAccountRequest(async () => {
+          if (reauthorizingRef.current) return;
+          const next = await api.refreshSingleAccountQuota(id);
+          setRealAccounts(next);
+        });
+      } catch (err) {
+        showError(formatErrorMessage(err));
+      } finally {
+        singleRefreshInFlightRef.current.delete(id);
+        setRefreshingAccountIds((prev) => prev.filter((item) => item !== id));
+      }
+    },
+    [enqueueAccountRequest, showError, showToast, simulation, t],
+  );
 
   const handleStartOAuth = async (
     provider: ProviderKind,
@@ -563,6 +607,8 @@ export function useAccountDashboard(options: DashboardOptions = {}) {
     closeAdd,
     cancelAuth,
     handleRefresh,
+    handleRefreshAccount,
+    refreshingAccountIds,
     handleStartOAuth,
     handleScanLocal,
     handleImportLocal,

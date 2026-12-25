@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { formatPrice, getPlanTier } from "./cardHelpers";
+import {
+  formatPrice,
+  getPlanTier,
+  shouldShowQuotaCountdown,
+} from "./cardHelpers";
 
 const mockT = (key: string) =>
   ({
@@ -61,5 +65,38 @@ describe("cardHelpers", () => {
         mockT,
       ),
     ).toBe("CHF50 (once)");
+  });
+
+  it("hides 5h countdown at 100% in modern cards only", () => {
+    expect(
+      shouldShowQuotaCountdown(
+        { labelKey: "agGemini5h", remainingPct: 100 },
+        "modern",
+      ),
+    ).toBe(false);
+    expect(
+      shouldShowQuotaCountdown(
+        { labelKey: "window5h", remainingPct: 100 },
+        "modern",
+      ),
+    ).toBe(false);
+    expect(
+      shouldShowQuotaCountdown(
+        { labelKey: "agGemini5h", remainingPct: 99 },
+        "modern",
+      ),
+    ).toBe(true);
+    expect(
+      shouldShowQuotaCountdown(
+        { labelKey: "agGeminiWeekly", remainingPct: 100 },
+        "modern",
+      ),
+    ).toBe(true);
+    expect(
+      shouldShowQuotaCountdown(
+        { labelKey: "agGemini5h", remainingPct: 100 },
+        "classic",
+      ),
+    ).toBe(true);
   });
 });

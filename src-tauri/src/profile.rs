@@ -1,26 +1,18 @@
-//! Dev vs release profile isolation (data dir, keyring, deep link).
+//! Dev vs release profile settings (shared data dir/keyring, isolated deep link & UI badge).
 
 /// `true` for `tauri dev` / debug builds; `false` for release packages.
 pub fn is_dev_profile() -> bool {
     cfg!(debug_assertions)
 }
 
-/// Home-relative vault folder. Dev keeps accounts separate from production.
+/// Home-relative vault folder shared by dev and release builds.
 pub fn vault_dir_name() -> &'static str {
-    if is_dev_profile() {
-        ".quotoai-dev"
-    } else {
-        ".quotoai"
-    }
+    ".quotoai"
 }
 
-/// OS keyring service name for the vault master key.
+/// OS keyring service name for the vault master key (shared by dev and release).
 pub fn keyring_service() -> &'static str {
-    if is_dev_profile() {
-        "com.quotoai.app.dev"
-    } else {
-        "com.quotoai.app"
-    }
+    "com.quotoai.app"
 }
 
 /// Deep-link scheme registered by this build (`quotoai` / `quotoai-dev`).

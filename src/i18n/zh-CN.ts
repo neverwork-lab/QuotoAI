@@ -191,6 +191,7 @@ export const zhCN = {
     confirmOpenUsageBtn: "继续打开",
     moreActions: "更多操作",
     toolbarRefresh: "刷新",
+    refreshAccountQuota: "刷新此账号额度",
     toolbarSettings: "设置",
     pinWindow: "窗口置顶",
     unpinWindow: "取消置顶",

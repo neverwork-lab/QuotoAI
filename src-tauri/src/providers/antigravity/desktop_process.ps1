@@ -79,11 +79,26 @@ $initial = @{}
 if ($env:QUOTO_AG_MODE -eq 'close') {
     if (Get-Process -Name agy -ErrorAction SilentlyContinue) { exit 11 }
     $apps = @(Get-CimInstance Win32_Process -Filter "Name = 'Antigravity.exe'")
+    $defaultUserDataDir = if ($env:APPDATA) {
+        [IO.Path]::GetFullPath((Join-Path $env:APPDATA 'Antigravity')).TrimEnd('\')
+    } else {
+        $null
+    }
     foreach ($app in $apps) {
         if ($app.ExecutablePath -ne $exe -or !$app.CommandLine) { exit 12 }
         # Electron injects --user-data-dir into its own renderer and utility children.
         $helper = $app.CommandLine -match '(?:^|\s)--type=' -and $app.ParentProcessId -in $apps.ProcessId
-        if (!$helper -and $app.CommandLine -match '--user-data-dir(?:=|\s)') { exit 12 }
+        if (!$helper -and $app.CommandLine -match '(?:^|\s)--user-data-dir(?:=|\s|$)') {
+            $isDefaultDir = $false
+            if ($defaultUserDataDir -and $app.CommandLine -match '(?:^|\s)--user-data-dir(?:=|\s+)(?:"([^"]+)"|(\S+))') {
+                $rawDir = if ($Matches[1]) { $Matches[1] } else { $Matches[2] }
+                $normDir = try { [IO.Path]::GetFullPath($rawDir).TrimEnd('\') } catch { $null }
+                if ($normDir -and $normDir.Equals($defaultUserDataDir, [StringComparison]::OrdinalIgnoreCase)) {
+                    $isDefaultDir = $true
+                }
+            }
+            if (!$isDefaultDir) { exit 12 }
+        }
         $initial[[int]$app.ProcessId] = $app.CreationDate
     }
 }

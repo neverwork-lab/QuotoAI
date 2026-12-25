@@ -98,6 +98,76 @@ pub async fn refresh_all_quotas(
     Ok(accounts)
 }
 
+#[tauri::command]
+pub async fn refresh_single_account_quota(
+    app: AppHandle,
+    account_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<AccountRecord>> {
+    let vault = state.vault.lock().await;
+    let mut accounts = vault.load_accounts()?;
+    dedup_accounts(&mut accounts);
+
+    let Some(idx) = accounts.iter().position(|account| account.id == account_id) else {
+        return Err(AppError::NotFound(account_id));
+    };
+
+    let mut previous_id = None;
+    let mut occupied: std::collections::HashSet<_> =
+        accounts.iter().map(|account| account.id.clone()).collect();
+    {
+        let account = &mut accounts[idx];
+        let Some(mut secret) = vault.get_secret(&account.id)? else {
+            account.stale = true;
+            account.auth_expired = true;
+            account.last_error = Some("Missing stored credential".into());
+            vault.save_accounts(&accounts)?;
+            crate::tray::sync_accounts(&app, &accounts);
+            return Ok(accounts);
+        };
+        let old_id = account.id.clone();
+        if account.provider == ProviderKind::Antigravity && account.email == "antigravity@gmail.com"
+        {
+            let previous = account.clone();
+            providers::antigravity::resolve_userinfo(&state.http, account, &mut secret).await;
+            if account.id != old_id && !occupied.insert(account.id.clone()) {
+                *account = previous;
+            }
+        }
+        refresh_account_quota(&state.http, account, &mut secret).await;
+        if account.provider == ProviderKind::Antigravity && !account.auth_expired {
+            providers::antigravity::resolve_userinfo(&state.http, account, &mut secret).await;
+        } else if account.provider == ProviderKind::Codex {
+            providers::codex::backfill_display_name(account, &secret);
+        }
+        if account.id != old_id {
+            previous_id = Some(old_id);
+        }
+        vault.set_secret(&account.id, secret)?;
+    }
+
+    let refreshed_id = accounts[idx].id.clone();
+    dedup_accounts(&mut accounts);
+    sync_live_current_flags(&vault, &mut accounts);
+    vault.save_accounts(&accounts)?;
+    if let Some(id) = previous_id
+        && !accounts.iter().any(|account| account.id == id)
+    {
+        vault.delete_secret(&id)?;
+    }
+    if let Some(account) = accounts.iter().find(|account| account.id == refreshed_id)
+        && !account.stale
+        && !account.bars.is_empty()
+    {
+        let history = state.quota_history.lock().await;
+        if let Err(err) = history.append_account_bars(&account.id, &account.bars) {
+            log::warn!("failed to append quota history for {}: {err}", account.id);
+        }
+    }
+    crate::tray::sync_accounts(&app, &accounts);
+    Ok(accounts)
+}
+
 /// Runs a background keep-alive pass to proactively refresh expiring tokens
 /// and persist rotated refresh tokens even while the app is minimized to tray.
 pub async fn run_background_keep_alive(
