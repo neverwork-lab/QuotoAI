@@ -22,12 +22,13 @@ pub async fn refresh_all_quotas(
     // A refresh is a read/modify/write operation. Hold the store guard until the
     // changes are saved so queued edits and imports see the latest data.
     let vault = state.vault.lock().await;
+    let http = state.http_client();
     let mut accounts = vault.load_accounts()?;
     dedup_accounts(&mut accounts);
 
     // Include providers with no saved accounts so their first login is detected.
     for provider in DISCOVERABLE_PROVIDERS {
-        if let Ok((mut live, mut secret)) = discover_local(&state.http, provider).await {
+        if let Ok((mut live, mut secret)) = discover_local(&http, provider).await {
             resolve_local_id(&vault, &mut live, &secret)?;
             if let Some(saved) = accounts.iter().find(|account| account.id == live.id) {
                 if provider != ProviderKind::Codex && !saved.email.eq_ignore_ascii_case(&live.email)
@@ -59,14 +60,14 @@ pub async fn refresh_all_quotas(
         if account.provider == ProviderKind::Antigravity && account.email == "antigravity@gmail.com"
         {
             let previous = account.clone();
-            providers::antigravity::resolve_userinfo(&state.http, account, &mut secret).await;
+            providers::antigravity::resolve_userinfo(&http, account, &mut secret).await;
             if account.id != previous_id && !occupied.insert(account.id.clone()) {
                 *account = previous;
             }
         }
-        refresh_account_quota(&state.http, account, &mut secret).await;
+        refresh_account_quota(&http, account, &mut secret).await;
         if account.provider == ProviderKind::Antigravity && !account.auth_expired {
-            providers::antigravity::resolve_userinfo(&state.http, account, &mut secret).await;
+            providers::antigravity::resolve_userinfo(&http, account, &mut secret).await;
         } else if account.provider == ProviderKind::Codex {
             providers::codex::backfill_display_name(account, &secret);
         }
@@ -105,6 +106,7 @@ pub async fn run_background_keep_alive(
     state: &AppState,
 ) -> Result<(usize, usize)> {
     let vault = state.vault.lock().await;
+    let http = state.http_client();
     let mut accounts = vault.load_accounts()?;
     if accounts.is_empty() {
         return Ok((0, 0));
@@ -117,7 +119,7 @@ pub async fn run_background_keep_alive(
         if !accounts.iter().any(|account| account.provider == provider) {
             continue;
         }
-        if let Ok((mut live, mut secret)) = discover_local(&state.http, provider).await {
+        if let Ok((mut live, mut secret)) = discover_local(&http, provider).await {
             resolve_local_id(&vault, &mut live, &secret)?;
             if accounts.iter().any(|account| account.id == live.id) {
                 prefer_stored_secret_for_local_session(&vault, &live, &mut secret)?;
@@ -150,14 +152,14 @@ pub async fn run_background_keep_alive(
         if account.provider == ProviderKind::Antigravity && account.email == "antigravity@gmail.com"
         {
             let previous = account.clone();
-            providers::antigravity::resolve_userinfo(&state.http, account, &mut secret).await;
+            providers::antigravity::resolve_userinfo(&http, account, &mut secret).await;
             if account.id != previous_id && !occupied.insert(account.id.clone()) {
                 *account = previous;
             }
         }
-        refresh_account_quota(&state.http, account, &mut secret).await;
+        refresh_account_quota(&http, account, &mut secret).await;
         if account.provider == ProviderKind::Antigravity && !account.auth_expired {
-            providers::antigravity::resolve_userinfo(&state.http, account, &mut secret).await;
+            providers::antigravity::resolve_userinfo(&http, account, &mut secret).await;
         } else if account.provider == ProviderKind::Codex {
             providers::codex::backfill_display_name(account, &secret);
         }

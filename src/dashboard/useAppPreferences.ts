@@ -13,6 +13,11 @@ import {
   type CardAppearance,
 } from "./cardAppearance";
 import {
+  DEFAULT_NETWORK_PROXY,
+  sanitizeNetworkProxy,
+  type NetworkProxyConfig,
+} from "./networkProxy";
+import {
   DEFAULT_QUOTA_REFRESH,
   sanitizeQuotaRefresh,
   type QuotaRefreshPreferences,
@@ -34,6 +39,7 @@ export interface SavedSettingsPayload {
   showOverviewBar: boolean;
   language: LanguagePreference;
   closeAction: api.CloseAction;
+  networkProxy: NetworkProxyConfig;
 }
 
 export function useAppPreferences(
@@ -53,6 +59,9 @@ export function useAppPreferences(
   const [languagePref, setLanguagePref] =
     useState<LanguagePreference>("system");
   const [closeAction, setCloseAction] = useState<api.CloseAction>("tray");
+  const [networkProxy, setNetworkProxy] = useState<NetworkProxyConfig>(
+    DEFAULT_NETWORK_PROXY,
+  );
   const [spendDisplayCurrency, setSpendDisplayCurrency] =
     useState<SpendDisplayCurrency>("USD");
   const [quotaChartHiddenSeries, setQuotaChartHiddenSeries] = useState<
@@ -101,6 +110,7 @@ export function useAppPreferences(
           const refreshPrefs = sanitizeQuotaRefresh(stored.quotaRefresh);
           const nextCloseAction: api.CloseAction =
             stored.closeAction === "quit" ? "quit" : "tray";
+          const nextNetworkProxy = sanitizeNetworkProxy(stored.networkProxy);
           const nextShowOverviewBar = stored.showOverviewBar === true;
           const nextHiddenSeries =
             stored.quotaChartHiddenSeries &&
@@ -118,6 +128,7 @@ export function useAppPreferences(
             revealAccountNames: stored.revealAccountNames !== false,
             showOverviewBar: nextShowOverviewBar,
             closeAction: nextCloseAction,
+            networkProxy: nextNetworkProxy,
             spendDisplayCurrency: spendCurrency,
             quotaRefresh: refreshPrefs,
             quotaChartHiddenSeries: nextHiddenSeries,
@@ -136,6 +147,7 @@ export function useAppPreferences(
           setRevealAccountNames(sanitized.revealAccountNames !== false);
           setShowOverviewBar(nextShowOverviewBar);
           setCloseAction(nextCloseAction);
+          setNetworkProxy(nextNetworkProxy);
           setSpendDisplayCurrency(spendCurrency);
           setQuotaChartHiddenSeries(nextHiddenSeries);
           setLanguagePref(lang);
@@ -263,6 +275,7 @@ export function useAppPreferences(
         showOverviewBar: saved.showOverviewBar,
         language: saved.language,
         closeAction: saved.closeAction,
+        networkProxy: saved.networkProxy,
       };
       if (inTauri) {
         await api.savePreferences(next);
@@ -275,6 +288,7 @@ export function useAppPreferences(
       setShowOverviewBar(saved.showOverviewBar);
       setLanguagePref(saved.language);
       setCloseAction(saved.closeAction);
+      setNetworkProxy(saved.networkProxy);
       const effectiveLang = resolveEffectiveLanguage(saved.language);
       if (i18n.language !== effectiveLang) {
         void i18n.changeLanguage(effectiveLang);
@@ -292,6 +306,7 @@ export function useAppPreferences(
     showOverviewBar,
     languagePref,
     closeAction,
+    networkProxy,
     spendDisplayCurrency,
     quotaChartHiddenSeries,
     quotaRefresh,

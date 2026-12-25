@@ -107,7 +107,7 @@ export default function App() {
   } = useAccountDashboard({ quotaRefresh: prefs.quotaRefresh });
   syncFilterRef.current = setFilter;
 
-  const updatesEnabled = inTauri && !isDev;
+  const updatesEnabled = inTauri;
 
   useEffect(() => {
     const onResize = () => {
@@ -232,6 +232,7 @@ export default function App() {
   }, [inTauri]);
 
   const appUpdate = useAppUpdate(updatesEnabled, {
+    networkProxy: prefs.networkProxy,
     dismissedVersion: prefs.dismissedUpdateVersion,
     onDismissVersion: prefs.dismissUpdateVersion,
   });
@@ -267,9 +268,13 @@ export default function App() {
         versionLabel={versionLabel}
         updatesEnabled={updatesEnabled}
         updateLabel={updateLabel}
-        hasUpdate={Boolean(appUpdate.update)}
-        updateNoticeOpen={appUpdate.noticeOpen}
-        onCheckUpdate={() => void appUpdate.checkForUpdate(true)}
+        updateVersion={
+          appUpdate.isIgnored ? null : (appUpdate.update?.version ?? null)
+        }
+        updatePhase={appUpdate.phase}
+        updateProgress={appUpdate.progress}
+        updateManualInstall={appUpdate.manualInstall}
+        onUpgradeAction={appUpdate.triggerHeaderAction}
         isDev={isDev}
         inTauri={inTauri}
         demoMode={demoMode}
@@ -301,8 +306,6 @@ export default function App() {
       />
 
       <div className="main-container">
-        {updatesEnabled && <AppUpdateNotice appUpdate={appUpdate} />}
-
         {prefs.showOverviewBar && !isMiniMode && (
           <DashboardStatsRow
             stats={stats}
@@ -461,13 +464,21 @@ export default function App() {
           showOverviewBar={prefs.showOverviewBar}
           language={prefs.languagePref}
           closeAction={prefs.closeAction}
+          networkProxy={prefs.networkProxy}
           appVersion={versionLabel}
+          updatesEnabled={updatesEnabled}
           updateCheckStatus={appUpdate.checkStatus}
           updateAvailableVersion={appUpdate.update?.version ?? null}
-          onCheckUpdate={
-            updatesEnabled
+          updatePhase={appUpdate.phase}
+          updateProgress={appUpdate.progress}
+          updateManualInstall={appUpdate.manualInstall}
+          onUpgradeAction={
+            updatesEnabled ? appUpdate.triggerPrimaryAction : undefined
+          }
+          onOpenReleasePage={
+            updatesEnabled && appUpdate.update
               ? () => {
-                  void appUpdate.checkForUpdate(true);
+                  void appUpdate.openReleasePage();
                 }
               : undefined
           }
@@ -500,6 +511,7 @@ export default function App() {
           }
         />
       )}
+      {updatesEnabled && <AppUpdateNotice appUpdate={appUpdate} />}
     </div>
   );
 }

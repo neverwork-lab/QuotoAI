@@ -44,6 +44,8 @@ pub async fn save_preferences(
         .and_then(Value::as_str)
         .map(|action| action != "quit")
         .unwrap_or(true);
+    let proxy_config = crate::proxy::parse_from_preferences(Some(&preferences));
+    state.apply_proxy(&proxy_config)?;
     state
         .close_to_tray
         .store(close_to_tray, std::sync::atomic::Ordering::Relaxed);

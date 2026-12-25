@@ -15,12 +15,6 @@ use serde_json::Value;
 use crate::domain::{AccountRecord, ProviderKind, QuotaBar};
 use crate::error::{AppError, Result};
 
-pub fn build_http_client() -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .build()?)
-}
-
 /// Parses account claims from an existing credential. Signature validation is
 /// outside this helper's scope.
 pub fn decode_jwt_claims(jwt: &str) -> Result<Value> {

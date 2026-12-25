@@ -4,6 +4,15 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: "Target platforms to build (windows or all)"
+        required: false
+        default: "windows"
+        type: choice
+        options:
+          - windows
+          - all
 
 permissions:
   contents: read
@@ -20,6 +29,9 @@ jobs:
   verify-version:
     name: Verify release version
     runs-on: ubuntu-24.04
+    outputs:
+      build_scope: ${{ steps.plan.outputs.build_scope }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,6 +44,34 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: node scripts/check-release-version.mjs "$RELEASE_TAG"
+      - name: Determine target platform matrix
+        id: plan
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          INPUT_PLATFORMS: ${{ inputs.platforms || 'windows' }}
+        run: |
+          if [[ "$EVENT_NAME" == "push" && -n "$RELEASE_TAG" ]]; then
+            # Minor/major releases (vX.Y.0) build all platforms; patch releases (vX.Y.Z, Z>0) build Windows only.
+            if [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.0$ ]]; then
+              scope="all"
+            else
+              scope="windows"
+            fi
+          else
+            scope="$INPUT_PLATFORMS"
+          fi
+
+          if [[ "$scope" == "all" ]]; then
+            matrix='{"include":[{"runner":"windows-2022","target":"x86_64-pc-windows-msvc","bundles":"nsis"},{"runner":"windows-11-arm","target":"aarch64-pc-windows-msvc","bundles":"nsis"},{"runner":"macos-15-intel","target":"x86_64-apple-darwin","bundles":"dmg,app"},{"runner":"macos-15","target":"aarch64-apple-darwin","bundles":"dmg,app"},{"runner":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","bundles":"deb,appimage"},{"runner":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu","bundles":"deb,appimage"}]}'
+          else
+            matrix='{"include":[{"runner":"windows-2022","target":"x86_64-pc-windows-msvc","bundles":"nsis"},{"runner":"windows-11-arm","target":"aarch64-pc-windows-msvc","bundles":"nsis"}]}'
+          fi
+
+          echo "build_scope=$scope" >> "$GITHUB_OUTPUT"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "Resolved release build scope: $scope (tag: ${RELEASE_TAG:-manual})"
 
   bundle:
     name: Bundle (${{ matrix.target }})
@@ -40,26 +80,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - runner: windows-2022
-            target: x86_64-pc-windows-msvc
-            bundles: nsis
-          - runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
-            bundles: nsis
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
-            bundles: dmg,app
-          - runner: macos-15
-            target: aarch64-apple-darwin
-            bundles: dmg,app
-          - runner: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-            bundles: deb,appimage
-          - runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            bundles: deb,appimage
+      matrix: ${{ fromJson(needs.verify-version.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -130,7 +151,7 @@ jobs:
   draft-release:
     name: Upload to release draft
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: bundle
+    needs: [verify-version, bundle]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -150,19 +171,34 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
+          BUILD_SCOPE: ${{ needs.verify-version.outputs.build_scope }}
         run: |
           shopt -s globstar nullglob
           packages=(installers/**/*.{exe,dmg,deb,AppImage})
-          if (( ${#packages[@]} != 8 )); then
-            echo "Expected eight installers from the six build targets." >&2
-            exit 1
-          fi
           update_assets=(installers/**/*.{app.tar.gz,sig})
-          if (( ${#update_assets[@]} != 8 )); then
-            echo "Expected two macOS updater archives and six signatures." >&2
-            exit 1
+          if [[ "$BUILD_SCOPE" == "all" ]]; then
+            if (( ${#packages[@]} != 8 )); then
+              echo "Expected eight installers from the six build targets, found ${#packages[@]}." >&2
+              exit 1
+            fi
+            if (( ${#update_assets[@]} != 8 )); then
+              echo "Expected two macOS updater archives and six signatures, found ${#update_assets[@]}." >&2
+              exit 1
+            fi
+            release_notes="Windows installers are unsigned. macOS builds use ad-hoc signing and are not notarized."
+          else
+            if (( ${#packages[@]} != 2 )); then
+              echo "Expected two Windows installers, found ${#packages[@]}." >&2
+              exit 1
+            fi
+            if (( ${#update_assets[@]} != 2 )); then
+              echo "Expected two Windows updater signatures, found ${#update_assets[@]}." >&2
+              exit 1
+            fi
+            release_notes="This patch release provides Windows installers (x64 & ARM64, unsigned). macOS and Linux users can build from source or use the latest minor release (vX.Y.0)."
           fi
-          node scripts/create-update-manifest.mjs installers "$GITHUB_REPOSITORY" "$RELEASE_TAG"
+
+          node scripts/create-update-manifest.mjs installers "$GITHUB_REPOSITORY" "$RELEASE_TAG" "$BUILD_SCOPE"
           packages+=("${update_assets[@]}" installers/latest.json)
 
           if printf '%s\n' "${packages[@]##*/}" | sort | uniq -d | grep -q .; then
@@ -182,7 +218,7 @@ jobs:
           else
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes \
               --title "QuotoAI $RELEASE_TAG" \
-              --notes "Windows installers are unsigned. macOS builds use ad-hoc signing and are not notarized."
+              --notes "$release_notes"
           fi
 
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${packages[@]}" installers/SHA256SUMS.txt

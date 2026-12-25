@@ -10,6 +10,7 @@ pub mod keep_alive;
 pub mod oauth;
 pub mod profile;
 pub mod providers;
+pub mod proxy;
 pub mod quota_history;
 pub mod token_usage;
 pub mod tray;
@@ -124,6 +125,8 @@ pub fn run() {
             keep_alive::run_auto_refresh_now,
             autostart::get_autostart_enabled,
             autostart::set_autostart_enabled,
+            proxy::detect_local_proxies,
+            proxy::test_network_proxy,
             token_usage::get_local_token_usage,
         ])
         .build(tauri::generate_context!())

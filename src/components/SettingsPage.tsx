@@ -8,6 +8,12 @@ import {
 } from "../dashboard/cardAppearance";
 import { formatErrorMessage } from "../dashboard/errorFormatting";
 import {
+  DEFAULT_NETWORK_PROXY,
+  isNetworkProxyEqual,
+  normalizeManualProxyUrl,
+  type NetworkProxyConfig,
+} from "../dashboard/networkProxy";
+import {
   DEFAULT_QUOTA_REFRESH,
   isQuotaRefreshEqual,
   type QuotaRefreshPreferences,
@@ -17,6 +23,10 @@ import {
   type TrayAppearance,
 } from "../dashboard/trayAppearance";
 import type { LanguagePreference } from "../i18n";
+import type {
+  UpdateCheckStatus,
+  UpdatePhase,
+} from "../services/appUpdateHelpers";
 import * as api from "../services/tauriApi";
 import {
   DEFAULT_AUTO_REFRESH_AUTH,
@@ -51,10 +61,16 @@ interface Props {
   showOverviewBar: boolean;
   language: LanguagePreference;
   closeAction: CloseAction;
+  networkProxy: NetworkProxyConfig;
   appVersion: string;
-  updateCheckStatus?: "idle" | "checking" | "current" | "checkFailed";
+  updatesEnabled?: boolean;
+  updateCheckStatus?: UpdateCheckStatus;
   updateAvailableVersion?: string | null;
-  onCheckUpdate?: () => void;
+  updatePhase?: UpdatePhase;
+  updateProgress?: number | null;
+  updateManualInstall?: boolean;
+  onUpgradeAction?: () => void;
+  onOpenReleasePage?: () => void;
   runningKeepAlive?: boolean;
   accounts: AccountRecord[];
   initialTab?: SettingsTab;
@@ -67,6 +83,7 @@ interface Props {
     showOverviewBar: boolean;
     language: LanguagePreference;
     closeAction: CloseAction;
+    networkProxy: NetworkProxyConfig;
   }) => void | Promise<void>;
   onRunKeepAliveNow?: () => void | Promise<void>;
   onReauthorize?: (account: AccountRecord) => void;
@@ -82,10 +99,16 @@ export function SettingsPage({
   showOverviewBar,
   language,
   closeAction,
+  networkProxy,
   appVersion,
+  updatesEnabled = false,
   updateCheckStatus = "idle",
   updateAvailableVersion = null,
-  onCheckUpdate,
+  updatePhase = "available",
+  updateProgress = null,
+  updateManualInstall = false,
+  onUpgradeAction,
+  onOpenReleasePage,
   runningKeepAlive = false,
   accounts,
   initialTab = "general",
@@ -110,6 +133,8 @@ export function SettingsPage({
     useState<LanguagePreference>(language);
   const [closeActionDraft, setCloseActionDraft] =
     useState<CloseAction>(closeAction);
+  const [networkProxyDraft, setNetworkProxyDraft] =
+    useState<NetworkProxyConfig>(networkProxy);
   const [autostartSaved, setAutostartSaved] = useState(false);
   const [autostartDraft, setAutostartDraft] = useState(false);
   const [autostartLoaded, setAutostartLoaded] = useState(!historyEnabled);
@@ -149,6 +174,10 @@ export function SettingsPage({
   useEffect(() => {
     setCloseActionDraft(closeAction);
   }, [closeAction]);
+
+  useEffect(() => {
+    setNetworkProxyDraft(networkProxy);
+  }, [networkProxy]);
 
   useEffect(() => {
     if (!historyEnabled) return;
@@ -215,10 +244,14 @@ export function SettingsPage({
   const authDirty =
     autoRefreshAuth.enabled !== authDraft.enabled ||
     autoRefreshAuth.intervalMinutes !== authDraft.intervalMinutes;
+  const proxySaveable =
+    networkProxyDraft.mode !== "manual" ||
+    normalizeManualProxyUrl(networkProxyDraft.url) !== null;
   const generalDirty =
     showOverviewDraft !== showOverviewBar ||
     languageDraft !== language ||
     closeActionDraft !== closeAction ||
+    (proxySaveable && !isNetworkProxyEqual(networkProxyDraft, networkProxy)) ||
     (autostartLoaded && autostartDraft !== autostartSaved);
   const dirty =
     cardDirty || trayDirty || refreshDirty || authDirty || generalDirty;
@@ -264,6 +297,7 @@ export function SettingsPage({
         showOverviewBar: showOverviewDraft,
         language: languageDraft,
         closeAction: closeActionDraft,
+        networkProxy: networkProxyDraft,
       });
       showSavedFeedback();
       return true;
@@ -299,6 +333,7 @@ export function SettingsPage({
     showOverviewDraft,
     languageDraft,
     closeActionDraft,
+    networkProxyDraft,
     showSavedFeedback,
     onToast,
     t,
@@ -447,6 +482,8 @@ export function SettingsPage({
                 onChangeAutostart={setAutostartDraft}
                 closeActionDraft={closeActionDraft}
                 onChangeCloseAction={setCloseActionDraft}
+                networkProxyDraft={networkProxyDraft}
+                onChangeNetworkProxy={setNetworkProxyDraft}
                 historyCount={historyCount}
                 historyBusy={historyBusy}
                 historyError={historyError}
@@ -455,9 +492,14 @@ export function SettingsPage({
                 onCloseConfirmClearAll={() => setConfirmClearAll(false)}
                 onClearAllHistory={handleClearAllHistory}
                 appVersion={appVersion}
+                updatesEnabled={updatesEnabled}
                 updateCheckStatus={updateCheckStatus}
                 updateAvailableVersion={updateAvailableVersion}
-                onCheckUpdate={onCheckUpdate}
+                updatePhase={updatePhase}
+                updateProgress={updateProgress}
+                updateManualInstall={updateManualInstall}
+                onUpgradeAction={onUpgradeAction}
+                onOpenReleasePage={onOpenReleasePage}
               />
             )}
 
@@ -485,6 +527,7 @@ export function SettingsPage({
                     setShowOverviewDraft(false);
                     setLanguageDraft("system");
                     setCloseActionDraft("tray");
+                    setNetworkProxyDraft({ ...DEFAULT_NETWORK_PROXY });
                     setAutostartDraft(false);
                   } else if (activeNav === "auth") {
                     setAuthDraft({ ...DEFAULT_AUTO_REFRESH_AUTH });

@@ -26,7 +26,8 @@ pub async fn scan_local_accounts(
     state: State<'_, AppState>,
 ) -> Result<LocalScanResult> {
     let vault = state.vault.lock().await;
-    let result = scan(&state.http, &vault).await?;
+    let http = state.http_client();
+    let result = scan(&http, &vault).await?;
     crate::tray::sync_accounts(&app, &result.accounts);
     Ok(result)
 }
@@ -84,10 +85,11 @@ pub async fn import_local_account(
     state: State<'_, AppState>,
 ) -> Result<AccountRecord> {
     let vault = state.vault.lock().await;
-    let (mut account, mut secret) = discover_local(&state.http, provider).await?;
+    let http = state.http_client();
+    let (mut account, mut secret) = discover_local(&http, provider).await?;
     resolve_local_id(&vault, &mut account, &secret)?;
     prefer_stored_secret_for_local_session(&vault, &account, &mut secret)?;
-    refresh_account_quota(&state.http, &mut account, &mut secret).await;
+    refresh_account_quota(&http, &mut account, &mut secret).await;
     save_import(&vault, &mut account, secret)?;
     if let Ok(all_accounts) = vault.load_accounts() {
         crate::tray::sync_accounts(&app, &all_accounts);

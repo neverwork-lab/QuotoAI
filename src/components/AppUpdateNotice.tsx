@@ -1,11 +1,16 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { Download } from "lucide-react";
+import {
+  AlertTriangle,
+  Download,
+  ExternalLink,
+  Loader2,
+  Sparkles,
+} from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { buildReleaseUrl } from "../services/appUpdateHelpers";
 import type { useAppUpdate } from "../services/useAppUpdate";
+import { Dialog } from "./Dialog";
 import "./appUpdateNotice.scss";
-
-const RELEASES = "https://github.com/neverwork-lab/QuotoAI/releases";
 
 export function AppUpdateNotice({
   appUpdate,
@@ -17,111 +22,223 @@ export function AppUpdateNotice({
     update,
     manualInstall,
     phase,
-    progress,
-    checkStatus,
-    noticeOpen,
-    install,
+    installPromptOpen,
+    startDownload,
+    startDownloadFromDialog,
+    confirmInstall,
     restart,
-    dismiss,
+    openReleasePage,
+    closeInstallPrompt,
+    ignoreVersion,
   } = appUpdate;
   const [linkFailed, setLinkFailed] = useState(false);
 
-  if (!noticeOpen) return <section id="app-update" hidden />;
-  if (!update) {
-    return (
-      <section
-        id="app-update"
-        className="app-update"
-        aria-label={t("update.label")}
-      >
-        <p role="status">{t(`update.${checkStatus}`)}</p>
-        {checkStatus !== "checking" && (
-          <button className="icon-btn" type="button" onClick={dismiss}>
-            {t("update.close")}
-          </button>
-        )}
-      </section>
-    );
-  }
+  if (!installPromptOpen || !update) return null;
 
-  const busy =
-    phase === "downloading" || phase === "installing" || phase === "restarting";
-  const installed = phase === "ready" || phase === "restartFailed";
-  const releasePage = `${RELEASES}/tag/v${encodeURIComponent(update.version)}`;
+  const busy = phase === "installing" || phase === "restarting";
+  const isError =
+    phase === "downloadFailed" ||
+    phase === "installFailed" ||
+    phase === "restartFailed";
+  const releasePage = buildReleaseUrl(update.version);
 
-  function openRelease() {
+  async function handleOpenRelease() {
     setLinkFailed(false);
-    void openUrl(releasePage).catch(() => setLinkFailed(true));
+    const ok = await openReleasePage();
+    if (!ok) setLinkFailed(true);
   }
+
+  const title = (() => {
+    if (phase === "downloaded") {
+      return t("update.downloadedTitle", { version: update.version });
+    }
+    if (phase === "installing") {
+      return t("update.installing");
+    }
+    if (phase === "restarting") {
+      return t("update.restarting");
+    }
+    return t("update.availableTitle", { version: update.version });
+  })();
+
+  const description = (() => {
+    if (linkFailed) {
+      return t("update.linkFailed", { url: releasePage });
+    }
+    if (phase === "available") {
+      return manualInstall
+        ? t("update.manual")
+        : t("update.availablePromptDesc");
+    }
+    if (phase === "downloaded") {
+      return t("update.downloadedDesc");
+    }
+    if (phase === "installing") {
+      return t("update.installing");
+    }
+    if (phase === "restarting") {
+      return t("update.restarting");
+    }
+    if (phase === "downloadFailed") {
+      return t("update.downloadFailed");
+    }
+    if (phase === "installFailed") {
+      return t("update.installFailed");
+    }
+    if (phase === "restartFailed") {
+      return t("update.restartFailed");
+    }
+    return t("update.available", { current: update.currentVersion });
+  })();
 
   return (
-    <section
-      id="app-update"
-      className="app-update"
-      aria-label={t("update.label")}
+    <Dialog
+      onClose={closeInstallPrompt}
+      dismissible={!busy}
+      width={440}
+      className="app-update-dialog"
     >
-      <div className="app-update-content">
-        <Download size={17} className="app-update-icon" aria-hidden="true" />
-        <div className="app-update-copy">
-          <strong>
-            {t(installed ? "update.installedTitle" : "update.availableTitle", {
-              version: update.version,
-            })}
-          </strong>
-          <p role="status">
-            {linkFailed
-              ? t("update.linkFailed", { url: releasePage })
-              : t(manualInstall ? "update.manual" : `update.${phase}`, {
-                  current: update.currentVersion,
-                })}
+      {(titleId) => (
+        <div className="app-update-modal">
+          <div className="app-update-modal-head">
+            <div
+              className={`app-update-modal-icon${isError ? " is-error" : ""}`}
+              aria-hidden="true"
+            >
+              {busy ? (
+                <Loader2 size={20} className="spin" />
+              ) : isError ? (
+                <AlertTriangle size={20} />
+              ) : (
+                <Sparkles size={20} />
+              )}
+            </div>
+            <div className="app-update-modal-copy">
+              <h2 id={titleId} className="modal-title app-update-modal-title">
+                {title}
+              </h2>
+              <p className="app-update-modal-meta">
+                v{update.currentVersion} → v{update.version}
+              </p>
+            </div>
+          </div>
+
+          <p className="app-update-modal-desc" role="status">
+            {description}
           </p>
-          {phase === "downloading" && (
-            <div className="app-update-progress">
-              <progress
-                aria-label={t("update.downloading")}
-                max={100}
-                value={progress ?? undefined}
-              />
-              {progress !== null && <span>{progress}%</span>}
+
+          {(phase === "available" || phase === "downloaded") &&
+            update.body?.trim() && (
+              <div className="app-update-notes">
+                <pre>{update.body.trim()}</pre>
+              </div>
+            )}
+
+          {!busy && (
+            <div className="app-update-modal-footer">
+              <button
+                type="button"
+                className="app-update-link-btn"
+                onClick={() => void handleOpenRelease()}
+              >
+                <ExternalLink size={13} aria-hidden="true" />
+                <span>
+                  {isError || (phase === "available" && manualInstall)
+                    ? t("update.openRelease")
+                    : t("update.releaseNotes")}
+                </span>
+              </button>
+
+              <div className="app-update-modal-actions">
+                {phase === "available" ? (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={ignoreVersion}
+                  >
+                    {t("update.ignoreVersion")}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={closeInstallPrompt}
+                  >
+                    {phase === "downloaded"
+                      ? t("update.installLater")
+                      : phase === "restartFailed"
+                        ? t("restartLater")
+                        : t("update.close")}
+                  </button>
+                )}
+
+                {phase === "available" && !manualInstall && (
+                  <button
+                    type="button"
+                    className="primary-cta"
+                    onClick={startDownloadFromDialog}
+                  >
+                    <Download size={14} aria-hidden="true" />
+                    <span>{t("settingsGeneral.upgradeNow")}</span>
+                  </button>
+                )}
+
+                {phase === "available" && manualInstall && (
+                  <button
+                    type="button"
+                    className="primary-cta"
+                    onClick={() => void handleOpenRelease()}
+                  >
+                    <ExternalLink size={14} aria-hidden="true" />
+                    <span>{t("update.openRelease")}</span>
+                  </button>
+                )}
+
+                {phase === "downloaded" && (
+                  <button
+                    type="button"
+                    className="primary-cta"
+                    onClick={() => void confirmInstall()}
+                  >
+                    <Download size={14} aria-hidden="true" />
+                    <span>{t("update.install")}</span>
+                  </button>
+                )}
+
+                {phase === "downloadFailed" && (
+                  <button
+                    type="button"
+                    className="primary-cta"
+                    onClick={() => void startDownload()}
+                  >
+                    {t("update.retryDownload")}
+                  </button>
+                )}
+
+                {phase === "installFailed" && (
+                  <button
+                    type="button"
+                    className="primary-cta"
+                    onClick={() => void confirmInstall()}
+                  >
+                    {t("update.retry")}
+                  </button>
+                )}
+
+                {phase === "restartFailed" && (
+                  <button
+                    type="button"
+                    className="primary-cta"
+                    onClick={() => void restart()}
+                  >
+                    {t("restartNow")}
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
-      </div>
-      {!busy && (
-        <div className="app-update-actions">
-          <button className="icon-btn" type="button" onClick={dismiss}>
-            {t(installed ? "restartLater" : "update.later")}
-          </button>
-          {!installed && (
-            <button
-              className={manualInstall ? "primary-cta" : "icon-btn"}
-              type="button"
-              onClick={openRelease}
-            >
-              {t(
-                manualInstall || phase === "installFailed"
-                  ? "update.openRelease"
-                  : "update.releaseNotes",
-              )}
-            </button>
-          )}
-          {!manualInstall && (
-            <button
-              className="primary-cta"
-              type="button"
-              onClick={installed ? restart : install}
-            >
-              {t(
-                installed
-                  ? "restartNow"
-                  : phase === "installFailed"
-                    ? "update.retry"
-                    : "update.install",
-              )}
-            </button>
-          )}
-        </div>
       )}
-    </section>
+    </Dialog>
   );
 }

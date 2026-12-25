@@ -32,7 +32,7 @@ pub async fn start_oauth_login(
 
     match provider {
         ProviderKind::Copilot => {
-            let flow = providers::copilot::start_device_flow(&state.http).await?;
+            let flow = providers::copilot::start_device_flow(&state.http_client()).await?;
             let deadline = Instant::now() + Duration::from_secs(flow.expires_in_secs);
             let session = OAuthPendingSession {
                 session_id: session_id.clone(),
@@ -50,7 +50,7 @@ pub async fn start_oauth_login(
                 return Err(AppError::OAuth(err.to_string()));
             }
 
-            let http = state.http.clone();
+            let http = state.http_client();
             let sessions = state.oauth_sessions.clone();
             let app_handle = app.clone();
             let sid = session_id.clone();
@@ -138,7 +138,7 @@ pub async fn start_oauth_login(
                 return Err(AppError::OAuth(err.to_string()));
             }
 
-            let http = state.http.clone();
+            let http = state.http_client();
             let sessions = state.oauth_sessions.clone();
             let app_handle = app.clone();
             let sid = session_id.clone();
@@ -257,7 +257,7 @@ pub async fn start_oauth_login(
                 return Err(AppError::OAuth(err.to_string()));
             }
 
-            let http = state.http.clone();
+            let http = state.http_client();
             let sessions = state.oauth_sessions.clone();
             let app_handle = app.clone();
             let sid = session_id.clone();
@@ -423,8 +423,9 @@ async fn wait_for_local_sign_in(
             continue;
         }
         last_checked = Some(secret.clone());
+        let http = state.http_client();
         if provider == ProviderKind::Antigravity {
-            providers::antigravity::resolve_userinfo(&state.http, &mut account, &mut secret).await;
+            providers::antigravity::resolve_userinfo(&http, &mut account, &mut secret).await;
         }
         let same_account = {
             let vault = state.vault.lock().await;
@@ -434,7 +435,7 @@ async fn wait_for_local_sign_in(
             continue;
         }
         account.bars.clear();
-        refresh_account_quota(&state.http, &mut account, &mut secret).await;
+        refresh_account_quota(&http, &mut account, &mut secret).await;
         if account.stale {
             // Keep waiting for the local client credential to change. Clearing
             // last_checked on every transient failure would hammer the provider.

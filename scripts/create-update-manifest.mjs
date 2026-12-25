@@ -1,18 +1,19 @@
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-const [directory, repository, tag] = process.argv.slice(2);
+const [directory, repository, tag, scope = "all"] = process.argv.slice(2);
 if (
   !directory ||
   !/^[\w.-]+\/[\w.-]+$/.test(repository) ||
-  !/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag)
+  !/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(tag) ||
+  (scope !== "all" && scope !== "windows")
 ) {
   throw new Error(
-    "Usage: create-update-manifest.mjs <artifacts> <owner/repo> <vX.Y.Z>",
+    "Usage: create-update-manifest.mjs <artifacts> <owner/repo> <vX.Y.Z> [all|windows]",
   );
 }
 
-const targets = [
+const allTargets = [
   ["windows-x86_64", "x86_64-pc-windows-msvc", "-setup.exe"],
   ["windows-aarch64", "aarch64-pc-windows-msvc", "-setup.exe"],
   ["darwin-x86_64", "x86_64-apple-darwin", ".app.tar.gz"],
@@ -20,6 +21,11 @@ const targets = [
   ["linux-x86_64", "x86_64-unknown-linux-gnu", ".AppImage"],
   ["linux-aarch64", "aarch64-unknown-linux-gnu", ".AppImage"],
 ];
+
+const targets =
+  scope === "windows"
+    ? allTargets.filter(([platform]) => platform.startsWith("windows-"))
+    : allTargets;
 
 const baseUrl = `https://github.com/${repository}/releases/download/${tag}`;
 const platforms = {};

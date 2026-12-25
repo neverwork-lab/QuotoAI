@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { LanguagePreference } from "../i18n";
 import type { FilterTab } from "../dashboard/accountSummary";
 import type { CardAppearance } from "../dashboard/cardAppearance";
+import type { NetworkProxyConfig } from "../dashboard/networkProxy";
 import type { SpendDisplayCurrency } from "../dashboard/accountSummary";
 import type { QuotaSnapshotPoint } from "../dashboard/quotaHistory";
 import type { QuotaRefreshPreferences } from "../dashboard/quotaRefreshPrefs";
@@ -75,6 +76,8 @@ export interface AppPreferences {
   showOverviewBar?: boolean;
   /** Action taken when closing the main window. */
   closeAction?: CloseAction;
+  /** Network proxy mode (system VPN, direct, or manual proxy URL). */
+  networkProxy?: NetworkProxyConfig;
   /** When true, homepage cards show full account names. */
   revealAccountNames?: boolean;
   /** Currency used for the overview monthly-spend total. */
@@ -287,4 +290,32 @@ export async function setAlwaysOnTop(enabled: boolean): Promise<boolean> {
 
 export async function getLocalTokenUsage(): Promise<ProviderTokenUsage[]> {
   return invoke<ProviderTokenUsage[]>("get_local_token_usage");
+}
+
+export interface ProxyCandidate {
+  url: string;
+  label: string;
+  source: "system" | "local" | string;
+}
+
+export interface DetectedProxyReport {
+  systemProxy: string | null;
+  candidates: ProxyCandidate[];
+}
+
+export interface ProxyTestResult {
+  ok: boolean;
+  latencyMs: number;
+  effectiveProxy: string | null;
+  error: string | null;
+}
+
+export async function detectLocalProxies(): Promise<DetectedProxyReport> {
+  return invoke<DetectedProxyReport>("detect_local_proxies");
+}
+
+export async function testNetworkProxy(
+  config: NetworkProxyConfig,
+): Promise<ProxyTestResult> {
+  return invoke<ProxyTestResult>("test_network_proxy", { config });
 }

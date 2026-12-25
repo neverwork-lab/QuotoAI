@@ -1,8 +1,15 @@
-import { Loader2 } from "lucide-react";
+import { Download, ExternalLink, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import type { NetworkProxyConfig } from "../../dashboard/networkProxy";
 import type { LanguagePreference } from "../../i18n";
+import {
+  resolveUpdateActionKind,
+  type UpdateCheckStatus,
+  type UpdatePhase,
+} from "../../services/appUpdateHelpers";
 import type { CloseAction } from "../../services/tauriApi";
 import { Dialog } from "../Dialog";
+import { NetworkProxySettingsGroup } from "./NetworkProxySettingsGroup";
 
 interface Props {
   titleId: string;
@@ -16,6 +23,8 @@ interface Props {
   onChangeAutostart: (value: boolean) => void;
   closeActionDraft: CloseAction;
   onChangeCloseAction: (value: CloseAction) => void;
+  networkProxyDraft: NetworkProxyConfig;
+  onChangeNetworkProxy: (value: NetworkProxyConfig) => void;
   historyCount: number | null;
   historyBusy: boolean;
   historyError: string | null;
@@ -24,9 +33,14 @@ interface Props {
   onCloseConfirmClearAll: () => void;
   onClearAllHistory: () => Promise<void>;
   appVersion: string;
-  updateCheckStatus: "idle" | "checking" | "current" | "checkFailed";
+  updatesEnabled: boolean;
+  updateCheckStatus: UpdateCheckStatus;
   updateAvailableVersion: string | null;
-  onCheckUpdate?: () => void;
+  updatePhase: UpdatePhase;
+  updateProgress: number | null;
+  updateManualInstall: boolean;
+  onUpgradeAction?: () => void;
+  onOpenReleasePage?: () => void;
 }
 
 export function GeneralSettingsSection({
@@ -41,6 +55,8 @@ export function GeneralSettingsSection({
   onChangeAutostart,
   closeActionDraft,
   onChangeCloseAction,
+  networkProxyDraft,
+  onChangeNetworkProxy,
   historyCount,
   historyBusy,
   historyError,
@@ -49,11 +65,61 @@ export function GeneralSettingsSection({
   onCloseConfirmClearAll,
   onClearAllHistory,
   appVersion,
+  updatesEnabled,
   updateCheckStatus,
   updateAvailableVersion,
-  onCheckUpdate,
+  updatePhase,
+  updateProgress,
+  updateManualInstall,
+  onUpgradeAction,
+  onOpenReleasePage,
 }: Props) {
   const { t } = useTranslation();
+  const updateActionKind = resolveUpdateActionKind({
+    hasUpdate: Boolean(updateAvailableVersion),
+    manualInstall: updateManualInstall,
+    phase: updatePhase,
+    checkStatus: updateCheckStatus,
+  });
+  const isUpdatePrimary =
+    updateActionKind === "upgrade" ||
+    updateActionKind === "openRelease" ||
+    updateActionKind === "install" ||
+    updateActionKind === "retryDownload" ||
+    updateActionKind === "retryInstall" ||
+    updateActionKind === "restart";
+  const isUpdateSpinning =
+    updateActionKind === "checking" ||
+    updateActionKind === "downloading" ||
+    updateActionKind === "installing" ||
+    updateActionKind === "restarting";
+  const updateButtonLabel = (() => {
+    switch (updateActionKind) {
+      case "check":
+      case "checking":
+        return t("settingsGeneral.checkUpdate");
+      case "upgrade":
+        return t("settingsGeneral.upgradeNow");
+      case "openRelease":
+        return t("update.openRelease");
+      case "downloading":
+        return updateProgress !== null
+          ? t("update.downloadingPercent", { progress: updateProgress })
+          : t("update.headerDownloadingShort");
+      case "install":
+        return t("settingsGeneral.installNow");
+      case "installing":
+        return t("update.installing");
+      case "restarting":
+        return t("update.restarting");
+      case "retryDownload":
+        return t("update.retryDownload");
+      case "retryInstall":
+        return t("update.retry");
+      case "restart":
+        return t("restartNow");
+    }
+  })();
 
   return (
     <div
@@ -176,6 +242,12 @@ export function GeneralSettingsSection({
         </div>
       </section>
 
+      <NetworkProxySettingsGroup
+        enabled={historyEnabled}
+        proxyDraft={networkProxyDraft}
+        onChangeProxy={onChangeNetworkProxy}
+      />
+
       <section className="settings-general-group">
         <h2 className="settings-general-heading">
           {t("settingsGeneral.statsSection")}
@@ -221,42 +293,120 @@ export function GeneralSettingsSection({
           {t("settingsGeneral.upgradeSection")}
         </h2>
         <div className="settings-list">
-          <div className="settings-row">
+          <div className="settings-row settings-row--align-top">
             <div className="settings-row-copy">
-              <span className="settings-row-title">
-                {t("settingsGeneral.versionLabel")} {appVersion}
-              </span>
+              <div className="settings-update-title-row">
+                <span className="settings-row-title">
+                  {t("settingsGeneral.versionLabel")} {appVersion}
+                </span>
+                {updateAvailableVersion && (
+                  <span className="settings-update-badge">
+                    {t("update.availableShort", {
+                      version: updateAvailableVersion,
+                    })}
+                  </span>
+                )}
+              </div>
               {updateCheckStatus === "checking" && (
                 <span className="settings-row-desc">
                   {t("update.checking")}
                 </span>
               )}
-              {updateCheckStatus === "current" && (
+              {updateCheckStatus === "current" && !updateAvailableVersion && (
                 <span className="settings-row-desc">{t("update.current")}</span>
               )}
-              {updateCheckStatus === "checkFailed" && (
-                <span className="settings-leave-error" role="alert">
-                  {t("update.checkFailed")}
-                </span>
-              )}
+              {updateCheckStatus === "checkFailed" &&
+                !updateAvailableVersion && (
+                  <span className="settings-leave-error" role="alert">
+                    {t("update.checkFailed")}
+                  </span>
+                )}
               {updateAvailableVersion && (
-                <span className="settings-row-desc">
-                  {t("update.availableTitle", {
-                    version: updateAvailableVersion,
-                  })}
-                </span>
+                <>
+                  {updatePhase === "available" && (
+                    <span className="settings-row-desc">
+                      {updateManualInstall
+                        ? t("update.manual")
+                        : t("update.availableTitle", {
+                            version: updateAvailableVersion,
+                          })}
+                    </span>
+                  )}
+                  {updatePhase === "downloading" && (
+                    <div className="settings-update-progress">
+                      <span className="settings-row-desc">
+                        {t("update.downloading")}
+                      </span>
+                      <div className="settings-update-progress-bar">
+                        <progress
+                          aria-label={t("update.downloading")}
+                          max={100}
+                          value={updateProgress ?? undefined}
+                        />
+                        {updateProgress !== null && (
+                          <span>{updateProgress}%</span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {updatePhase === "downloaded" && (
+                    <span className="settings-row-desc">
+                      {t("update.downloadedSettingsDesc", {
+                        version: updateAvailableVersion,
+                      })}
+                    </span>
+                  )}
+                  {updatePhase === "installing" && (
+                    <span className="settings-row-desc">
+                      {t("update.installing")}
+                    </span>
+                  )}
+                  {updatePhase === "restarting" && (
+                    <span className="settings-row-desc">
+                      {t("update.restarting")}
+                    </span>
+                  )}
+                  {updatePhase === "downloadFailed" && (
+                    <span className="settings-leave-error" role="alert">
+                      {t("update.downloadFailed")}
+                    </span>
+                  )}
+                  {updatePhase === "installFailed" && (
+                    <span className="settings-leave-error" role="alert">
+                      {t("update.installFailed")}
+                    </span>
+                  )}
+                  {updatePhase === "restartFailed" && (
+                    <span className="settings-leave-error" role="alert">
+                      {t("update.restartFailed")}
+                    </span>
+                  )}
+                  {onOpenReleasePage && (
+                    <button
+                      type="button"
+                      className="settings-update-link"
+                      onClick={onOpenReleasePage}
+                    >
+                      <ExternalLink size={12} aria-hidden="true" />
+                      <span>{t("update.releaseNotes")}</span>
+                    </button>
+                  )}
+                </>
               )}
             </div>
             <button
               type="button"
-              className="icon-btn settings-action-btn"
-              disabled={!onCheckUpdate || updateCheckStatus === "checking"}
-              onClick={() => onCheckUpdate?.()}
+              className={`${isUpdatePrimary ? "primary-cta" : "icon-btn"} settings-action-btn settings-update-btn${updateActionKind === "install" ? " is-ready" : isUpdatePrimary ? " is-upgrade" : ""}`}
+              disabled={!updatesEnabled || !onUpgradeAction || isUpdateSpinning}
+              onClick={() => onUpgradeAction?.()}
             >
-              {updateCheckStatus === "checking" ? (
+              {isUpdateSpinning ? (
                 <Loader2 size={14} className="spin" aria-hidden="true" />
+              ) : updateActionKind === "upgrade" ||
+                updateActionKind === "install" ? (
+                <Download size={14} aria-hidden="true" />
               ) : null}
-              {t("settingsGeneral.checkUpdate")}
+              <span>{updateButtonLabel}</span>
             </button>
           </div>
         </div>

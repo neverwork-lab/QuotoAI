@@ -207,7 +207,8 @@ pub async fn switch_antigravity_account(
         } else {
             credential_identity.email
         };
-        let grant = match desktop::prepare_grant(&state.http, &saved, &expected_email).await {
+        let http = state.http_client();
+        let grant = match desktop::prepare_grant(&http, &saved, &expected_email).await {
             Ok(grant) => grant,
             Err(error @ AppError::AuthExpired(_)) => {
                 if let Some(target) = accounts.iter_mut().find(|account| account.id == account_id) {
@@ -312,8 +313,8 @@ pub async fn switch_codex_account(
         } else {
             credential_identity.email
         };
-        let grant = match providers::codex::prepare_credential(&state.http, &saved, &expected_email)
-            .await
+        let http = state.http_client();
+        let grant = match providers::codex::prepare_credential(&http, &saved, &expected_email).await
         {
             Ok(grant) => grant,
             Err(error @ AppError::AuthExpired(_)) => {

@@ -1,10 +1,12 @@
 import {
   ArrowUpCircle,
+  CheckCircle2,
   ChevronDown,
   Eye,
   EyeOff,
   FlaskConical,
   Globe,
+  Loader2,
   MoreHorizontal,
   Pin,
   PinOff,
@@ -20,6 +22,7 @@ import type {
   FilterTab,
 } from "../dashboard/accountSummary";
 import type { ViewportMode } from "../dashboard/viewportMode";
+import type { UpdatePhase } from "../services/appUpdateHelpers";
 import type { AutoRefreshAuthConfig } from "../services/tauriApi";
 import { PROVIDER_ORDER, type ProviderKind } from "../types/account";
 import {
@@ -34,9 +37,11 @@ interface AppHeaderProps {
   versionLabel: string;
   updatesEnabled: boolean;
   updateLabel: string;
-  hasUpdate: boolean;
-  updateNoticeOpen: boolean;
-  onCheckUpdate: () => void;
+  updateVersion: string | null;
+  updatePhase: UpdatePhase;
+  updateProgress: number | null;
+  updateManualInstall: boolean;
+  onUpgradeAction: () => void;
   isDev: boolean;
   inTauri: boolean;
   demoMode: boolean;
@@ -69,9 +74,11 @@ export function AppHeader({
   versionLabel,
   updatesEnabled,
   updateLabel,
-  hasUpdate,
-  updateNoticeOpen,
-  onCheckUpdate,
+  updateVersion,
+  updatePhase,
+  updateProgress,
+  updateManualInstall,
+  onUpgradeAction,
   isDev,
   inTauri,
   demoMode,
@@ -101,6 +108,32 @@ export function AppHeader({
   const { t, i18n } = useTranslation();
   const isMiniMode = viewportMode === "mini";
   const isCompactMode = viewportMode === "compact";
+  const hasUpdate = Boolean(updateVersion);
+  const updateBusy =
+    updatePhase === "downloading" ||
+    updatePhase === "installing" ||
+    updatePhase === "restarting";
+  const updateReady = updatePhase === "downloaded";
+  const headerUpdateTooltip = (() => {
+    if (!updateVersion) return updateLabel;
+    if (updateManualInstall) {
+      return t("update.headerUpgradeTitle", { version: updateVersion });
+    }
+    if (updatePhase === "downloading") {
+      return updateProgress !== null
+        ? t("update.headerDownloadingTitle", {
+            version: updateVersion,
+            progress: updateProgress,
+          })
+        : t("update.downloading");
+    }
+    if (updatePhase === "downloaded") {
+      return t("update.headerInstallTitle", { version: updateVersion });
+    }
+    if (updatePhase === "installing") return t("update.installing");
+    if (updatePhase === "restarting") return t("update.restarting");
+    return t("update.headerUpgradeTitle", { version: updateVersion });
+  })();
   const miniProviders = PROVIDER_ORDER.filter(
     (provider) => providerCounts[provider] > 0 || filter === provider,
   );
@@ -123,14 +156,12 @@ export function AppHeader({
                 <button
                   type="button"
                   className="brand-version brand-version-button"
-                  title={updateLabel}
-                  aria-label={`${versionLabel} · ${updateLabel}`}
-                  aria-controls="app-update"
-                  aria-expanded={updateNoticeOpen}
-                  onClick={onCheckUpdate}
+                  title={headerUpdateTooltip}
+                  aria-label={`${versionLabel} · ${headerUpdateTooltip}`}
+                  disabled={updateBusy}
+                  onClick={onUpgradeAction}
                 >
                   {versionLabel}
-                  {hasUpdate && <ArrowUpCircle size={13} aria-hidden />}
                 </button>
               ) : (
                 <span className="brand-version">{versionLabel}</span>
@@ -271,6 +302,27 @@ export function AppHeader({
         </div>
 
         <div className="header-actions">
+          {updatesEnabled && hasUpdate && updateVersion && (
+            <button
+              type="button"
+              className={`icon-btn header-update-btn${updateReady ? " is-ready" : ""}${updateBusy ? " is-busy" : ""}${isMiniMode ? " header-mini-btn" : ""}`}
+              onClick={onUpgradeAction}
+              disabled={updateBusy}
+              title={headerUpdateTooltip}
+              aria-label={headerUpdateTooltip}
+            >
+              {updateBusy ? (
+                <Loader2 size={15} className="spin" aria-hidden="true" />
+              ) : updateReady ? (
+                <CheckCircle2 size={16} aria-hidden="true" />
+              ) : (
+                <ArrowUpCircle size={16} aria-hidden="true" />
+              )}
+              {!updateBusy && (
+                <span className="header-update-dot" aria-hidden="true" />
+              )}
+            </button>
+          )}
           {isMiniMode ? (
             <>
               {inTauri && (
