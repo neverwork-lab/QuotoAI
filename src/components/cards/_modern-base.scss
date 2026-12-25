@@ -305,7 +305,51 @@ $single-column-width: 580px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  gap: 6px;
   flex-shrink: 0;
+}
+
+.account-card.account-card--modern .card-hero-status {
+  align-self: flex-start;
+}
+
+.account-card.account-card--modern .card-hero-status-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.account-card.account-card--modern .card-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+
+  &:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(148, 163, 184, 0.3);
+    color: var(--text-primary);
+  }
+
+  &:disabled,
+  &.is-refreshing {
+    cursor: default;
+    opacity: 0.72;
+    color: #38bdf8;
+    border-color: rgba(56, 189, 248, 0.28);
+  }
 }
 
 .card-hero-pct {

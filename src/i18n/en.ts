@@ -193,6 +193,7 @@ export const en = {
     confirmOpenUsageBtn: "Continue",
     moreActions: "More actions",
     toolbarRefresh: "Refresh",
+    refreshAccountQuota: "Refresh this account's quota",
     toolbarSettings: "Settings",
     pinWindow: "Always on top",
     unpinWindow: "Unpin window",

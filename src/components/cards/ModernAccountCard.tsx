@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Check } from "lucide-react";
+import { Check, RefreshCw } from "lucide-react";
 import type { AccountRecord, QuotaBar } from "../../types/account";
 import type { AvailabilityStatus } from "../../dashboard/accountSummary";
 import type { CardAppearance } from "../../dashboard/cardAppearance";
@@ -15,6 +15,8 @@ interface ModernAccountCardProps {
   appearance: CardAppearance;
   theme: { accent: string; softBg: string; border: string };
   preview?: boolean;
+  refreshing?: boolean;
+  onRefresh?: (account: AccountRecord) => void;
   displayPrefix: string;
   displayAddress: string;
   identityHint: string;
@@ -43,6 +45,8 @@ export function ModernAccountCard({
   appearance,
   theme,
   preview,
+  refreshing = false,
+  onRefresh,
   displayPrefix,
   displayAddress,
   identityHint,
@@ -200,13 +204,32 @@ export function ModernAccountCard({
           </div>
 
           <div className="card-hero-status">
-            {!isExpired && (
-              <span
-                className={`card-status-label status-${availabilityStatus}`}
-              >
-                {t(`availability_${availabilityStatus}`)}
-              </span>
-            )}
+            <div className="card-hero-status-row">
+              {!isExpired && (
+                <span
+                  className={`card-status-label status-${availabilityStatus}`}
+                >
+                  {t(`availability_${availabilityStatus}`)}
+                </span>
+              )}
+              {!preview && onRefresh && (
+                <button
+                  type="button"
+                  className={`card-refresh-btn${refreshing ? " is-refreshing" : ""}`}
+                  title={t("refreshAccountQuota")}
+                  aria-label={t("refreshAccountQuota")}
+                  aria-busy={refreshing}
+                  disabled={refreshing}
+                  onClick={() => onRefresh(acc)}
+                >
+                  <RefreshCw
+                    size={12}
+                    className={refreshing ? "spin" : undefined}
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
+            </div>
             {isExpired ? (
               <button
                 type="button"

@@ -86,6 +86,8 @@ export default function App() {
     closeAdd,
     cancelAuth,
     handleRefresh,
+    handleRefreshAccount,
+    refreshingAccountIds,
     handleStartOAuth,
     handleScanLocal,
     handleImportLocal,
@@ -360,6 +362,8 @@ export default function App() {
               visibleProviders={visibleProviders}
               filter={filter}
               tokenUsageByProvider={tokenUsageByProvider}
+              onRefreshAccount={handleRefreshAccount}
+              refreshingAccountIds={refreshingAccountIds}
               onEdit={setEditingAccount}
               onDelete={setDeletingAccount}
               onReauthorize={handleReauthorize}

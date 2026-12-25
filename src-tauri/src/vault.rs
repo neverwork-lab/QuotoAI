@@ -67,7 +67,7 @@ impl Vault {
         }
     }
 
-    /// Opens or initializes the vault (`~/.quotoai` release, `~/.quotoai-dev` debug).
+    /// Opens or initializes the shared vault (`~/.quotoai`).
     pub fn open_default() -> Result<Self> {
         let home = dirs::home_dir()
             .ok_or_else(|| AppError::Invalid("Unable to locate home directory".into()))?;
@@ -79,7 +79,78 @@ impl Vault {
                 return Self::migrate_previous(&previous, dir);
             }
         }
-        Self::open_at(dir)
+        let vault = Self::open_at(dir)?;
+        let legacy_dev = home.join(".quotoai-dev");
+        if let Err(err) = vault.merge_legacy_dev_if_needed(&legacy_dev) {
+            log::warn!("failed to merge legacy .quotoai-dev profile: {err}");
+        }
+        Ok(vault)
+    }
+
+    fn merge_legacy_dev_if_needed(&self, legacy_dev: &Path) -> Result<()> {
+        let marker = self.dir.join(".merged-dev");
+        if marker.try_exists()? || !legacy_dev.try_exists()? {
+            return Ok(());
+        }
+        let dev_key =
+            load_or_create_master_key_for(legacy_dev, "com.quotoai.app.dev", KEYRING_USER)?;
+        let source = Self {
+            dir: legacy_dev.to_owned(),
+            master_key: dev_key,
+        };
+        let dev_accounts = source.load_accounts()?;
+        if dev_accounts.is_empty() {
+            let _ = fs::write(&marker, b"merged\n");
+            return Ok(());
+        }
+        let dev_secrets = source.load_secret_map()?;
+        let mut accounts = self.load_accounts()?;
+        let mut secrets = self.load_secret_map()?;
+        let mut changed = false;
+
+        for dev_acc in dev_accounts {
+            let dev_email = dev_acc.email.trim();
+            let existing_idx = accounts.iter().position(|acc| {
+                acc.id == dev_acc.id
+                    || (acc.provider == dev_acc.provider
+                        && !dev_email.is_empty()
+                        && acc.email.trim().eq_ignore_ascii_case(dev_email))
+            });
+            match existing_idx {
+                Some(idx) => {
+                    let existing_id = accounts[idx].id.clone();
+                    if accounts[idx].auth_expired && !dev_acc.auth_expired {
+                        if existing_id != dev_acc.id {
+                            secrets.secrets.remove(&existing_id);
+                        }
+                        if let Some(secret) = dev_secrets.secrets.get(&dev_acc.id) {
+                            secrets.secrets.insert(dev_acc.id.clone(), secret.clone());
+                        }
+                        accounts[idx] = dev_acc;
+                        changed = true;
+                    } else if !secrets.secrets.contains_key(&existing_id)
+                        && let Some(secret) = dev_secrets.secrets.get(&dev_acc.id)
+                    {
+                        secrets.secrets.insert(existing_id, secret.clone());
+                        changed = true;
+                    }
+                }
+                None => {
+                    if let Some(secret) = dev_secrets.secrets.get(&dev_acc.id) {
+                        secrets.secrets.insert(dev_acc.id.clone(), secret.clone());
+                    }
+                    accounts.push(dev_acc);
+                    changed = true;
+                }
+            }
+        }
+
+        if changed {
+            self.save_secret_map(&secrets)?;
+            self.save_accounts(&accounts)?;
+        }
+        fs::write(&marker, b"merged\n")?;
+        Ok(())
     }
 
     fn migrate_previous(previous: &Path, dir: PathBuf) -> Result<Self> {

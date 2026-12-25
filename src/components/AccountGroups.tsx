@@ -141,6 +141,8 @@ interface Props {
   appearance: CardAppearance;
   revealAccountNames?: boolean;
   tokenUsageByProvider?: Partial<Record<ProviderKind, ProviderTokenUsage>>;
+  onRefreshAccount?: (account: AccountRecord) => void;
+  refreshingAccountIds?: string[];
   onEdit: (account: AccountRecord) => void;
   onDelete: (account: AccountRecord) => void;
   onReauthorize: (account: AccountRecord) => void;
@@ -191,6 +193,8 @@ export function AccountGroups({
   appearance,
   revealAccountNames = true,
   tokenUsageByProvider,
+  onRefreshAccount,
+  refreshingAccountIds = [],
   onEdit,
   onDelete,
   onReauthorize,
@@ -286,6 +290,8 @@ export function AccountGroups({
             now={now}
             appearance={appearance}
             revealAccountNames={revealAccountNames}
+            onRefresh={onRefreshAccount}
+            refreshing={refreshingAccountIds.includes(acc.id)}
             onEdit={onEdit}
             onDelete={onDelete}
             onReauthorize={onReauthorize}
@@ -354,6 +360,8 @@ export function AccountGroups({
                             now={now}
                             appearance={appearance}
                             revealAccountNames={revealAccountNames}
+                            onRefresh={onRefreshAccount}
+                            refreshing={refreshingAccountIds.includes(acc.id)}
                             onEdit={onEdit}
                             onDelete={onDelete}
                             onReauthorize={onReauthorize}

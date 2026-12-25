@@ -101,6 +101,7 @@ pub fn run() {
             accounts::switch_codex_account,
             accounts::open_desktop_client,
             accounts::refresh_all_quotas,
+            accounts::refresh_single_account_quota,
             accounts::import_local_account,
             authorization::start_oauth_login,
             authorization::start_local_reauthorization,

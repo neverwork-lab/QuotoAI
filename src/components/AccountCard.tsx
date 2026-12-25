@@ -42,6 +42,8 @@ interface Props {
   appearance: CardAppearance;
   revealAccountNames?: boolean;
   preview?: boolean;
+  refreshing?: boolean;
+  onRefresh?: (account: AccountRecord) => void;
   onEdit?: (account: AccountRecord) => void;
   onDelete?: (account: AccountRecord) => void;
   onReauthorize?: (account: AccountRecord) => void;
@@ -58,6 +60,8 @@ export function AccountCard({
   appearance,
   revealAccountNames = true,
   preview,
+  refreshing = false,
+  onRefresh,
   onEdit,
   onDelete,
   onReauthorize,
@@ -214,6 +218,8 @@ export function AccountCard({
       appearance={appearance}
       theme={theme}
       preview={preview}
+      refreshing={refreshing}
+      onRefresh={onRefresh}
       displayPrefix={displayPrefix}
       displayAddress={displayAddress}
       identityHint={identityHint}
