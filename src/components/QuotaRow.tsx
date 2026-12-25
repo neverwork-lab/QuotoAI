@@ -24,7 +24,7 @@ export function QuotaRow({
   const label = labelOverride ?? t(bar.labelKey);
   const remaining = t("remainingPct", { pct: bar.remainingPct });
   const tone =
-    bar.remainingPct <= 0 ? "zero" : bar.remainingPct <= 50 ? "mid" : "high";
+    bar.remainingPct < 3 ? "zero" : bar.remainingPct <= 50 ? "mid" : "high";
   const progress = appearance?.progress ?? "bar";
   const percentage = Math.min(100, Math.max(0, bar.remainingPct));
 
