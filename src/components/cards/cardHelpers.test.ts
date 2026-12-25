@@ -14,7 +14,9 @@ describe("cardHelpers", () => {
     expect(getPlanTier("Enterprise")).toBe("supreme");
     expect(getPlanTier("Claude Max 20x")).toBe("supreme");
     expect(getPlanTier("Pro+ 5x")).toBe("ultra");
+    expect(getPlanTier("Super")).toBe("ultra");
     expect(getPlanTier("AI Pro")).toBe("pro");
+    expect(getPlanTier("Premium")).toBe("pro");
     expect(getPlanTier("Plus")).toBe("plus");
     expect(getPlanTier("Free")).toBe("free");
   });

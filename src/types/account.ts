@@ -103,7 +103,7 @@ export const PLAN_OPTIONS: Record<ProviderKind, string[]> = {
   ],
   antigravity: ["Free", "AI Plus", "AI Pro", "AI Ultra", "Workspace"],
   claude: ["Free", "Pro", "Max 5x", "Max 20x", "Team"],
-  cursor: ["Hobby", "Pro", "Pro+", "Ultra", "Business"],
+  cursor: ["Free", "Plus", "Premium", "Super", "Ultra"],
   copilot: ["Free", "Pro", "Pro+", "Business", "Enterprise"],
   muse: ["Free", "Plus", "Power", "Maximum"],
 };
@@ -115,7 +115,7 @@ export const DEFAULT_BILLING: Record<
   codex: { plan: "Plus", amount: 20 },
   antigravity: { plan: "AI Plus", amount: 19.99 },
   claude: { plan: "Pro", amount: 20 },
-  cursor: { plan: "Pro", amount: 20 },
+  cursor: { plan: "Premium", amount: 30 },
   copilot: { plan: "Pro", amount: 10 },
   muse: { plan: "Power", amount: 20 },
 };

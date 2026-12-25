@@ -174,6 +174,9 @@ fn map_membership_type(raw: &str) -> String {
     match raw.to_ascii_lowercase().as_str() {
         "free" => "Free".into(),
         "free_trial" | "trial" => "Free Trial".into(),
+        "plus" => "Plus".into(),
+        "premium" => "Premium".into(),
+        "super" => "Super".into(),
         "pro" => "Pro".into(),
         "pro_plus" => "Pro+".into(),
         "ultra" => "Ultra".into(),

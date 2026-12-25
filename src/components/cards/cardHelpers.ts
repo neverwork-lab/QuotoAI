@@ -23,14 +23,20 @@ export function getPlanTier(plan: string): PlanTier {
   ) {
     return "supreme";
   }
-  if (lower.includes("200") || lower.includes("5x") || lower.includes("pro+")) {
+  if (
+    lower.includes("200") ||
+    lower.includes("5x") ||
+    lower.includes("pro+") ||
+    lower.includes("super")
+  ) {
     return "ultra";
   }
   if (
     lower.includes("100") ||
     lower.includes("pro") ||
     lower.includes("max") ||
-    lower.includes("power")
+    lower.includes("power") ||
+    lower.includes("premium")
   ) {
     return "pro";
   }
