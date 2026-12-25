@@ -15,12 +15,21 @@ import {
   type FilterTab,
 } from "../dashboard/accountSummary";
 import {
+  filterAndSortAvailableAccounts,
+  normalizeProviderSortPreference,
+  readProviderSortPrefs,
+  writeProviderSortPrefs,
+  type ProviderSortPreference,
+  type ProviderSortPrefsMap,
+} from "../dashboard/providerFilterSort";
+import {
   resolveCardTheme,
   type CardAppearance,
 } from "../dashboard/cardAppearance";
 import { resolveSymmetricColumns } from "../dashboard/gridColumns";
 import type { ProviderTokenUsage, TokenTotals } from "../services/tauriApi";
 import { AccountCard } from "./AccountCard";
+import { ProviderSortBar } from "./ProviderSortBar";
 
 function formatCompactTokens(value: number, isZh: boolean): string {
   if (isZh) {
@@ -175,6 +184,19 @@ export function AccountGroups({
   const cardTheme = resolveCardTheme(appearance);
   // One 1-second clock keeps all live HH:MM:SS countdowns in sync.
   const [now, setNow] = useState(Date.now);
+  const [sortPrefs, setSortPrefs] = useState<ProviderSortPrefsMap>(
+    readProviderSortPrefs,
+  );
+  const updateSortPref = (
+    provider: ProviderKind,
+    next: ProviderSortPreference,
+  ) => {
+    setSortPrefs((prev) => {
+      const updated = { ...prev, [provider]: next };
+      writeProviderSortPrefs(updated);
+      return updated;
+    });
+  };
   const ungroupedGridRef = useRef<HTMLDivElement>(null);
   const [gridWidth, setGridWidth] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth : 1200,
@@ -303,24 +325,51 @@ export function AccountGroups({
                     (account) => getAccountAvailability(account) === status,
                   );
                   if (statusAccounts.length === 0) return null;
+                  const providerPref = normalizeProviderSortPreference(
+                    provider,
+                    sortPrefs[provider],
+                  );
+                  const displayAccounts =
+                    status === "available"
+                      ? filterAndSortAvailableAccounts(
+                          statusAccounts,
+                          provider,
+                          providerPref,
+                        )
+                      : statusAccounts;
+                  const countText =
+                    status === "available" &&
+                    displayAccounts.length !== statusAccounts.length
+                      ? `${displayAccounts.length}/${statusAccounts.length}`
+                      : String(statusAccounts.length);
                   return (
                     <section
                       className={`account-status-section status-${status}`}
                       key={status}
                       aria-label={t(`availability_${status}`)}
                     >
-                      <h3 className="account-status-heading">
-                        <span
-                          className="account-status-dot"
-                          aria-hidden="true"
-                        />
-                        {t(`availability_${status}`)}
-                        <span className="account-status-count">
-                          {statusAccounts.length}
-                        </span>
-                      </h3>
+                      <div className="account-status-bar">
+                        <h3 className="account-status-heading">
+                          <span
+                            className="account-status-dot"
+                            aria-hidden="true"
+                          />
+                          {t(`availability_${status}`)}
+                          <span className="account-status-count">
+                            {countText}
+                          </span>
+                        </h3>
+                        {status === "available" && (
+                          <ProviderSortBar
+                            provider={provider}
+                            accounts={statusAccounts}
+                            preference={providerPref}
+                            onChange={(next) => updateSortPref(provider, next)}
+                          />
+                        )}
+                      </div>
                       <div className="accounts-flow-grid">
-                        {statusAccounts.map((acc) => (
+                        {displayAccounts.map((acc) => (
                           <AccountCard
                             key={acc.id}
                             acc={acc}

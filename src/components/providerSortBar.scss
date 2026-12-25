@@ -1,0 +1,94 @@
+.account-status-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+
+  .account-status-heading {
+    margin-bottom: 0;
+  }
+}
+
+.provider-sort-bar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.provider-sort-pills {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--surface-muted, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  gap: 2px;
+}
+
+.provider-sort-pill {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, rgba(255, 255, 255, 0.65));
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 5px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
+
+  &:hover {
+    color: var(--text-primary, #fff);
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  &.is-active {
+    color: var(--text-primary, #fff);
+    background: var(--surface-active, rgba(255, 255, 255, 0.12));
+  }
+}
+
+.provider-sort-select {
+  .select-menu-trigger {
+    min-height: 26px;
+    padding: 3px 9px;
+    font-size: 11.5px;
+    border-radius: 8px;
+    gap: 5px;
+  }
+}
+
+.provider-sort-order-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background: var(--surface-muted, rgba(255, 255, 255, 0.04));
+  color: var(--text-secondary, rgba(255, 255, 255, 0.72));
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease,
+    border-color 0.14s ease;
+
+  &:hover {
+    color: var(--text-primary, #fff);
+    background: var(--surface-active, rgba(255, 255, 255, 0.1));
+  }
+
+  &.is-asc {
+    color: var(--text-primary, #fff);
+    background: var(--surface-active, rgba(255, 255, 255, 0.12));
+  }
+}
