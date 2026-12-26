@@ -69,7 +69,7 @@ describe("cardHelpers", () => {
     ).toBe("CHF50 (once)");
   });
 
-  it("hides 5h countdown at 100% in modern cards only", () => {
+  it("hides countdown at 100% in modern cards only", () => {
     expect(
       shouldShowQuotaCountdown(
         { labelKey: "agGemini5h", remainingPct: 100 },
@@ -78,19 +78,19 @@ describe("cardHelpers", () => {
     ).toBe(false);
     expect(
       shouldShowQuotaCountdown(
-        { labelKey: "window5h", remainingPct: 100 },
+        { labelKey: "windowWeekly", remainingPct: 100 },
+        "modern",
+      ),
+    ).toBe(false);
+    expect(
+      shouldShowQuotaCountdown(
+        { labelKey: "windowPrimary", remainingPct: 100 },
         "modern",
       ),
     ).toBe(false);
     expect(
       shouldShowQuotaCountdown(
         { labelKey: "agGemini5h", remainingPct: 99 },
-        "modern",
-      ),
-    ).toBe(true);
-    expect(
-      shouldShowQuotaCountdown(
-        { labelKey: "agGeminiWeekly", remainingPct: 100 },
         "modern",
       ),
     ).toBe(true);

@@ -264,6 +264,23 @@
   }
 }
 
+.token-usage-dock {
+  position: sticky;
+  top: 62px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 4px;
+  pointer-events: none;
+
+  > * {
+    pointer-events: auto;
+  }
+}
+
 .account-provider-head {
   display: flex;
   align-items: center;
@@ -277,12 +294,22 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 12px;
-  padding: 4px 10px 4px 5px;
+  padding: 4px 10px 4px 8px;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.14);
-  background: rgba(11, 18, 30, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(11, 18, 30, 0.88);
+  backdrop-filter: blur(12px) saturate(140%);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.7);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+
+.provider-token-name {
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 11px;
+  padding-right: 2px;
 }
 
 .provider-token-scopes {

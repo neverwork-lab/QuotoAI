@@ -6,17 +6,11 @@ import {
   type QuotaBar,
 } from "../../types/account";
 
-const SHORT_5H_QUOTA_KEYS = new Set(["window5h", "agGemini5h", "agClaude5h"]);
-
 export function shouldShowQuotaCountdown(
   bar: Pick<QuotaBar, "labelKey" | "remainingPct">,
   variant: "modern" | "classic",
 ): boolean {
-  if (
-    variant === "modern" &&
-    bar.remainingPct >= 100 &&
-    SHORT_5H_QUOTA_KEYS.has(bar.labelKey)
-  ) {
+  if (variant === "modern" && bar.remainingPct >= 100) {
     return false;
   }
   return true;

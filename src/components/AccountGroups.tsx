@@ -60,7 +60,13 @@ function formatCompactTokens(value: number, isZh: boolean): string {
 
 type TokenScope = "lastHalfHour" | "lastHour" | "today" | "total";
 
-function ProviderTokenSummary({ usage }: { usage: ProviderTokenUsage }) {
+function ProviderTokenSummary({
+  providerLabel,
+  usage,
+}: {
+  providerLabel?: string;
+  usage: ProviderTokenUsage;
+}) {
   const { t, i18n } = useTranslation();
   const isZh = i18n.language.startsWith("zh");
   const fmt = (value: number) => formatCompactTokens(value, isZh);
@@ -100,6 +106,9 @@ function ProviderTokenSummary({ usage }: { usage: ProviderTokenUsage }) {
 
   return (
     <div className="provider-token-bar" title={detailTitle}>
+      {providerLabel && (
+        <span className="provider-token-name">{providerLabel}</span>
+      )}
       <div className="provider-token-scopes" role="group">
         {(["lastHalfHour", "lastHour", "today", "total"] as const).map(
           (key) => (
@@ -257,6 +266,19 @@ export function AccountGroups({
       .map(({ acc }) => acc);
   }, [accounts, visibleProviders, filter]);
 
+  const visibleTokenUsages = useMemo(
+    () =>
+      PROVIDER_ORDER.filter(
+        (provider) =>
+          visibleProviders.includes(provider) &&
+          Boolean(tokenUsageByProvider?.[provider]),
+      ).map((provider) => ({
+        provider,
+        usage: tokenUsageByProvider![provider]!,
+      })),
+    [visibleProviders, tokenUsageByProvider],
+  );
+
   if (filter === "ungrouped") {
     const providerOrderedAccounts = PROVIDER_ORDER.flatMap((provider) =>
       orderedAccounts.filter((account) => account.provider === provider),
@@ -299,12 +321,22 @@ export function AccountGroups({
     <div
       className={`account-provider-sections account-provider-sections--${cardTheme}`}
     >
+      {visibleTokenUsages.length > 0 && (
+        <div className="token-usage-dock">
+          {visibleTokenUsages.map(({ provider, usage }) => (
+            <ProviderTokenSummary
+              key={provider}
+              providerLabel={t(`tab_${provider}`)}
+              usage={usage}
+            />
+          ))}
+        </div>
+      )}
       {PROVIDER_ORDER.map((provider) => {
         const group = orderedAccounts.filter(
           (account) => account.provider === provider,
         );
         if (group.length === 0) return null;
-        const tokenUsage = tokenUsageByProvider?.[provider];
         return (
           <section
             className="account-provider-section"
@@ -316,7 +348,6 @@ export function AccountGroups({
                 {t(`tab_${provider}`)}
                 <span>{group.length}</span>
               </h2>
-              {tokenUsage && <ProviderTokenSummary usage={tokenUsage} />}
             </div>
             <div className="account-status-sections">
               {(["available", "exhausted", "expired", "unknown"] as const).map(
