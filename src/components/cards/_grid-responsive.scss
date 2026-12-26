@@ -269,11 +269,13 @@
   top: 62px;
   z-index: 15;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 4px;
+  height: 0;
+  margin-bottom: -24px;
+  overflow: visible;
   pointer-events: none;
 
   > * {
